@@ -129,7 +129,7 @@ section { padding-block: clamp(56px, 8vw, 104px); }
 .tile img { width: 100%; aspect-ratio: 4/3; object-fit: cover; background: var(--rule); }
 .tile h3 { font-size: 1.6rem; text-transform: uppercase; }
 .tile p { color: var(--ink-2); }
-.dark .tile p { color: var(--dark-2); }
+.dark .tile p, .dark .proj figcaption p { color: var(--dark-2); }
 .tile .more { font: 600 .9rem var(--f-body); color: var(--accent); }
 .dark .tile .more { color: var(--dark-ink); }
 a.tile:hover h3 { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 4px; }
