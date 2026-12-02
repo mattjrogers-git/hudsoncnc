@@ -478,7 +478,8 @@
     var dcode = ''; try { dcode = (new URLSearchParams(location.search).get('design') || '').toUpperCase(); } catch (err) {}
     if (/^HV-[WFCTGPXAS]\d{2}$/.test(dcode)) {
       var dtype = { X: 'Flexible panels', A: 'Acoustic panels', S: 'Decorative screens' }[dcode.charAt(3)] || 'Wall / 3D panels';
-      jf.src = jf.src.split('?')[0] + '?catalogDesign=' + dcode + '&projectType=' + encodeURIComponent(dtype);
+      // q7_textbox5 is the form's "Catalog design code" field and q6_dropdown4 its "Project type" dropdown (Jotform unique names)
+      jf.src = jf.src.split('?')[0] + '?q7_textbox5=' + dcode + '&q6_dropdown4=' + encodeURIComponent(dtype);
       var dnote = document.querySelector('[data-design-note]');
       if (dnote) { dnote.querySelector('b').textContent = dcode; dnote.hidden = false; }
     }
