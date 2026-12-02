@@ -161,7 +161,7 @@ section.sec { padding-block: clamp(72px, 10vw, 140px); }
 @media (hover: none) { .cap .specs { max-height: 160px; opacity: 1; } .cap::before { background: linear-gradient(180deg, rgba(10,13,16,.05) 0%, rgba(10,13,16,.6) 38%, rgba(10,13,16,.92) 100%); } }
 
 /* ---------- 3D story ---------- */
-.h3 { position: relative; height: 320vh; background: var(--h3-bg); }
+.h3 { position: relative; height: 400vh; background: var(--h3-bg); }
 .h3-stage { position: sticky; top: calc(var(--head-h) + env(safe-area-inset-top, 0px)); height: calc(100vh - var(--head-h)); height: calc(100svh - var(--head-h) - env(safe-area-inset-top, 0px)); overflow: hidden; background: var(--h3-bg); }
 .h3-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .h3-copy { position: absolute; inset: 0; pointer-events: none; display: flex; align-items: center; }
@@ -180,9 +180,10 @@ section.sec { padding-block: clamp(72px, 10vw, 140px); }
 .h3-bar { --p: 0; position: relative; width: min(260px, 34vw); height: 2px; background: var(--rule-2); flex: none; }
 .h3-bar::before { content: ""; position: absolute; inset: 0 auto 0 0; width: calc(var(--p) * 100%); background: var(--accent); }
 .h3-bar i { position: absolute; top: -4px; width: 1px; height: 10px; background: var(--ink-3); }
+.h3-dim { position: absolute; left: 0; top: 0; opacity: 0; pointer-events: none; white-space: nowrap; font: 500 .8rem/1 var(--f-mono); letter-spacing: .1em; color: var(--accent); background: var(--h3-bg); padding: 5px 8px; border: 1px solid var(--accent); }
 .no-webgl .h3-stage { background: var(--h3-bg) url(img/machine-cutting-sm.jpg) right center / contain no-repeat; }
 @media (max-width: 900px) {
-  .h3 { height: 300vh; }
+  .h3 { height: 380vh; }
   .h3-copy { align-items: flex-end; padding-bottom: 72px; }
   .h3-copy::before { inset: auto 0 0 0; width: auto; height: 60%; background: linear-gradient(0deg, var(--h3-bg) 35%, rgba(236,238,235,0)); }
   .h3-chapters li { gap: 10px; }

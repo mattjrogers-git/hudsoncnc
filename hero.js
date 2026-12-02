@@ -25,8 +25,9 @@ const S0 = 0.02, PD = 0.105;       // six pocket passes
 const TX0 = 0.665, TXD = 0.12;     // lettering
 const PR0 = 0.80, PRD = 0.16;      // profile
 // scroll chapters
-export const CHAPTERS = [0, 0.12, 0.28, 0.80];
-const CUT_A = 0.28, CUT_B = 0.80;
+// 01 the machine running, 02 drawing in, 03 toolpaths, 04 the cut, 05 the finished part
+export const CHAPTERS = [0, 0.16, 0.30, 0.42, 0.84];
+const CUT_A = 0.42, CUT_B = 0.84;
 
 const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -319,6 +320,27 @@ function routerRig(gltf, badge, family) {
   };
 }
 
+const RUN = { x0: -0.75, x1: 1.35, z0: 0.45, z1: -0.5, rows: 9, pass: 3.2, step: 0.55 };
+const ease = (u) => 0.5 - 0.5 * Math.cos(Math.PI * clamp01(u));
+function runTip(t, out) {
+  const cyc = RUN.pass + RUN.step, n = RUN.rows * 2;
+  const k = Math.floor(t / cyc) % n, f = t % cyc;
+  const rowOf = (i) => { i %= n; return i < RUN.rows ? i : n - 1 - i; };
+  const rz = (r) => lerp(RUN.z0, RUN.z1, r / (RUN.rows - 1));
+  const fwd = k % 2 === 0;
+  const x = f < RUN.pass ? lerp(fwd ? RUN.x0 : RUN.x1, fwd ? RUN.x1 : RUN.x0, ease(f / RUN.pass)) : (fwd ? RUN.x1 : RUN.x0);
+  const z = f < RUN.pass ? rz(rowOf(k)) : lerp(rz(rowOf(k)), rz(rowOf(k + 1)), ease((f - RUN.pass) / RUN.step));
+  return out.set(x, T + 0.012, z);
+}
+
+// floor grid in feet, so the machine reads at its real size as the camera comes in
+const gridFrag = `uniform vec3 uLine; uniform float uO; uniform vec2 uOrg; uniform vec2 uC; varying vec3 vW;
+float grid(vec2 p, float s, float w){ vec2 q = p / s; vec2 fw = fwidth(q); vec2 g = abs(fract(q - 0.5) - 0.5) / (fw * w);
+ float lod = clamp(1.0 - max(fw.x, fw.y) * 1.6, 0.0, 1.0); return (1.0 - min(min(g.x, g.y), 1.0)) * lod; }
+void main(){ vec2 p = vW.xz - uOrg; float d = length(vW.xz - uC);
+ float a = max(grid(p, 0.3048, 1.0) * 0.13, grid(p, 1.524, 1.3) * 0.3) * (1.0 - smoothstep(3.0, 10.0, d)) * uO;
+ if (a < 0.004) discard; gl_FragColor = vec4(uLine, a); }`;
+
 function artLines(svgText) {
   const data = new SVGLoader().parse(svgText);
   const pts = [];
@@ -393,7 +415,7 @@ export async function initHero(section, opts = {}) {
   const pmrem = new THREE.PMREMGenerator(renderer);
   scene.environment = pmrem.fromScene(new RoomEnvironment(renderer), 0.04).texture;
   scene.environmentIntensity = 0.32;
-  const camera = new THREE.PerspectiveCamera(32, 1, 0.02, 30);
+  const camera = new THREE.PerspectiveCamera(32, 1, 0.02, 90);
 
   const key = new THREE.DirectionalLight(0xfff1dc, 2.7);
   key.position.set(-0.9, 1.0, 1.1); key.castShadow = true;
@@ -403,7 +425,7 @@ export async function initHero(section, opts = {}) {
   const rim = new THREE.DirectionalLight(0xcfe0ff, 0.9); rim.position.set(1.4, 0.8, -0.6); scene.add(rim);
   scene.add(new THREE.HemisphereLight(0xe8eefc, 0x3a3026, 0.22));
 
-  const floor = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), new THREE.MeshStandardMaterial({ color: 0x2a2c2e, roughness: 0.95 }));
+  const floor = new THREE.Mesh(new THREE.PlaneGeometry(160, 160), new THREE.MeshStandardMaterial({ color: 0x2a2c2e, roughness: 0.95 }));
   floor.rotation.x = -Math.PI / 2; floor.position.y = -RT.mdf; floor.receiveShadow = true; scene.add(floor);
   scene.fog = new THREE.Fog(0xffffff, 6, 20);
 
@@ -458,6 +480,31 @@ export async function initHero(section, opts = {}) {
     uniforms: { uBg: { value: new THREE.Color() }, uLine: { value: new THREE.Color() }, uO: { value: 1 } } });
   const bp = new THREE.Mesh(new THREE.PlaneGeometry(40, 40), bpMat); bp.rotation.x = -Math.PI / 2; bp.position.y = T + 0.0015; bp.renderOrder = 5; scene.add(bp);
 
+  const WT = [0.55, -0.3, -0.12];                       // middle of the machine, relative to the blank
+  const gridMat = new THREE.ShaderMaterial({ vertexShader: bpVert, fragmentShader: gridFrag, transparent: true, depthWrite: false,
+    uniforms: { uLine: { value: new THREE.Color() }, uO: { value: 1 }, uOrg: { value: new THREE.Vector2(rig.real ? -RT.cx : 0, rig.real ? -RT.cz : 0) }, uC: { value: new THREE.Vector2(WT[0], WT[2]) } } });
+  const floorGrid = new THREE.Mesh(new THREE.PlaneGeometry(30, 30), gridMat);
+  floorGrid.rotation.x = -Math.PI / 2; floorGrid.position.set(WT[0], -RT.mdf + 0.002, WT[2]); floorGrid.renderOrder = 1; scene.add(floorGrid);
+
+  // 5' x 10' dimension lines around the vacuum table, drawn like a shop drawing
+  const dimPts = [], dimLabels = [];
+  if (rig.real) {
+    const y = 0.01, M = (mx, mz) => [mx - RT.cx, mz - RT.cz];       // model x/z -> scene x/z
+    const [xa] = M(1.55 - 1.524), [xb] = M(1.55 + 1.524), [, zf] = M(0, 0), [, zl] = M(0, 0.5);
+    const [xe] = M(3.13, 0), [xl] = M(3.95, 0), [, za] = M(0, -0.8 - 0.762), [, zb] = M(0, -0.8 + 0.762);
+    const seg = (x0, z0, x1, z1) => dimPts.push(x0, y, z0, x1, y, z1), t = 0.045;
+    seg(xa, zl, xb, zl); seg(xa, zf + 0.04, xa, zl + 0.06); seg(xb, zf + 0.04, xb, zl + 0.06);
+    seg(xa - t, zl + t, xa + t, zl - t); seg(xb - t, zl + t, xb + t, zl - t);
+    seg(xl, za, xl, zb); seg(xe, za, xl + 0.06, za); seg(xe, zb, xl + 0.06, zb);
+    seg(xl - t, za + t, xl + t, za - t); seg(xl - t, zb + t, xl + t, zb - t);
+    dimLabels.push({ p: new THREE.Vector3((xa + xb) / 2, y, zl), t: '10′' }, { p: new THREE.Vector3(xl, y, (za + zb) / 2), t: '5′' });
+    for (const d of dimLabels) { d.el = document.createElement('span'); d.el.className = 'h3-dim'; d.el.textContent = d.t; d.el.setAttribute('aria-hidden', 'true'); stage.appendChild(d.el); }
+  }
+  const dimGeo = new THREE.BufferGeometry(); dimGeo.setAttribute('position', new THREE.Float32BufferAttribute(dimPts, 3));
+  const dimMat = new THREE.LineBasicMaterial({ transparent: true, opacity: 0 });
+  const dims = new THREE.LineSegments(dimGeo, dimMat); dims.renderOrder = 4; scene.add(dims);
+  const _p = new THREE.Vector3();
+
   const artPts = artLines(badge.text);
   const artGeo = new THREE.BufferGeometry(); artGeo.setAttribute('position', new THREE.Float32BufferAttribute(artPts, 3));
   const artMat = new THREE.LineBasicMaterial({ transparent: true, depthTest: false });
@@ -477,6 +524,7 @@ export async function initHero(section, opts = {}) {
     theme.bg.set(get('--h3-bg', '#0c0f12')); theme.bpBg.set(get('--h3-bp-bg', '#0b1a33'));
     theme.line.set(get('--h3-line', '#5b92ea')); theme.accent.set(get('--h3-accent', '#3b7bff')); theme.floor.set(get('--h3-floor', '#1a1d20'));
     floor.material.color.copy(theme.floor); scene.fog.color.copy(theme.bg);
+    gridMat.uniforms.uLine.value.copy(theme.line); dimMat.color.copy(theme.accent);
     bpMat.uniforms.uBg.value.copy(theme.bpBg); bpMat.uniforms.uLine.value.copy(theme.line);
     artMat.color.copy(theme.line);
     tpPos.length = 0; tpCol.length = 0;
@@ -495,18 +543,23 @@ export async function initHero(section, opts = {}) {
   addEventListener('hero-theme', readTheme);
 
   // camera keys: [P, pos, target, up]
-  const WT = [0.3, -0.3, -0.12];                       // middle of the machine, relative to the blank
+  // opening: far across the shop floor with the router running, then in until the whole machine fills the frame
+  const FAR = rig.real ? [[WT[0] + 6.5, WT[1] + 6.0, WT[2] + 17.0], WT] : [[4.5, 3.2, 7.5], [-0.2, -0.1, 0]];
   const WIDE = rig.real ? [[WT[0] + 5.2, WT[1] + 3.6, WT[2] + 4.4], WT] : [[1.9, 1.3, 1.2], [-0.2, -0.1, 0]];
+  const HOLD = [WIDE[0].map((v, i) => WT[i] + (v - WT[i]) * 0.97), WIDE[1]];
+  const Y = [0, 1, 0], DOWN = [-1, 0, 0];
   const K = [
-    [0.00, [0.001, 1.45, 0], [0, 0, 0], [-1, 0, 0]],
-    [0.13, [0.001, 1.32, 0], [0, 0, 0], [-1, 0, 0]],
-    [0.21, [0.001, 1.24, 0], [0, 0, 0], [-1, 0, 0]],
-    [0.29, WIDE[0], WIDE[1], [0, 1, 0]],
-    [0.39, [1.15, 0.74, 0.95], [0, -0.04, 0], [0, 1, 0]],
-    [0.55, [1.0, 0.78, 0.88], [-0.05, 0.0, 0.0], [0, 1, 0]],
-    [0.80, [1.08, 0.82, -0.8], [0, 0.0, 0], [0, 1, 0]],
-    [0.93, [1.5, 0.45, 0.05], [0, 0.33, 0], [0, 1, 0]],
-    [1.00, [1.38, 0.42, 0.18], [0, 0.33, 0], [0, 1, 0]],
+    [0.000, FAR[0], FAR[1], Y],
+    [0.100, WIDE[0], WIDE[1], Y],
+    [0.135, HOLD[0], HOLD[1], Y],
+    [0.215, [0.001, 1.45, 0], [0, 0, 0], DOWN],
+    [0.300, [0.001, 1.32, 0], [0, 0, 0], DOWN],
+    [0.370, [0.001, 1.24, 0], [0, 0, 0], DOWN],
+    [0.460, [1.15, 0.74, 0.95], [0, -0.04, 0], Y],
+    [0.600, [1.0, 0.78, 0.88], [-0.05, 0.0, 0.0], Y],
+    [0.840, [1.08, 0.82, -0.8], [0, 0.0, 0], Y],
+    [0.950, [1.5, 0.45, 0.05], [0, 0.33, 0], Y],
+    [1.000, [1.38, 0.42, 0.18], [0, 0.33, 0], Y],
   ];
   const v3 = (a) => new THREE.Vector3(...a);
   const camAt = (P) => {
@@ -538,8 +591,7 @@ export async function initHero(section, opts = {}) {
   new IntersectionObserver((e) => { active = e[e.length - 1].isIntersecting; if (active) start(); }).observe(section);
   addEventListener('hero-theme', () => { if (reduce) { running = false; start(); } });
 
-  const t0 = performance.now();
-  const tip = new THREE.Vector3(), tipS = rig.park.clone();
+  const tip = new THREE.Vector3(), tipS = rig.park.clone(), rt = new THREE.Vector3();
   const ld = new THREE.Vector3(); let lastExt = 0;
   const fmt = (m) => { const v = m / IN; return (v < 0 ? '−' : '+') + Math.abs(v).toFixed(3); };
   let chapterIdx = -1;
@@ -557,14 +609,19 @@ export async function initHero(section, opts = {}) {
     if (bar) bar.style.setProperty('--p', P.toFixed(4));
 
     // blueprint, art, toolpaths
-    const bpO = 1 - smooth(0.2, 0.3, P);
+    // the machine dissolves into the drawing, then the drawing dissolves back into the machine for the cut
+    const bpO = smooth(0.15, 0.2, P) * (1 - smooth(0.36, 0.44, P));
     bpMat.uniforms.uO.value = bpO; bp.visible = bpO > 0.001;
-    const artDraw = Math.max(smooth(0, 1, (now - t0) / 2600), smooth(0.0, 0.1, P));
+    const artDraw = smooth(0.17, 0.27, P);
     artGeo.setDrawRange(0, Math.floor(artCount * artDraw / 2) * 2);
-    artMat.opacity = 1 - smooth(0.16, 0.26, P); art.visible = artMat.opacity > 0.001 && artDraw > 0;
-    const tpDraw = smooth(0.13, 0.24, P);
+    artMat.opacity = smooth(0.16, 0.19, P) * (1 - smooth(0.32, 0.40, P)); art.visible = artMat.opacity > 0.001 && artDraw > 0;
+    const tpDraw = smooth(0.30, 0.38, P);
     tpGeo.setDrawRange(0, Math.floor((tpPos.length / 3) * tpDraw / 2) * 2);
-    tpMat.opacity = 0.95 * (1 - smooth(0.3, 0.36, P)); tpLines.visible = tpMat.opacity > 0.001 && tpDraw > 0;
+    tpMat.opacity = 0.95 * (1 - smooth(0.44, 0.49, P)); tpLines.visible = tpMat.opacity > 0.001 && tpDraw > 0;
+    const gO = 1 - smooth(0.12, 0.17, P);
+    gridMat.uniforms.uO.value = gO; floorGrid.visible = gO > 0.001;
+    const dO = smooth(0.06, 0.095, P) * (1 - smooth(0.125, 0.15, P));
+    dimMat.opacity = dO; dims.visible = dO > 0.001;
 
     // cutting
     const tau = clamp01((P - CUT_A) / (CUT_B - CUT_A));
@@ -577,6 +634,9 @@ export async function initHero(section, opts = {}) {
     const lift = smooth(CUT_B, CUT_B + 0.04, P), arrive = smooth(CUT_A - 0.06, CUT_A, P);
     tip.set(tt.x, tt.y, tt.z);
     tip.lerpVectors(park, tip, arrive * (1 - lift));
+    // opening shot: the machine runs its own program until the drawing covers it
+    const runW = 1 - smooth(0.15, 0.19, P);
+    if (runW > 0) tip.lerp(runTip(now / 1000, rt), runW);
     const follow = 1 - Math.pow(0.000001, dt);
     if (inCut && tipS.distanceTo(tip) < 0.06) tipS.copy(tip); else tipS.lerp(tip, follow);
     rig.setTip(tipS);
@@ -604,16 +664,16 @@ export async function initHero(section, opts = {}) {
     chips.instanceMatrix.needsUpdate = true;
 
     // lift + paint
-    const up = smooth(0.82, 0.92, P);
+    const up = smooth(0.855, 0.94, P);
     plaqueGroup.position.y = T / 2 + up * 0.33;
     plaqueGroup.rotation.z = -up * Math.PI * 0.44;
     plaqueGroup.rotation.y = up * 0.08;
-    U.uPaint.value = smooth(0.87, 0.95, P);
+    U.uPaint.value = smooth(0.89, 0.965, P);
     edgeMat.color.set(0xe9dcc8).lerp(new THREE.Color(0x16191c), U.uPaint.value);
 
     // camera
     const cam = camAt(P);
-    const far = layout === 'tall' ? Math.pow(Math.max(1, 0.95 / camera.aspect), 0.85) : 1;
+    const far = layout === 'tall' ? Math.pow(Math.max(1, 0.95 / camera.aspect), 0.85) * (1 + 0.32 * clamp01((cam.dist - 2.5) / 3)) : 1;
     camera.position.copy(cam.tgt).add(cam.pos.clone().sub(cam.tgt).multiplyScalar(far));
     camera.up.copy(cam.up); camera.lookAt(cam.tgt);
     const camD = camera.position.distanceTo(cam.tgt);
@@ -630,12 +690,23 @@ export async function initHero(section, opts = {}) {
     ld.set(lerp(-0.9, 0.7, up), lerp(1.0, 1.95, up), lerp(1.1, 0.45, up)).normalize().multiplyScalar(lerp(1.8, 6.5, wv));
     key.position.copy(key.target.position).add(ld);
 
+    // dimension labels follow their lines on screen
+    if (dimLabels.length) {
+      camera.updateMatrixWorld();
+      for (const d of dimLabels) {
+        d.el.style.opacity = dO.toFixed(3);
+        if (dO <= 0.001) continue;
+        _p.copy(d.p).project(camera);
+        d.el.style.transform = `translate(${((_p.x + 1) / 2 * W).toFixed(1)}px, ${((1 - _p.y) / 2 * H).toFixed(1)}px) translate(-50%, -50%)`;
+      }
+    }
+
     // scene ground color
     scene.background = theme.bg;
 
     // HUD
     if (hud && frame % 3 === 0) {
-      const label = P < 0.12 ? 'Reading drawing' : P < CUT_A ? 'CAM: 6 pocket passes · V-carve · profile' : P < CUT_B ? tt.label : 'Part released';
+      const label = P < CHAPTERS[1] ? 'Spindle on' : P < CHAPTERS[2] ? 'Reading drawing' : P < CUT_A ? 'CAM: 6 pocket passes · V-carve · profile' : P < CUT_B ? tt.label : 'Part released';
       hud.textContent = `X ${fmt(tipS.x)}  Y ${fmt(tipS.z)}  Z ${fmt(tipS.y - T)}  ·  ${label}`;
     }
 
