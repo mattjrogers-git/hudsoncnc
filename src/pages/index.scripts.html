@@ -1,0 +1,6 @@
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
+<script type="module">
+import { initHero } from './hero.js';
+const el = document.getElementById('story');
+initHero(el, { badgeUrl: 'badge.svg', routerUrl: 'router-model.json' }).catch((e) => { console.error(e); el.classList.add('no-webgl'); });
+</script>

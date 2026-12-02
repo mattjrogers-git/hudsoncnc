@@ -3,136 +3,270 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-<title>Laser Cutting &amp; Engraving | Hudson Valley CNC</title>
-<meta name="description" content="Laser cutting and engraving in New Paltz, NY on a 100W CO2 laser with a 39 by 31 inch bed and rotary. Wood, plywood, acrylic, leather and more. Tags, coasters, signs and production runs.">
-<meta property="og:title" content="Laser Cutting &amp; Engraving | Hudson Valley CNC"><meta property="og:description" content="Laser cutting and engraving in New Paltz, NY on a 100W CO2 laser with a 39 by 31 inch bed and rotary. Wood, plywood, acrylic, leather and more. Tags, coasters, signs and production runs.">
-<meta property="og:image" content="https://hudsoncnc.com/img/machine-full.jpg"><meta property="og:type" content="website">
-<link rel="canonical" href="https://hudsoncnc.com/laser.html">
-<meta property="og:url" content="https://hudsoncnc.com/laser.html"><meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="img/favicon.svg" type="image/svg+xml"><link rel="icon" href="img/logo/favicon-32.png" sizes="32x32" type="image/png"><link rel="apple-touch-icon" href="img/logo/favicon-180.png">
-
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin><link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Big+Shoulders+Display:wght@600;700;800&family=IBM+Plex+Mono:wght@400;500;600&family=Instrument+Sans:wght@400;500;600;700&display=swap">
-<link rel="stylesheet" href="assets/style.css">
-<script data-goatcounter="https://hudsonvalleycnc.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+<title>Laser cutting and engraving in New Paltz, NY | Hudson Valley CNC</title>
+<meta name="description" content="100W CO2 laser cutting and engraving in New Paltz, NY: tags, coasters, signs, inlays, templates, and short runs in wood, acrylic, leather, and more. A 39″ × 31″ bed, a rotary for tumblers and bottles, and published starting prices.">
+<link rel="icon" href="badge.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..800&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="site.css">
+<style>
+.lz-hero h1 { max-width: 13ch; }
+.lz-hero .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--rule-2); }
+.lz-hero .facts div { padding: 14px 0; border-bottom: 1px solid var(--rule); display: grid; gap: 4px; }
+.lz-hero .facts b { font: 600 1.35rem/1 var(--f-sans); letter-spacing: -0.03em; }
+.lz-hero .facts span { font-size: .86rem; color: var(--ink-2); }
+.lz-what .tiles { margin-top: clamp(48px, 7vw, 88px); }
+.lz-gal .masonry { columns: 3 260px; }
+.lz-video { position: relative; margin: 0 0 16px; border-radius: 20px; overflow: hidden; background: #111; }
+.lz-video video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; }
+.lz-video figcaption { position: absolute; left: 14px; bottom: 14px; padding: 9px 12px; border-radius: 10px; background: rgba(255,255,255,.92); color: var(--ink); font-size: .82rem; }
+.lz-note { margin-top: 20px; color: var(--ink-2); }
+.clocks { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.clock { margin: 0; border: 1px solid var(--rule-2); border-radius: 20px; overflow: hidden; background: #fff; display: grid; grid-template-rows: auto 1fr; transition: border-color .3s, transform .45s var(--ease); }
+.clock:hover { border-color: var(--ink); transform: translateY(-3px); }
+.clock .im { overflow: hidden; background: var(--paper-2); }
+.clock img { width: 100%; height: auto; aspect-ratio: 4 / 3; object-fit: cover; transition: transform 1.2s var(--ease); }
+.clock:hover img { transform: scale(1.04); }
+.clock figcaption { padding: clamp(20px, 2.6vw, 28px); display: grid; gap: 10px; align-content: start; }
+.clock h3 { font-size: 1.35rem; letter-spacing: -0.02em; display: flex; justify-content: space-between; gap: 16px; align-items: baseline; }
+.clock h3 em { font: 500 1rem/1 var(--f-mono); font-style: normal; color: var(--accent); white-space: nowrap; }
+.clock p { color: var(--ink-2); }
+.clock-foot { margin-top: 24px; color: var(--ink-2); }
+.mat.no { border-style: dashed; }
+.mat.no h3 { color: #b4321f; }
+.mat p { color: var(--ink-2); font-size: .92rem; }
+.prices { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.pcard { background: #fff; border-radius: 20px; padding: clamp(22px, 3vw, 36px); display: grid; gap: 18px; min-width: 0; }
+.pcard h3 { font-size: 1.35rem; letter-spacing: -0.02em; }
+.plist { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--ink); }
+.plist li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 20px; padding: 16px 0; border-bottom: 1px solid var(--rule-2); transition: padding .4s var(--ease), background .3s; }
+.plist li:hover { padding-left: 10px; }
+.plist b { font-weight: 600; }
+.plist span { grid-column: 1; color: var(--ink-2); font-size: .88rem; line-height: 1.45; }
+.plist em { grid-column: 2; grid-row: 1 / span 2; align-self: center; text-align: right; font: 500 1.02rem/1.2 var(--f-mono); font-style: normal; white-space: nowrap; }
+.plist em small { display: block; margin-top: 4px; font-size: .68rem; letter-spacing: .08em; text-transform: uppercase; color: var(--ink-3); }
+.pnote { color: var(--ink-2); font-size: .9rem; }
+.lz-spec { display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, 1.15fr); gap: clamp(28px, 5vw, 72px); align-items: start; }
+.lz-spec figure { margin: 0; position: sticky; top: calc(var(--head-h) + 84px); border-radius: 20px; overflow: hidden; }
+.lz-spec figure img { width: 100%; height: auto; aspect-ratio: 4 / 3.4; object-fit: cover; }
+.lz-spec figcaption { position: absolute; left: 14px; bottom: 14px; padding: 9px 12px; border-radius: 10px; background: rgba(255,255,255,.92); color: var(--ink); font-size: .82rem; }
+.lz-spec .spec td:first-child { width: 30%; }
+@media (max-width: 900px) { .prices, .lz-spec { grid-template-columns: minmax(0, 1fr); } .lz-spec figure { position: relative; top: 0; } }
+@media (max-width: 640px) { .clocks { grid-template-columns: minmax(0, 1fr); } }
+</style>
 </head>
 <body>
-<a class="skip" href="#main">Skip to content</a>
-<header class="site-head"><div class="wrap">
-  <a class="brand" href="index.html"><svg class="brand-mark" viewBox="0 6 120 35" aria-hidden="true" focusable="false"><path d="M0.00,40.00 C0.56,38.27 1.77,33.86 3.12,30.40 C4.47,26.94 5.81,22.92 7.50,20.80 C9.19,18.68 10.25,18.78 12.50,18.62 C14.75,18.46 16.85,19.77 20.00,19.93 C23.15,20.08 26.17,19.33 30.00,19.49 C33.83,19.65 37.21,20.56 41.26,20.80 C45.31,21.04 49.69,20.64 52.50,20.80 C55.31,20.96 55.48,21.20 56.88,21.67 C58.28,22.14 59.56,23.26 60.25,23.42 C60.95,23.58 60.56,23.41 60.74,22.54 C60.92,21.68 61.00,19.56 61.25,18.62 C61.50,17.68 61.56,17.78 62.12,17.31 C62.69,16.84 63.41,16.24 64.38,16.00 C65.35,15.76 66.26,15.76 67.50,16.00 C68.74,16.24 69.91,16.84 71.26,17.31 C72.61,17.78 73.65,18.07 75.00,18.62 C76.35,19.17 77.39,19.81 78.74,20.36 C80.09,20.91 81.15,21.20 82.50,21.67 C83.85,22.14 84.91,22.43 86.26,22.98 C87.61,23.53 88.65,24.10 90.00,24.73 C91.35,25.35 92.39,25.77 93.74,26.47 C95.09,27.18 96.15,27.95 97.50,28.66 C98.85,29.36 99.79,30.01 101.26,30.40 C102.72,30.79 104.16,30.76 105.62,30.84 C107.09,30.92 108.03,30.60 109.38,30.84 C110.73,31.07 111.77,31.20 113.12,32.14 C114.47,33.09 115.64,34.66 116.88,36.07 C118.12,37.49 119.44,39.29 120.00,40.00 L120,40 L0,40 Z" fill="currentColor"/><path d="M61.33,17.55 L61.33,9.35 L60.83,9.35 L60.83,7.55 L66.04,7.55 L66.04,9.35 L65.53,9.35 L65.53,17.55 Z" fill="currentColor"/><path d="M61.49,18.76 L61.83,18.26 L62.17,17.79 L62.51,17.59 L62.85,17.39 L63.19,17.20 L63.53,17.00 L63.87,16.80 L64.21,16.60 L64.55,16.50 L64.89,16.50 L65.23,16.50 L65.57,16.50 L65.91,16.50 L66.25,16.50 L66.58,16.50 L66.92,16.50 L67.26,16.50 L67.60,16.54 L67.94,16.66 L68.28,16.78 L68.62,16.90 L68.96,17.01 L69.30,17.13 L69.64,17.25 L69.98,17.37 L70.32,17.49 L70.66,17.61 L71.00,17.72 L71.34,17.84 L71.68,17.96 L72.02,18.08 L72.36,18.20 L72.70,18.32 L73.04,18.44 L73.38,18.56 L73.72,18.67 L74.06,18.79 L74.40,18.91 L74.74,19.03 L75.08,19.16 L75.42,19.32 L75.76,19.48 L76.10,19.63 L76.44,19.79 L76.78,19.95 L77.12,20.11 L77.46,20.27 L77.80,20.43 L78.14,20.58 L78.48,20.74 L78.82,20.89 L79.16,21.01 L79.50,21.13 L79.84,21.25 L80.18,21.37 L80.52,21.49 L80.86,21.60 L81.20,21.72 L81.54,21.84 L81.88,21.96 L81.88,21.96 L81.54,21.95 L81.20,21.96 L80.86,21.98 L80.52,22.00 L80.18,22.02 L79.84,22.05 L79.50,22.08 L79.16,22.11 L78.82,22.14 L78.48,22.15 L78.14,22.14 L77.80,22.14 L77.46,22.14 L77.12,22.14 L76.78,22.15 L76.44,22.15 L76.10,22.15 L75.76,22.16 L75.42,22.16 L75.08,22.17 L74.74,22.21 L74.40,22.26 L74.06,22.30 L73.72,22.35 L73.38,22.40 L73.04,22.45 L72.70,22.51 L72.36,22.56 L72.02,22.61 L71.68,22.66 L71.34,22.72 L71.00,22.77 L70.66,22.83 L70.32,22.88 L69.98,22.94 L69.64,23.00 L69.30,23.05 L68.96,23.11 L68.62,23.17 L68.28,23.23 L67.94,23.29 L67.60,23.35 L67.26,23.49 L66.92,23.67 L66.58,23.85 L66.25,24.03 L65.91,24.21 L65.57,24.39 L65.23,24.57 L64.89,24.75 L64.55,24.93 L64.21,25.22 L63.87,25.60 L63.53,25.98 L63.19,26.36 L62.85,26.74 L62.51,27.12 L62.17,27.50 L61.83,28.15 L61.49,28.84 Z M10.80,19.85 L11.95,19.35 L13.09,19.20 L14.24,19.40 L15.38,19.60 L16.53,19.80 L17.68,20.00 L18.82,20.20 L19.97,20.40 L21.11,20.36 L22.26,20.31 L23.41,20.26 L24.55,20.21 L25.70,20.16 L26.84,20.11 L27.99,20.06 L29.14,20.01 L30.28,20.01 L31.43,20.14 L32.57,20.27 L33.72,20.41 L34.87,20.54 L36.01,20.67 L37.16,20.81 L38.30,20.94 L39.45,21.07 L40.60,21.21 L41.74,21.28 L42.89,21.28 L44.03,21.28 L45.18,21.28 L46.33,21.28 L47.47,21.28 L48.62,21.28 L49.76,21.28 L50.91,21.28 L52.06,21.28 L53.20,21.42 L54.35,21.65 L55.49,21.88 L56.64,22.11 L56.64,22.11 L55.49,23.90 L54.35,25.68 L53.20,25.46 L52.06,25.32 L50.91,25.32 L49.76,25.32 L48.62,25.32 L47.47,25.32 L46.33,25.32 L45.18,25.32 L44.03,25.32 L42.89,25.32 L41.74,25.32 L40.60,25.24 L39.45,25.11 L38.30,24.97 L37.16,24.84 L36.01,24.71 L34.87,24.57 L33.72,24.44 L32.57,24.31 L31.43,24.17 L30.28,24.04 L29.14,24.05 L27.99,24.10 L26.84,24.14 L25.70,24.19 L24.55,24.24 L23.41,24.29 L22.26,24.34 L21.11,24.39 L19.97,24.44 L18.82,24.24 L17.68,24.04 L16.53,23.84 L15.38,23.64 L14.24,23.44 L13.09,23.24 L11.95,22.71 L10.80,19.85 Z" style="fill:var(--paper)"/></svg><b>Hudson Valley CNC</b><span>New Paltz, NY</span></a>
-  <button class="menu-toggle" type="button" aria-expanded="false" aria-controls="nav">Menu</button>
-  <nav class="nav" id="nav" aria-label="Main"><a href="index.html">Home</a><a href="services.html">Services</a><a href="laser.html" aria-current="page">Laser</a><a href="panels.html">Panels</a><a href="contractors.html">Contractors</a><a href="brands.html">Brands</a><a href="artists.html">Artists</a><a href="film-tv.html">Film &amp; TV</a><a href="projects.html">Projects</a><a href="about.html">About</a><a class="btn" href="contact.html">Request a Quote</a></nav>
-</div></header>
-<main id="main">
+<div class="util"><div class="wrap"><span>CNC routing · laser · fabrication · finishing</span><span>30 Crispell Lane, New Paltz, NY</span><span>Serving the Hudson Valley to New York City</span><span><b class="mono">845-384-2994</b></span></div></div>
 
-<header class="page-head"><div class="wrap"><span class="eyebrow">Laser cutting &amp; engraving</span><h1>Fine detail, fast, in wood, acrylic and more</h1>
-<p class="lede">Our 100W CO2 laser cuts and engraves parts that are too small or too detailed for the router: tags, coasters, signs, inlays, templates, models and short production runs. Send artwork, get a price in 24 hours.</p>
-<div class="hero-actions"><a class="btn" href="contact.html">Request a Quote</a><a class="btn ghost" href="tel:+18453842994">Call 845-384-2994</a></div>
-<div class="jump"><a href="#what">What we do</a><a href="#examples">Examples</a><a href="#clocks">Clocks</a><a href="#materials">Materials</a><a href="#pricing">Pricing</a><a href="#specs">Machine specs</a><a href="#order">How to order</a></div></div></header>
-
-<div class="specs"><div class="wrap">
-  <div class="spec"><b>100W</b><span>CO2 laser, 130W peak</span></div>
-  <div class="spec"><b>39&Prime; &times; 31&Prime;</b><span>Bed (1000 &times; 800 mm)</span></div>
-  <div class="spec"><b>20 mm</b><span>Max cutting thickness (about &frac34;&Prime;)</span></div>
-  <div class="spec"><b>31&Prime;/s</b><span>Engraving speed (800 mm/s)</span></div>
-  <div class="spec"><b>Rotary</b><span>Tumblers, glasses and bottles</span></div>
-</div></div>
-
-<section id="what"><div class="wrap">
-<div class="sec-head"><span class="eyebrow">What we do</span><h2>Cutting, engraving and marking</h2>
-<p class="lede">The laser pairs with our CNC router. The router handles thick material and big sheets, and the laser takes the fine work, so you get both from one shop.</p></div>
-<div class="grid g3">
-<div class="tile"><h3>Laser engraving</h3><p>Logos, text, photos and patterns burned into wood, acrylic, leather, paper and coated surfaces. Good for signs, tags, awards, gifts and branded products.</p></div>
-<div class="tile"><h3>Laser cutting</h3><p>Clean, tight-radius cuts in plywood, Baltic birch and acrylic up to 20 mm (about &frac34;&Prime;) thick. Small parts, interlocking kits, inlays, templates and architectural models.</p></div>
-<div class="tile"><h3>Marking &amp; short runs</h3><p>Repeatable engraving on parts you supply, from a few pieces to a few thousand. We keep your file on hand so reorders match.</p></div>
-<div class="tile"><h3>Cut + engrave together</h3><p>Engraved detail and a cut outline in one setup, so a tag, coaster or sign comes off the bed finished.</p></div>
-<div class="tile"><h3>Laser + CNC</h3><p>Engrave fine lettering with the laser, cut the thick backer on the router, and assemble in-house. One quote, one shop.</p></div>
-<div class="tile"><h3>Design help</h3><p>Send a logo, sketch or photo. We&#8217;ll vectorize it, size it for the laser and show you the layout before we run it.</p></div>
-</div></div></section>
-
-<section class="tight" id="examples"><div class="wrap">
-<div class="sec-head"><span class="eyebrow">Examples</span><h2>What the laser makes</h2>
-<p class="lede">Common laser-engraved and laser-cut products. Round items like tumblers, wine glasses and bottles engrave all the way around on our rotary attachment.</p></div>
-<h3 style="margin-bottom:16px">Engraving</h3><div class="grid g4"><figure class="proj"><img src="img/laser-gift-collage-sm.jpg" alt="Laser-engraved gifts in wood, acrylic, glass and leather" loading="lazy" decoding="async" data-full="img/laser-gift-collage.jpg"><figcaption><p>Gifts and personalized pieces in wood, acrylic and leather</p></figcaption></figure><figure class="proj"><img src="img/laser-keychains-sm.jpg" alt="Custom engraved key tags in acrylic, wood and leather" loading="lazy" decoding="async" data-full="img/laser-keychains.jpg"><figcaption><p>Key tags in acrylic, wood and leather</p></figcaption></figure><figure class="proj"><img src="img/laser-photo-portrait-sm.jpg" alt="Photo portrait engraved into a wood panel" loading="lazy" decoding="async" data-full="img/laser-photo-portrait.jpg"><figcaption><p>Photo engraving on wood</p></figcaption></figure><figure class="proj"><img src="img/laser-acrylic-lamp-sm.jpg" alt="Edge-lit engraved acrylic night light" loading="lazy" decoding="async" data-full="img/laser-acrylic-lamp.jpg"><figcaption><p>Edge-lit engraved acrylic</p></figcaption></figure></div><h3 style="margin:40px 0 16px">Cutting</h3><div class="grid g3"><figure class="proj"><img src="img/laser-cut-brush-stand-sm.jpg" alt="Laser-cut plywood paintbrush stand" loading="lazy" decoding="async" data-full="img/laser-cut-brush-stand.jpg"><figcaption><p>Slot-together brush stand in plywood</p></figcaption></figure><figure class="proj"><img src="img/laser-cut-desk-organizer-sm.jpg" alt="Laser-cut Baltic birch desk organizer with drawers" loading="lazy" decoding="async" data-full="img/laser-cut-desk-organizer.jpg"><figcaption><p>Desk organizer with drawers, tab-and-slot joints</p></figcaption></figure><figure class="proj"><img src="img/laser-cut-flex-pen-cup-sm.jpg" alt="Pen cup with a laser-cut living hinge" loading="lazy" decoding="async" data-full="img/laser-cut-flex-pen-cup.jpg"><figcaption><p>Living-hinge pen cup that bends flat plywood</p></figcaption></figure><figure class="proj"><img src="img/laser-acrylic-rabbit-lamp-sm.jpg" alt="Cut and engraved acrylic rabbit lamp" loading="lazy" decoding="async" data-full="img/laser-acrylic-rabbit-lamp.jpg"><figcaption><p>Cut and engraved edge-lit acrylic</p></figcaption></figure><figure class="proj"><img src="img/laser-cut-acrylic-display-case-sm.jpg" alt="Acrylic display case built from laser-cut panels" loading="lazy" decoding="async" data-full="img/laser-cut-acrylic-display-case.jpg"><figcaption><p>Acrylic display case from cut panels</p></figcaption></figure></div></div></section>
-
-<section class="tight" id="clocks" style="background:var(--panel)"><div class="wrap">
-<div class="sec-head"><span class="eyebrow">Shop designs</span><h2>Laser-cut wall clocks</h2>
-<p class="lede">Two of our own designs, cut from &#8539;&Prime; Baltic birch at 10&Prime; across, with a quartz movement and hands.</p></div>
-<div class="grid g2">
-<figure class="proj"><img src="img/clock-hudson-river-map-sm.jpg" alt="Round wood clock engraved with a map of the Hudson Valley, with the Hudson River cut through" loading="lazy" decoding="async" data-full="img/clock-hudson-river-map.jpg"><figcaption><h3>Hudson River map clock</h3><p>The river from Kingston to Beacon cut clean through, with New Paltz, the Wallkill, the Rondout and the Shawangunk Ridge engraved around it. <b>$75.</b> Your own town or stretch of river: <b>$95.</b></p></figcaption></figure>
-<figure class="proj"><img src="img/clock-honeycomb-sm.jpg" alt="Hexagon wood clock with honeycomb cutouts that shrink toward a solid center" loading="lazy" decoding="async" data-full="img/clock-honeycomb.jpg"><figcaption><h3>Honeycomb clock</h3><p>A hexagon outline with honeycomb cells that shrink toward a solid center, and hour marks engraved on the border. <b>$65.</b></p></figcaption></figure>
-</div>
-<p style="margin-top:20px">Ordering 10 or more for a shop, gift run or event? <a href="contact.html">Ask for a quantity price</a>.</p>
-</div></section>
-
-<section id="materials" style="background:var(--panel)"><div class="wrap"><div class="sec-head"><span class="eyebrow">Materials</span><h2>What the laser works with</h2></div><div class="mat">
-<div><h3>Cut and engrave</h3><p>Baltic birch and other plywood, hardwoods and veneers, acrylic, MDF, leather, paper, cardboard and fabric, up to 20 mm (about &frac34;&Prime;) for cutting.</p></div>
-<div><h3>Engrave only</h3><p>Glass, stone, tile, slate and ceramic, anodized aluminum and powder-coated or painted metal. We can mark them but not cut them.</p></div>
-<div><h3>Needs the router</h3><p>Anything thicker than 20 mm, bare metal, HDPE, foam and composites. We cut those on the CNC router instead.</p></div>
-<div><h3>Not laser-safe</h3><p>PVC and vinyl release toxic fumes, so we don&#8217;t laser them. Not sure about a material? Ask before you buy it.</p></div>
-</div></div></section>
-
-<section id="pricing"><div class="wrap">
-<div class="sec-head"><span class="eyebrow">Pricing</span><h2>Starting prices</h2>
-<p class="lede">These are starting points for common jobs with artwork ready to go and material included. Final price depends on size, detail, material and quantity, and you get a firm quote before we start.</p></div>
-<div class="table-wrap"><table class="spec-table">
-<tr><th>Engraved tags &amp; ornaments</th><td>Up to 39&Prime; &times; 31&Prime;, birch or acrylic, 25+ pieces</td><td>from $4.00 each</td></tr>
-<tr><th>Engraved coasters</th><td>Up to 39&Prime; &times; 31&Prime;, round or square, wood or acrylic, 25+ pieces</td><td>from $6.00 each</td></tr>
-<tr><th>Engraved signs &amp; plaques</th><td>Up to 39&Prime; &times; 31&Prime;, wood or acrylic, single piece</td><td>from $28 each</td></tr>
-<tr><th>Cut + engraved signs</th><td>Up to 39&Prime; &times; 31&Prime;, single piece</td><td>from $45 each</td></tr>
-<tr><th>Wall clocks</th><td>10&Prime; Baltic birch, movement included</td><td>from $65 each</td></tr><tr><th>Cut parts</th><td>Up to 39&Prime; &times; 31&Prime;, &#8539;&Prime; plywood or acrylic, 100+ pieces</td><td>from $1.50 each</td></tr>
-<tr><th>Engraving your items</th><td>Up to 39&Prime; &times; 31&Prime;, flat or fixture-friendly pieces you supply, 25+ pieces</td><td>from $1.50 each</td></tr>
-</table></div>
-<p style="margin-top:16px">Every item can use the full 39&Prime; &times; 31&Prime; bed. Longer pieces, up to 8&prime; long &times; 39&Prime; wide, run through the front-to-back pass-through. All laser orders have a $200 job minimum.</p>
-<h3 style="margin-top:36px">Custom and one-off work</h3>
-<div class="table-wrap"><table class="spec-table">
-<tr><th>Laser time</th><td>$150 per hour (about $2.50 per minute)</td></tr>
-<tr><th>File prep &amp; design</th><td>$95 per hour, $50 minimum. No charge when your artwork is ready to cut.</td></tr>
-<tr><th>Material</th><td>Supply your own, or we source it at cost plus 20&ndash;40%</td></tr>
-<tr><th>Laser job minimum</th><td>$200</td></tr>
-<tr><th>Quantity breaks</th><td>Prices drop at 100 and 500 pieces. Ask for a quote.</td></tr>
-</table></div>
-<p style="margin-top:20px">Prices exclude tax and delivery. Rush jobs of 1&ndash;2 days, including weekends, cost extra. Larger fabrication jobs that include the CNC router follow our <a href="services.html">standard rates</a>.</p>
-</div></section>
-
-<section id="specs" class="dark"><div class="wrap">
-<div class="sec-head"><span class="eyebrow">Machine</span><h2>1080 CO2 laser, 100W</h2>
-<p class="lede">A 1000 &times; 800 mm production laser with a motorized lifting table, an industrial chiller and a rotary axis, set up in our New Paltz shop next to the CNC router.</p></div>
-<div class="split"><img src="img/laser-machine-sm.jpg" data-full="img/laser-machine.jpg" alt="Our CO2 laser cutter and engraver under the stairs in the Hudson Valley CNC shop" loading="lazy" decoding="async"><div class="table-wrap"><table class="spec-table">
-<tr><th>Laser</th><td>100W Reci W4 CO2 glass tube, 130W peak</td></tr>
-<tr><th>Working area</th><td>39.4&Prime; &times; 31.5&Prime; (1000 &times; 800 mm)</td></tr>
-<tr><th>Engraving speed</th><td>Up to 31.5&Prime; per second (800 mm/s)</td></tr>
-<tr><th>Cutting</th><td>Material up to 20 mm (about &frac34;&Prime;) thick. Thicker stock goes on the CNC router.</td></tr>
-<tr><th>Table</th><td>Honeycomb bed on a motorized lifting table with 11.8&Prime; (300 mm) of travel</td></tr>
-<tr><th>Rotary</th><td>Rotary axis for tumblers, glasses, bottles and other round items</td></tr>
-<tr><th>Motion</th><td>Leadshine 57 stepper motors with M542C-LS drivers on all axes, on 15 mm linear guides</td></tr>
-<tr><th>Control</th><td>Ruida 8554 controller with red-dot positioning and a speed control wheel</td></tr>
-<tr><th>Cooling &amp; air</th><td>CW5200 industrial water chiller, air assist pump and a 550W exhaust fan</td></tr>
-<tr><th>Artwork files</th><td>SVG, DXF, AI, PDF, PNG, JPG and more</td></tr>
-</table></div></div>
-<div class="grid g3" style="margin-top:32px"><figure class="proj"><img src="img/laser-open-front-sm.jpg" data-full="img/laser-open-front.jpg" alt="Front view of the laser with the lid open, showing the gantry and honeycomb bed" loading="lazy" decoding="async"><figcaption><p>Gantry and honeycomb bed</p></figcaption></figure><figure class="proj"><img src="img/laser-open-angle-sm.jpg" data-full="img/laser-open-angle.jpg" alt="The laser from the side with the lid open" loading="lazy" decoding="async"><figcaption><p>Full-width lid for loading large sheets</p></figcaption></figure><figure class="proj"><img src="img/laser-closed-sm.jpg" data-full="img/laser-closed.jpg" alt="The laser closed, with the control panel and emergency stop" loading="lazy" decoding="async"><figcaption><p>Enclosed, with a tinted viewing window</p></figcaption></figure></div>
-</div></section>
-
-<section id="order"><div class="wrap">
-<div class="sec-head"><span class="eyebrow">How to order</span><h2>From file to finished pieces</h2></div>
-<ol class="steps"><li><b>Send your file</b><span>SVG, DXF, AI, PDF, a logo or a sketch. Include material, quantity and deadline.</span></li>
-<li><b>Get a quote</b><span>Within 24 hours. We&#8217;ll flag anything that won&#8217;t cut or engrave well.</span></li>
-<li><b>Approve a layout</b><span>We send a proof of the layout. Changes are easy before we run it.</span></li>
-<li><b>We cut and engrave</b><span>Test piece first, then the run. Most small jobs finish in days, not weeks.</span></li>
-<li><b>Pickup or delivery</b><span>Pick up in New Paltz, or we deliver within 50 miles. Shipping is available.</span></li></ol>
-</div></section>
-</main>
-<section class="cta tight"><div class="wrap">
-  <h2>Have drawings, a sketch, or just an idea?</h2>
-  <div class="hero-actions"><a class="btn" href="contact.html">Request a Quote</a><a class="phone" href="tel:+18453842994">845-384-2994</a></div>
-</div></section>
-<footer class="site-foot"><div class="wrap">
-  <div class="cols">
-    <div><img class="foot-badge" src="img/logo/badge.svg" alt="Hudson Valley CNC badge" width="120" height="120"><h4>Hudson Valley CNC</h4><p>CNC routing and carving on a 5&#8242; &times; 10&#8242; automatic tool-change router, backed by a full wood, metal, stone and mechanical shop. Serving the Hudson Valley, the Catskills and the NYC region.</p></div>
-    <div><h4>Visit / Call</h4><ul><li>30 Crispell Lane, New Paltz, NY 12561</li><li><a href="tel:+18453842994">845-384-2994</a></li><li><a href="mailto:hudsonvalleycnc@gmail.com">hudsonvalleycnc@gmail.com</a></li><li>By appointment</li></ul></div>
-    <div><h4>Explore</h4><ul><li><a href="services.html">Services</a></li><li><a href="laser.html">Laser cutting &amp; engraving</a></li><li><a href="brands.html">Displays &amp; demos for brands</a></li><li><a href="film-tv.html">Film &amp; TV set fabrication</a></li><li><a href="panels.html">Panel catalog</a></li><li><a href="projects.html">Projects</a></li><li><a href="faq.html">FAQ</a></li><li><a href="contact.html">Request a quote</a></li></ul></div>
+<header class="head" id="top">
+  <div class="wrap">
+    <a class="brand" href="./" aria-label="Hudson Valley CNC home"><img src="badge.svg" alt="" width="46" height="46"><div><b>Hudson Valley CNC</b><span>Precision CNC · New Paltz, NY</span></div></a>
+    <nav class="nav" id="nav" aria-label="Main">
+      <div>
+        <button type="button" aria-haspopup="true" aria-current="page">Capabilities <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
+        <div class="mega"><div class="wrap">
+          <a href="services.html#routing"><b>CNC routing and carving</b><span>Full 5′ × 10′ sheets, 3D relief, 4th-axis rotary.</span></a>
+          <a href="laser.html"><b>Laser cutting and engraving</b><span>100W CO2, 39″ × 31″ bed, wood, acrylic, leather.</span></a>
+          <a href="services.html#signs"><b>Signs and wayfinding</b><span>Carved HDU, hardwood, and two-color HDPE.</span></a>
+          <a href="panels.html"><b>Wall panels and architectural</b><span>Parametric, acoustic, and carved panels.</span></a>
+          <a href="services.html#displays"><b>Displays and production runs</b><span>Retail displays, demo kits, crates, parts at volume.</span></a>
+          <a href="services.html#fabrication"><b>Finishing and assembly</b><span>Sanding, paint, sealing, hardware, welding.</span></a>
+          <a href="woodworking.html"><b>Furniture and millwork</b><span>Tables, islands, and bars by Clean Air Woodworks.</span></a>
+          <a href="services.html#materials"><b>Materials we cut</b><span>Hardwoods, plywood, MDF, plastics, composites, aluminum.</span></a>
+          <a class="feat" href="./#story"><img src="img/machine-cutting-sm.jpg" alt="" loading="lazy"><div><b>How a part gets made</b><span>Watch a plaque go from drawing to finished piece.</span></div></a>
+        </div></div>
+      </div>
+      <div>
+        <button type="button" aria-haspopup="true">Industries <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
+        <div class="mega"><div class="wrap">
+          <a href="brands.html"><b>Product brands and retail</b><span>Point-of-purchase displays, demo kits, trade-show builds.</span></a>
+          <a href="film-tv.html"><b>Film, TV, and live events</b><span>Flats, props, faux finishes, signage on deadline.</span></a>
+          <a href="panels.html"><b>Architects and designers</b><span>Panels, screens, fixtures, and millwork to drawings.</span></a>
+          <a href="contractors.html"><b>Contractors and builders</b><span>Cut and drilled panels, trim, curved forms.</span></a>
+          <a href="artists.html"><b>Artists and makers</b><span>Relief carving, molds, editions, scale models.</span></a>
+          <a href="projects.html#community"><b>Towns, parks, and institutions</b><span>Trail signs, plaques, donor walls.</span></a>
+          <a class="feat" href="bison-deck-display.html"><img src="img/bison-deck-shop-sm.jpg" alt="" loading="lazy"><div><b>10,000+ pieces for DAP</b><span>Retail and sales displays since 2020.</span></div></a>
+        </div></div>
+      </div>
+      <div><a href="projects.html">Work</a></div>
+      <div><a href="woodworking.html">Woodworking</a></div>
+      <div><a href="about.html">About</a></div>
+      <div class="m-cta"><a class="btn" href="contact.html">Start a project <span class="arr">→</span></a></div>
+    </nav>
+    <div class="cta"><span class="phone">845-384-2994</span><a class="btn" href="contact.html">Start a project <span class="arr">→</span></a><button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav" id="menu-btn">Menu</button></div>
   </div>
-  <div class="fine">&copy; Hudson Valley CNC, a dba of Clean Air Yurts and Woodworks LLC &middot; New Paltz, New York</div>
+</header>
+
+
+<main>
+<section class="page-hero lz-hero">
+  <div class="wrap">
+    <div class="copy">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="./">Hudson Valley CNC</a><i>/</i><a href="services.html">Capabilities</a><i>/</i><span>Laser</span></nav>
+      <h1>Fine detail, fast, in wood, acrylic, and more.</h1>
+    </div>
+    <div class="side">
+      <p class="lede">Our 100W CO2 laser cuts and engraves the parts that are too small or too detailed for the router: tags, coasters, signs, inlays, templates, models, and short production runs. Send your artwork and get a price within 24 hours.</p>
+      <div class="facts">
+        <div><b>100W CO2</b><span>130W peak</span></div>
+        <div><b>39″ × 31″</b><span>Bed, 1000 × 800 mm</span></div>
+        <div><b>20 mm</b><span>Max cut, about ¾″</span></div>
+        <div><b>Rotary</b><span>Tumblers, glasses, and bottles</span></div>
+      </div>
+      <div class="actions"><a class="btn" href="contact.html">Request a quote <span class="arr">→</span></a><a class="btn light" href="#pricing">See prices</a></div>
+    </div>
+  </div>
+</section>
+
+<nav class="jump" aria-label="On this page" data-jump><div class="wrap">
+  <span>On this page</span>
+  <a href="#what">What we do</a><a href="#examples">See it run</a><a href="#clocks">Clocks</a><a href="#materials">Materials</a><a href="#pricing">Pricing</a><a href="#specs">Machine</a><a href="#order">How to order</a>
+</div></nav>
+
+<section class="sec lz-what" id="what"><div class="wrap">
+  <article class="row rv">
+    <figure class="media"><img width="960" height="848" src="img/hero-laser.jpg" alt="The 100W CO2 laser in the Hudson Valley CNC shop, lid open" loading="lazy"><figcaption>In the shop, next to the CNC router</figcaption></figure>
+    <div class="copy">
+      <span class="eyebrow">What we do</span>
+      <h2>Cutting, engraving, and marking</h2>
+      <p>The laser works alongside our CNC router. The router handles thick material and big sheets, and the laser takes the fine work, so you get both from one shop and one quote.</p>
+      <ul class="ticks"><li>Engraved signs and plaques</li><li>Tags, coasters, and ornaments</li><li>Small parts and inlays</li><li>Templates and models</li><li>Branded and personalized goods</li><li>Marking parts you supply</li></ul>
+    </div>
+  </article>
+  <div class="tiles rv">
+    <div class="tile"><span class="k">01</span><h3>Laser engraving</h3><p>Logos, text, photos, and patterns burned into wood, acrylic, leather, paper, and coated surfaces, for signs, tags, awards, gifts, and branded products.</p></div>
+    <div class="tile"><span class="k">02</span><h3>Laser cutting</h3><p>Clean, tight-radius cuts in plywood, Baltic birch, and acrylic up to 20 mm (about ¾″) thick: small parts, interlocking kits, inlays, templates, and architectural models.</p></div>
+    <div class="tile"><span class="k">03</span><h3>Marking and short runs</h3><p>Repeatable engraving on parts you supply, from a few pieces to a few thousand. We keep your file on hand, so reorders match.</p></div>
+    <div class="tile"><span class="k">04</span><h3>Cut and engrave together</h3><p>Engraved detail and a cut outline in one setup, so a tag, coaster, or sign comes off the bed finished.</p></div>
+    <div class="tile"><span class="k">05</span><h3>Laser and CNC</h3><p>Fine lettering on the laser, a thick backer cut on the router, and assembly in-house. One quote, one shop.</p><a class="link" href="services.html#routing">CNC routing <span>→</span></a></div>
+    <div class="tile"><span class="k">06</span><h3>Design help</h3><p>Send a logo, sketch, or photo. We'll vectorize it, size it for the laser, and show you the layout before we run it.</p></div>
+  </div>
+</div></section>
+
+<section class="sec paper lz-gal" id="examples"><div class="wrap">
+  <div class="sec-head rv"><div><span class="eyebrow">See it run</span><h2>Our laser at work</h2></div><p class="lede">Test footage from our laser's maker: engraving a full sheet, then engraving and cutting an acrylic piece free in the same job. Photos of jobs from our own shop are coming soon.</p></div>
+  <figure class="lz-video rv"><video data-loop muted loop playsinline preload="none" poster="video/laser-run-poster.jpg" width="1280" height="720" aria-label="The laser head engraving a sheet, seen from above the bed"><source src="video/laser-run.mp4" type="video/mp4"></video><figcaption>Engraving a full sheet</figcaption></figure>
+  <div class="masonry" data-lightbox>
+    <a class="rv" href="img/laser-test-engraving.jpg" data-cap="Engraving acrylic, with the red-dot pointer marking the head"><img src="img/laser-test-engraving-sm.jpg" srcset="img/laser-test-engraving-sm.jpg 800w, img/laser-test-engraving.jpg 1280w" sizes="(max-width: 700px) 100vw, 33vw" width="1280" height="720" alt="Engraving acrylic, with the red-dot pointer marking the head" loading="lazy"><span>Engraving acrylic, with the red-dot pointer marking the head <em>Engraving</em></span></a>
+    <a class="rv" href="img/laser-test-cutout.jpg" data-cap="The piece engraved and cut free in one job"><img src="img/laser-test-cutout-sm.jpg" srcset="img/laser-test-cutout-sm.jpg 800w, img/laser-test-cutout.jpg 1280w" sizes="(max-width: 700px) 100vw, 33vw" width="1280" height="720" alt="The piece engraved and cut free in one job" loading="lazy"><span>The piece engraved and cut free in one job <em>Cut and engrave</em></span></a>
+    <a class="rv" href="img/laser-test-piece.jpg" data-cap="The finished acrylic test piece"><img src="img/laser-test-piece-sm.jpg" srcset="img/laser-test-piece-sm.jpg 800w, img/laser-test-piece.jpg 1280w" sizes="(max-width: 700px) 100vw, 33vw" width="1280" height="720" alt="The finished acrylic test piece" loading="lazy"><span>The finished acrylic test piece <em>Finished part</em></span></a>
+    <a class="rv" href="img/laser-gantry-head.jpg" data-cap="The laser head riding the gantry"><img src="img/laser-gantry-head-sm.jpg" srcset="img/laser-gantry-head-sm.jpg 800w, img/laser-gantry-head.jpg 1280w" sizes="(max-width: 700px) 100vw, 33vw" width="1280" height="720" alt="The laser head riding the gantry" loading="lazy"><span>The laser head riding the gantry <em>Motion</em></span></a>
+    <a class="rv" href="img/laser-controller.jpg" data-cap="The controller, where speed and power are set for each job"><img src="img/laser-controller-sm.jpg" srcset="img/laser-controller-sm.jpg 800w, img/laser-controller.jpg 1280w" sizes="(max-width: 700px) 100vw, 33vw" width="1280" height="720" alt="The controller, where speed and power are set for each job" loading="lazy"><span>The controller, where speed and power are set for each job <em>Controls</em></span></a>
+    <a class="rv" href="img/laser-co2-tube.jpg" data-cap="The 100W CO2 tube in its rear housing"><img src="img/laser-co2-tube-sm.jpg" srcset="img/laser-co2-tube-sm.jpg 800w, img/laser-co2-tube.jpg 1280w" sizes="(max-width: 700px) 100vw, 33vw" width="1280" height="720" alt="The 100W CO2 tube in its rear housing" loading="lazy"><span>The 100W CO2 tube in its rear housing <em>The tube</em></span></a>
+  </div>
+  <p class="lz-note">Round items like tumblers, wine glasses, and bottles engrave all the way around on the rotary.</p>
+</div></section>
+
+<section class="sec" id="clocks"><div class="wrap">
+  <div class="sec-head rv"><div><span class="eyebrow">Shop designs</span><h2>Laser-cut wall clocks</h2></div><p class="lede">Two of our own designs, cut from ⅛″ Baltic birch at 10″ across, with a quartz movement and hands.</p></div>
+  <div class="clocks">
+    <figure class="clock rv"><div class="im"><img width="800" height="600" src="img/clock-hudson-river-map-sm.jpg" srcset="img/clock-hudson-river-map-sm.jpg 800w, img/clock-hudson-river-map.jpg 1400w" sizes="(max-width: 640px) 100vw, 50vw" alt="Round wood clock engraved with a map of the Hudson Valley, with the Hudson River cut through" loading="lazy"></div>
+      <figcaption><h3>Hudson River map clock <em>$75</em></h3><p>The river from Kingston to Beacon cut clean through, with New Paltz, the Wallkill, the Rondout, and the Shawangunk Ridge engraved around it. Your own town or stretch of river is $95.</p></figcaption></figure>
+    <figure class="clock rv"><div class="im"><img width="800" height="600" src="img/clock-honeycomb-sm.jpg" srcset="img/clock-honeycomb-sm.jpg 800w, img/clock-honeycomb.jpg 1400w" sizes="(max-width: 640px) 100vw, 50vw" alt="Hexagon wood clock with honeycomb cutouts that shrink toward a solid center" loading="lazy"></div>
+      <figcaption><h3>Honeycomb clock <em>$65</em></h3><p>A hexagon outline with honeycomb cells that shrink toward a solid center, and hour marks engraved on the border.</p></figcaption></figure>
+  </div>
+  <p class="clock-foot rv">Ordering 10 or more for a shop, a gift run, or an event? <a class="link" href="contact.html">Ask for a quantity price <span>→</span></a></p>
+</div></section>
+
+<section class="sec paper" id="materials"><div class="wrap">
+  <div class="sec-head rv"><div><span class="eyebrow">Materials</span><h2>What the laser works with</h2></div><p class="lede">Not sure about a material? Ask before you buy it, and we'll test a scrap first.</p></div>
+  <div class="mats">
+    <div class="mat rv"><h3>Cut and engrave</h3><ul class="chips"><li>Baltic birch</li><li>Plywood</li><li>Hardwoods</li><li>Veneers</li><li>Acrylic</li><li>MDF</li><li>Leather</li><li>Paper</li><li>Cardboard</li><li>Fabric</li></ul><p>Cuts up to 20 mm (about ¾″) thick.</p></div>
+    <div class="mat rv"><h3>Engrave only</h3><ul class="chips"><li>Glass</li><li>Stone</li><li>Tile</li><li>Slate</li><li>Ceramic</li><li>Anodized aluminum</li><li>Powder-coated metal</li><li>Painted metal</li></ul><p>We can mark these, but not cut them.</p></div>
+    <div class="mat rv"><h3>Needs the router</h3><ul class="chips"><li>Stock over 20 mm</li><li>Bare metal</li><li>HDPE</li><li>Foam</li><li>Composites</li></ul><p><a class="link" href="services.html#routing">We cut these on the CNC router <span>→</span></a></p></div>
+    <div class="mat no rv"><h3>Not laser-safe</h3><ul class="chips"><li>PVC</li><li>Vinyl</li></ul><p>They release toxic fumes when lasered, so we don't run them.</p></div>
+  </div>
+</div></section>
+
+<section class="sec" id="pricing"><div class="wrap">
+  <div class="sec-head rv"><div><span class="eyebrow">Pricing</span><h2>Starting prices</h2></div><p class="lede">Starting points for common jobs with artwork ready to go and material included. The final price depends on size, detail, material, and quantity, and you get a firm quote before we start.</p></div>
+  <div class="prices">
+    <div class="pcard rv" style="background:var(--paper)">
+      <h3>Common jobs</h3>
+      <ul class="plist">
+        <li><b>Engraved tags and ornaments</b><span>Birch or acrylic, 25 or more</span><em>from $4.00<small>each</small></em></li>
+        <li><b>Engraved coasters</b><span>Round or square, wood or acrylic, 25 or more</span><em>from $6.00<small>each</small></em></li>
+        <li><b>Engraved signs and plaques</b><span>Wood or acrylic, single piece</span><em>from $28<small>each</small></em></li>
+        <li><b>Cut and engraved signs</b><span>Single piece</span><em>from $45<small>each</small></em></li>
+        <li><b>Wall clocks</b><span>10″ Baltic birch, movement included</span><em>from $65<small>each</small></em></li>
+        <li><b>Cut parts</b><span>⅛″ plywood or acrylic, 100 or more</span><em>from $1.50<small>each</small></em></li>
+        <li><b>Engraving your items</b><span>Flat or fixture-friendly pieces you supply, 25 or more</span><em>from $1.50<small>each</small></em></li>
+      </ul>
+      <p class="pnote">Every item can use the full 39″ × 31″ bed. Longer pieces, up to 8′ long and 39″ wide, run through the front-to-back pass-through. All laser orders have a $200 job minimum.</p>
+    </div>
+    <div class="pcard rv" style="background:var(--paper)">
+      <h3>Custom and one-off work</h3>
+      <ul class="plist">
+        <li><b>Laser time</b><span>About $2.50 per minute</span><em>$150<small>per hour</small></em></li>
+        <li><b>File prep and design</b><span>$50 minimum. No charge when your artwork is ready to cut.</span><em>$95<small>per hour</small></em></li>
+        <li><b>Material</b><span>Supply your own, or we source it</span><em>cost + 20–40%</em></li>
+        <li><b>Job minimum</b><span>For every laser order</span><em>$200</em></li>
+        <li><b>Quantity breaks</b><span>Prices drop at 100 and 500 pieces</span><em>ask us</em></li>
+      </ul>
+      <p class="pnote">Prices exclude tax and delivery. Rush jobs of 1–2 days, including weekends, cost extra. Jobs that also use the CNC router are quoted as one project.</p>
+    </div>
+  </div>
+</div></section>
+
+<section class="sec dark" id="specs"><div class="wrap">
+  <div class="sec-head rv"><div><span class="eyebrow">The machine</span><h2 style="color:#fff">1080 CO2 laser, 100W</h2></div><p class="lede">A 1000 × 800 mm production laser with a motorized lifting table, an industrial chiller, and a rotary axis, set up in our New Paltz shop next to the CNC router.</p></div>
+  <div class="lz-spec">
+    <figure class="rv"><img width="900" height="675" src="img/laser-machine.jpg" alt="The CO2 laser cutter under the stairs in the Hudson Valley CNC shop" loading="lazy"><figcaption>Under the stairs, by the router</figcaption></figure>
+    <table class="spec rv">
+      <thead><tr><th scope="col">Spec</th><th scope="col">Value</th><th scope="col">Detail</th></tr></thead>
+      <tbody>
+        <tr><td>Laser</td><td class="q">100W</td><td>Reci W4 CO2 glass tube, 130W peak</td></tr>
+        <tr><td>Working area</td><td class="q">39.4″ × 31.5″</td><td>1000 × 800 mm, with a front-to-back pass-through for pieces up to 8′ long</td></tr>
+        <tr><td>Engraving speed</td><td class="q">31.5″/s</td><td>Up to 800 mm per second</td></tr>
+        <tr><td>Cutting</td><td class="q">20 mm</td><td>About ¾″. Thicker stock goes on the CNC router.</td></tr>
+        <tr><td>Table</td><td class="q">11.8″ lift</td><td>Honeycomb bed on a motorized lifting table with 300 mm of travel</td></tr>
+        <tr><td>Rotary</td><td class="q">Round items</td><td>Tumblers, glasses, bottles, and other round pieces</td></tr>
+        <tr><td>Motion</td><td class="q">15 mm rails</td><td>Leadshine 57 stepper motors with M542C-LS drivers on every axis</td></tr>
+        <tr><td>Control</td><td class="q">Ruida 8554</td><td>Red-dot positioning and a speed control wheel</td></tr>
+        <tr><td>Cooling and air</td><td class="q">CW5200</td><td>Industrial water chiller, an air assist pump, and a 550W exhaust fan</td></tr>
+        <tr><td>Artwork</td><td class="q">SVG, DXF, AI</td><td>Plus PDF, PNG, JPG, and more</td></tr>
+      </tbody>
+    </table>
+  </div>
+</div></section>
+
+<section class="sec" id="order"><div class="wrap">
+  <div class="sec-head rv"><div><span class="eyebrow">How to order</span><h2>From file to finished pieces</h2></div><p class="lede">Most small jobs finish in days, not weeks.</p></div>
+  <ol class="order rv">
+    <li><span class="k">01</span><b>Send your file</b><span>SVG, DXF, AI, PDF, a logo, or a sketch, with the material, quantity, and deadline.</span></li>
+    <li><span class="k">02</span><b>Get a quote</b><span>Within 24 hours. We'll flag anything that won't cut or engrave well.</span></li>
+    <li><span class="k">03</span><b>Approve a layout</b><span>We send a proof of the layout, and changes are easy before we run it.</span></li>
+    <li><span class="k">04</span><b>We cut and engrave</b><span>A test piece first, then the run.</span></li>
+    <li><span class="k">05</span><b>Pickup or delivery</b><span>Pick up in New Paltz, or we deliver within 50 miles. Shipping is available.</span></li>
+  </ol>
+</div></section>
+
+<section class="band" id="start" data-carve="band">
+  <canvas aria-hidden="true"></canvas>
+  <span class="hint">Carve the panel</span>
+  <div class="wrap">
+    <h2>Have artwork, a logo, or a sketch?</h2>
+    <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center"><a class="btn" href="contact.html">Request a quote <span class="arr">→</span></a><span class="phone">845-384-2994</span></div>
+  </div>
+</section>
+</main>
+
+<footer class="foot"><div class="wrap">
+  <div class="top">
+    <div><img src="badge.svg" alt="Hudson Valley CNC badge" width="84" height="84"><p>Industrial CNC routing, laser cutting, and fabrication on Crispell Lane, under the Shawangunk Ridge. A division of Clean Air Woodworks.</p></div>
+    <div><h4>Capabilities</h4><ul><li><a href="services.html#routing">CNC routing</a></li><li><a href="laser.html">Laser</a></li><li><a href="services.html#signs">Signs</a></li><li><a href="panels.html">Wall panels</a></li><li><a href="services.html#displays">Production runs</a></li><li><a href="woodworking.html">Furniture</a></li></ul></div>
+    <div><h4>Company</h4><ul><li><a href="projects.html">Work</a></li><li><a href="./#industries">Industries</a></li><li><a href="woodworking.html">Clean Air Woodworks</a></li><li><a href="about.html">About and history</a></li><li><a href="faq.html">FAQ</a></li><li><a href="contact.html">Start a project</a></li></ul></div>
+    <div><h4>Visit</h4><ul><li>30 Crispell Lane</li><li>New Paltz, NY 12561</li><li class="mono">845-384-2994</li><li>hudsonvalleycnc@gmail.com</li><li>Visits by appointment</li></ul></div>
+  </div>
+  <div class="fine"><span>© Hudson Valley CNC, a division of Clean Air Woodworks (Clean Air Yurts and Woodworks LLC)</span><span>New Paltz, New York</span></div>
 </div></footer>
-<script src="assets/main.js"></script>
+
+<div class="peek" aria-hidden="true"><img alt=""></div>
+<div class="em hide" aria-hidden="true"><div class="ring"></div><div class="tool"><div class="shank"></div><div class="flutes"></div></div></div>
+
+<script src="site.js"></script>
+
+
+<script data-goatcounter="https://hudsonvalleycnc.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
 </body>
 </html>
