@@ -1,0 +1,89 @@
+<!--title: Start a project | Request a quote | Hudson Valley CNC-->
+<!--desc: Request a quote from Hudson Valley CNC in New Paltz, NY. Send drawings, a sketch, or just an idea, with the material, quantity, and date you need it.-->
+<!--current: contact-->
+
+<!--style-->
+.q-hero { padding-bottom: clamp(24px, 3vw, 40px); }
+.q-hero h1 { max-width: 12ch; }
+.q-wrap { display: grid; grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr); gap: clamp(28px, 5vw, 72px); align-items: start; }
+.q-side { position: sticky; top: calc(var(--head-h) + 28px); display: grid; gap: 16px; }
+.q-card { border-radius: 20px; padding: clamp(22px, 3vw, 32px); background: var(--paper); display: grid; gap: 14px; }
+.q-card h2 { font-size: 1.4rem; letter-spacing: -0.02em; }
+.q-card dl { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 16px; }
+.q-card dt, .q-card dd { padding: 12px 0; border-top: 1px solid var(--rule-2); margin: 0; }
+.q-card dt { font: 500 .7rem/1.6 var(--f-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); }
+.q-card dd a { color: var(--ink); font-weight: 600; text-decoration: none; }
+.q-card dd a:hover { color: var(--accent); }
+.q-card ol { list-style: none; margin: 0; padding: 0; display: grid; }
+.q-card ol li { display: grid; grid-template-columns: 34px minmax(0, 1fr); gap: 2px 10px; padding: 12px 0; border-top: 1px solid var(--rule-2); }
+.q-card ol li i { grid-row: span 2; font: 500 .76rem/1.7 var(--f-mono); font-style: normal; color: var(--accent); }
+.q-card ol li span { color: var(--ink-2); font-size: .9rem; }
+.q-card.photo { padding: 0; overflow: hidden; }
+.q-card.photo img { width: 100%; height: auto; aspect-ratio: 16 / 10; object-fit: cover; }
+@media (max-width: 980px) { .q-wrap { grid-template-columns: minmax(0, 1fr); } .q-side { position: static; } }
+.q-main { display: grid; gap: 20px; min-width: 0; }
+.q-paths { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; }
+.q-path { display: grid; gap: 6px; align-content: start; padding: 20px 22px; border: 1px solid var(--rule-2); border-radius: 16px; background: #fff; scroll-margin-top: calc(var(--head-h) + 24px); transition: border-color .3s, background .3s, box-shadow .3s; }
+.q-path .k { font: 500 .7rem/1 var(--f-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+.q-path b { font-size: 1.05rem; }
+.q-path span:last-child { color: var(--ink-2); font-size: .9rem; }
+.q-path:target { border-color: var(--accent); background: var(--accent-2); box-shadow: 0 0 0 1px var(--accent); }
+.q-frame { border: 1px solid var(--rule-2); border-radius: 20px; overflow: hidden; background: #fff; }
+.q-frame iframe { display: block; width: 100%; height: 1400px; border: 0; scroll-margin-top: calc(var(--head-h) + 16px); }
+.q-alt { color: var(--ink-2); font-size: .9rem; }
+.q-design { padding: 14px 18px; border-radius: 14px; background: var(--accent-2); color: var(--ink); font-size: .92rem; }
+.q-design b { font-family: var(--f-mono); font-weight: 600; }
+.q-design a { color: var(--ink); font-weight: 600; }
+.q-alt a { color: var(--ink); font-weight: 600; }
+@media (max-width: 600px) { .q-paths { grid-template-columns: minmax(0, 1fr); } }
+<!--/style-->
+
+<!--body-->
+<section class="page-hero q-hero">
+  <div class="wrap">
+    <div class="copy">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="./">Hudson Valley CNC</a><i>/</i><span>Start a project</span></nav>
+      <h1>Tell us what you're making.</h1>
+    </div>
+    <div class="side">
+      <p class="lede">Include drawings or photos, the material, how many, and when you need them. We usually reply within 1–2 business days with questions or a quote.</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec" style="padding-top:clamp(8px,2vw,24px)"><div class="wrap q-wrap">
+
+  <div class="q-main">
+    <div class="q-paths">
+      <div class="q-path" id="new"><span class="k">New to CNC</span><b>I have an idea or a sketch</b><span>Describe it in the form and attach a photo or sketch if you have one. We'll help design it.</span></div>
+      <div class="q-path" id="pro"><span class="k">Ready to quote</span><b>I have drawings or files</b><span>Attach DXF, DWG, SVG, AI, PDF, STL, or OBJ files right in the form.</span></div>
+    </div>
+    <p class="q-design" data-design-note hidden>Asking about panel design <b>HV-W01</b>. Make sure the code is in the "Catalog design code" field so we know which one. <a href="panels.html">Back to the catalog</a></p>
+    <div class="q-frame"><iframe id="JotFormIFrame-262724476586066" src="https://form.jotform.com/262724476586066" title="Request a quote form" allow="geolocation; microphone; camera; fullscreen" scrolling="no"></iframe></div>
+    <p class="q-alt">Form not loading? <a href="https://form.jotform.com/262724476586066" target="_blank" rel="noopener">Open it in a new tab</a>, or email the details to <a href="mailto:hudsonvalleycnc@gmail.com">hudsonvalleycnc@gmail.com</a>.</p>
+  </div>
+
+  <aside class="q-side">
+    <div class="q-card">
+      <h2>The shop</h2>
+      <dl>
+        <dt>Phone</dt><dd><a href="tel:+18453842994">845-384-2994</a></dd>
+        <dt>Email</dt><dd><a href="mailto:hudsonvalleycnc@gmail.com">hudsonvalleycnc@gmail.com</a></dd>
+        <dt>Address</dt><dd>30 Crispell Lane, New Paltz, NY 12561<br><span style="color:var(--ink-2)">Visits by appointment</span></dd>
+        <dt>Area</dt><dd>The Hudson Valley, the Catskills, and the New York City region, plus shipping for flat-pack parts</dd>
+      </dl>
+    </div>
+    <div class="q-card">
+      <h2>What happens next</h2>
+      <ol>
+        <li><i>01</i><b>We read it and reply</b><span>Usually within 1–2 business days, with questions or a quote.</span></li>
+        <li><i>02</i><b>You approve a quote</b><span>A clear price before anything is cut.</span></li>
+        <li><i>03</i><b>We test, then run it</b><span>A test piece first for anything new or delicate.</span></li>
+        <li><i>04</i><b>Pickup or delivery</b><span>At the shop, delivered around the Hudson Valley, or shipped.</span></li>
+      </ol>
+    </div>
+    <figure class="q-card photo" style="margin:0"><img width="720" height="540" src="img/gantry-detail-sm.jpg" srcset="img/gantry-detail-sm.jpg 720w, img/gantry-detail.jpg 1600w" sizes="(max-width: 980px) 100vw, 34vw" alt="The router's gantry and spindle over a sheet" loading="lazy"></figure>
+  </aside>
+
+</div></section>
+<!--/body-->

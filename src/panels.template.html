@@ -1,0 +1,109 @@
+<!--title: Wall panels | Carved, fluted, acoustic, and flexible panels and screens | Hudson Valley CNC-->
+<!--desc: 54 CNC-cut wall panel designs and decorative screens, cut to order in New Paltz, NY: wave, fluted, carved, textured, dimensional, parametric, flexible, and acoustic panels, up to 5′ × 10′ with no seams. Download the catalog.-->
+<!--current: capabilities-->
+
+<!--style-->
+.pn-hero h1 { max-width: 13ch; }
+.pn-hero .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--rule-2); }
+.pn-hero .facts div { padding: 14px 0; border-bottom: 1px solid var(--rule); display: grid; gap: 4px; }
+.pn-hero .facts b { font: 600 1.35rem/1 var(--f-sans); letter-spacing: -0.03em; }
+.pn-hero .facts span { font-size: .86rem; color: var(--ink-2); }
+.pn-strip figure { height: clamp(220px, 24vw, 340px); }
+.pn-strip img { aspect-ratio: 1; }
+.pns { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 40px 18px; }
+.pn { display: grid; gap: 10px; align-content: start; min-width: 0; scroll-margin-top: calc(var(--head-h) + 24px); }
+.pn[hidden] { display: none; }
+.pn.in { animation: pj-in .55s var(--ease) both; }
+.pn .pi { position: relative; border-radius: 16px; overflow: hidden; background: var(--paper-2); margin-bottom: 6px; }
+.pn .pi img { width: 100%; height: auto; aspect-ratio: 1; object-fit: cover; transition: transform 1.2s var(--ease), filter .6s; }
+.pn:hover .pi img { transform: scale(1.06); }
+.pn .code, .pn .fam { position: absolute; top: 12px; z-index: 1; font: 500 .7rem/1 var(--f-mono); letter-spacing: .08em; padding: 7px 9px; border-radius: 8px; background: rgba(255,255,255,.92); color: var(--ink); }
+.pn .code { left: 12px; }
+.pn .fam { right: 12px; color: var(--ink-2); opacity: 0; transform: translateY(-4px); transition: opacity .3s, transform .4s var(--ease); }
+.pn:hover .fam { opacity: 1; transform: none; }
+.pn .pt { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 4px 12px; }
+.pn h3 { font-size: 1.2rem; letter-spacing: -0.02em; }
+.pn .d { font: 500 .72rem/1.3 var(--f-mono); color: var(--accent); }
+.pn p { color: var(--ink-2); font-size: .9rem; line-height: 1.5; }
+.pn .link { font-size: .9rem; }
+.pn:target .pi { box-shadow: 0 0 0 2px var(--accent); }
+#more .caps { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+#more .cap { aspect-ratio: 4 / 5; }
+.render-note { margin-top: clamp(36px, 5vw, 56px); padding-top: 20px; border-top: 1px solid var(--rule-2); display: flex; flex-wrap: wrap; gap: 12px 28px; justify-content: space-between; align-items: center; color: var(--ink-2); font-size: .92rem; }
+.pn-spec .spec td:first-child { width: 28%; }
+.pn-spec .spec td.q { width: 20%; }
+@media (max-width: 1100px) { .pns { grid-template-columns: repeat(3, minmax(0, 1fr)); } #more .caps { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 760px) { .pns { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px 12px; } .pn h3 { font-size: 1.02rem; } .pn p { font-size: .84rem; } .pn .fam { display: none; } .pn .code { top: 8px; left: 8px; font-size: .62rem; padding: 6px 7px; } }
+@media (max-width: 600px) { #more .caps { grid-template-columns: minmax(0, 1fr); } #more .cap { aspect-ratio: 4 / 4.3; } }
+@media (max-width: 420px) { .pn p { display: none; } }
+<!--/style-->
+
+<!--body-->
+<section class="page-hero pn-hero">
+  <div class="wrap">
+    <div class="copy">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="./">Hudson Valley CNC</a><i>/</i><a href="services.html">Capabilities</a><i>/</i><span>Wall panels</span></nav>
+      <h1>54 wall panel designs, cut to order.</h1>
+    </div>
+    <div class="side">
+      <p class="lede">Carved, fluted, flexible, and acoustic panels and decorative screens, cut in our New Paltz shop. Any design can be scaled, deepened, recolored, or run seamlessly across a whole wall, and custom patterns are welcome.</p>
+      <div class="facts">
+        <div><b>54 designs</b><span>In 9 families</span></div>
+        <div><b>5′ × 10′</b><span>Single panels, no seams</span></div>
+        <div><b>½″ to 1½″</b><span>Thick, most carved in ¾″</span></div>
+        <div><b>Samples</b><span>On request</span></div>
+      </div>
+      <div class="actions"><a class="btn" href="Hudson-Valley-CNC-Panel-Catalog.pdf" download>Download the catalog (PDF) <span class="arr">↓</span></a><a class="btn light" href="contact.html">Ask about a custom pattern</a></div>
+    </div>
+  </div>
+</section>
+
+<div class="strip pn-strip" aria-label="A few designs from the panel catalog">
+  <div class="strip-track" data-drift>
+{{STRIP}}
+  </div>
+</div>
+
+<section class="sec" id="all"><div class="wrap">
+  <div class="sec-head rv"><div><span class="eyebrow">The catalog</span><h2>Pick a pattern, or start from one</h2></div><p class="lede">Choose a family to narrow it down. Every design has a code, so you can send it straight to us, or ask us to change the scale, depth, or spacing.</p></div>
+  <div class="filters" data-filters role="group" aria-label="Filter panel designs">{{FILTERS}}</div>
+  <div class="pns">
+{{CARDS}}
+  </div>
+  <div class="render-note"><p>Catalog images are digital renderings. Wood grain, color, and finish vary, and samples are available on request.</p><a class="link" href="Hudson-Valley-CNC-Panel-Catalog.pdf" download>Download all 54 as a PDF <span>↓</span></a></div>
+</div></section>
+
+<section class="sec dark pn-spec" id="specs"><div class="wrap">
+  <div class="sec-head rv"><div><span class="eyebrow">Sizes, materials, and finishes</span><h2 style="color:#fff">Made to fit the wall</h2></div><p class="lede">Every design is cut to order, so size, material, and finish are your call. Not sure what a space needs? Send us the wall dimensions and a photo.</p></div>
+  <table class="spec rv">
+    <thead><tr><th scope="col">Spec</th><th scope="col">Range</th><th scope="col">Detail</th></tr></thead>
+    <tbody>
+      <tr><td>Panel size</td><td class="q">5′ × 10′</td><td>4′ × 8′ standard, or single panels up to 5′ × 10′ with no seams</td></tr>
+      <tr><td>Thickness</td><td class="q">½″ to 1½″</td><td>Most carved designs are cut in ¾″</td></tr>
+      <tr><td>Materials</td><td class="q">MDF, ply, more</td><td>MDF (standard, moisture-resistant, NAUF, and fire-rated), plywood, hardwoods, bamboo ply, PVC, HDU, acrylic, and HPL</td></tr>
+      <tr><td>Finishes</td><td class="q">Raw to painted</td><td>Raw, primed, painted, stained, or clear-coated, and screens can be backlit</td></tr>
+      <tr><td>Flexible and acoustic</td><td class="q">Curves, felt</td><td>Kerf-cut and tambour panels bend around curves, and acoustic designs get a felt backing</td></tr>
+      <tr><td>Whole walls</td><td class="q">Seamless</td><td>Patterns are laid out across the full wall, so they run continuously from panel to panel</td></tr>
+    </tbody>
+  </table>
+</div></section>
+
+<section class="sec" id="more"><div class="wrap">
+  <div class="sec-head rv"><div><span class="eyebrow">More products</span><h2>Beyond panels</h2></div><p class="lede">The same router and shop make the rest of the room, from dimensional signs to doors and trim.</p></div>
+  <div class="caps">
+    <a class="cap rv" href="services.html#signs"><img src="img/weldwood-sign-sm.jpg" alt="Dimensional Weldwood 100 years sign" loading="lazy"><div class="in"><span class="k">01 · Signs</span><h3>3D letters and dimensional signs</h3><div class="specs"><span>Uses <em>lobbies · logos · word clouds</em></span></div><span class="more">Signs and wayfinding →</span></div></a>
+    <a class="cap rv" href="contact.html"><img src="img/panels/HV-C02.jpg" alt="Board and batten panel rendering" loading="lazy"><div class="in"><span class="k">02 · Doors</span><h3>Barn and sliding doors</h3><div class="specs"><span>Faces <em>carved · grooved · patterned</em></span></div><span class="more">Ask about a door →</span></div></a>
+    <a class="cap rv" href="laser.html"><img src="img/library-plaque-detail-sm.jpg" alt="Engraved donor plaques for the Gardiner Library" loading="lazy"><div class="in"><span class="k">03 · Engraving</span><h3>Inlays and engraving</h3><div class="specs"><span>Uses <em>plaques · logos · awards</em></span></div><span class="more">Laser engraving →</span></div></a>
+    <a class="cap rv" href="woodworking.html"><img src="img/mahogany-strip-sm.jpg" alt="A profiled molding strip on the CNC router" loading="lazy"><div class="in"><span class="k">04 · Millwork</span><h3>Carved architectural details</h3><div class="specs"><span>Uses <em>dentil · corbels · gable trim</em></span></div><span class="more">Millwork →</span></div></a>
+  </div>
+</div></section>
+
+<section class="band" id="start" data-carve="band">
+  <canvas aria-hidden="true"></canvas>
+  <span class="hint">Carve the panel</span>
+  <div class="wrap">
+    <h2>Have a wall in mind?</h2>
+    <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center"><a class="btn" href="contact.html">Start a project <span class="arr">→</span></a><span class="phone">845-384-2994</span></div>
+  </div>
+</section>
+<!--/body-->
