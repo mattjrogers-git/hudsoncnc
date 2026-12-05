@@ -39,6 +39,8 @@ P = [
   [('sword-handle', 'The finished handle'), ('sword-handle-top', 'From above'), ('sword-handle-pommel', 'The lotus-leaf pommel'), ('sword-handle-carving', 'Carving the halves')]),
  ('signs', 'Signs', 'Wildflower Farms service sign', 'A carved wood sign for Wildflower Farms in Gardiner, with deep-cut serif lettering painted pale blue-gray.', '',
   [('wildflower-sign', 'The sign on the router'), ('wildflower-sign-2', 'The finished sign')]),
+ ('signs', 'Signs', 'Wildflower Farms out-of-order signs', 'A set of walnut plywood signs for Wildflower Farms in Gardiner, V-carved with the resort\'s flower logo and lettering in its house typeface.', '',
+  [('wildflower-out-of-order-2', 'Logo and lettering up close'), ('wildflower-out-of-order', 'The finished set'), ('wildflower-out-of-order-3', 'Carving a batch on the router'), ('wildflower-out-of-order-4', 'V-carving the logo')]),
  ('contractors', 'Contractors', 'Curved forms for a round house', 'CNC-cut curved plywood forms for a concrete walkway around a round home.', '',
   [('curved-forms', 'Curved forms in place'), ('curved-forms-2', 'The forms around the house')]),
  ('production', 'Production', 'Embroidery hoop picture frames', 'Walnut frames with routed hoop recesses for displaying finished embroidery, nested and cut as a batch from one panel.', '',
