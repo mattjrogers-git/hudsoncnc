@@ -76,12 +76,16 @@ def size(p):
     return None
 
 e = html.escape
+CARD_VIDEO = {'Wildflower Farms out-of-order signs': ('wildflower-out-of-order-carving', 'V-carving the signs on the router')}
 cards = []
 for cats, tag, title, text, story, imgs in P:
     first_sm, first_full = paths(imgs[0][0])
     wh = size(first_sm)
     dim = ' width="%d" height="%d"' % wh if wh else ''
     links = ['<a href="%s" data-cap="%s"><img src="%s"%s alt="%s" loading="lazy"></a>' % (first_full, e(title + ': ' + imgs[0][1]), first_sm, dim, e(imgs[0][1]))]
+    if title in CARD_VIDEO:  # a looping clip shows on the card; the photos still open in the lightbox
+        v, vcap = CARD_VIDEO[title]
+        links[0] = '<a href="%s" data-cap="%s"><video data-loop muted loop playsinline preload="none" poster="video/%s-poster.jpg" width="960" height="540" aria-label="%s"><source src="video/%s.mp4" type="video/mp4"></video></a>' % (first_full, e(title + ': ' + imgs[0][1]), v, e(vcap), v)
     for name, cap in imgs[1:]:
         links.append('<a href="%s" data-cap="%s" hidden></a>' % (paths(name)[1], e(title + ': ' + cap)))
     cnt = '<span class="cnt">%d photos</span>' % len(imgs) if len(imgs) > 1 else ''
