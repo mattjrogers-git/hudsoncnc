@@ -52,6 +52,8 @@ export const LEAD = {
 // is wider (more waste between parts) and can't reach corners tighter than its radius.
 // Matt (2026-12-06): 2-4 mm sheets get a 1/8″ bit, 5-8 mm a 6 mm bit, 9-25 mm an 8 mm bit. 3/16″ (4.5 mm) acrylic counts as thin.
 export const ROUTER_BITS = [[0.18, 0.125], [0.335, 6 / 25.4], [1, 8 / 25.4]];
+// Bits Matt keeps for holes (2026-12-06): 1/8″, 6 mm, and 12 mm downcut in wood; 1/8″, 6 mm, and 8 mm in plastic.
+export const HOLE_BITS = { wood: [0.125, 6 / 25.4, 12 / 25.4], plastic: [0.125, 6 / 25.4, 8 / 25.4] };
 // A bit's name: metric bits in mm (6 mm), inch bits as fractions (1/8″).
 export function fmtBit(b) {
   const mm = b * 25.4;
@@ -472,8 +474,10 @@ export function routerPlan(it) {
   if (it.kind === 'file') tight = it.insideRadius != null && it.insideRadius < bit / 2 - 1e-6;
   else tight = HOLE_LAYOUTS[it.holes].count > 0 && parseFloat(it.holeSize) < bit;
   // The second bit is the biggest one that still fits the tight spot (a 6 mm bit for 1/4″ holes, say), else the smallest.
+  // Holes use Matt's hole bits for the material (HOLE_BITS); tight corners use the cutting bits.
   const need = it.kind === 'file' ? 2 * (it.insideRadius || 0) : parseFloat(it.holeSize);
-  const fit = ROUTER_BITS.map(([, b]) => b).filter((b) => b < bit && (it.kind === 'file' ? b <= need + 1e-6 : b < need - 1e-6));
+  const pool = it.kind === 'file' ? ROUTER_BITS.map(([, b]) => b) : HOLE_BITS[mat.group === 'Wood' ? 'wood' : 'plastic'];
+  const fit = pool.filter((b) => b < bit && (it.kind === 'file' ? b <= need + 1e-6 : b < need - 1e-6));
   const second = fit.length ? Math.max(...fit) : small;
   return { bit, passes, secondBit: tight && bit > small ? second : 0, tabs: Math.max(it.width, it.height) < SHOP.tabsUnder };
 }
