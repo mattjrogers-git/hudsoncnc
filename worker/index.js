@@ -81,7 +81,7 @@ const orderNumber = (ref) => `HV-${new Date().toISOString().slice(2, 10).replace
 
 // ---------- checkout ----------
 async function checkout(request, env, url) {
-  if (!env.STRIPE_SECRET_KEY) return json({ error: 'not_configured' }, 503);
+  if (!stripeKey(env, url)) return json({ error: 'not_configured' }, 503);
   let body;
   try { body = await request.json(); } catch { return json({ error: 'Bad request.' }, 400); }
   let items;
@@ -148,7 +148,7 @@ async function checkout(request, env, url) {
 
   const res = await fetch(`${env.STRIPE_API || 'https://api.stripe.com'}/v1/checkout/sessions`, {
     method: 'POST',
-    headers: { authorization: `Bearer ${env.STRIPE_SECRET_KEY}`, 'content-type': 'application/x-www-form-urlencoded' },
+    headers: { authorization: `Bearer ${stripeKey(env, url)}`, 'content-type': 'application/x-www-form-urlencoded' },
     body: f.toString(),
   });
   const out = await res.json();
@@ -169,15 +169,25 @@ async function hmacHex(secret, msg) {
 }
 function safeEqual(a, b) { if (a.length !== b.length) return false; let r = 0; for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i); return r === 0; }
 
+// Live or test Stripe keys: orders on hudsoncnc.com use the live key (STRIPE_LIVE_SECRET_KEY) once it's set;
+// the workers.dev test site, and anything else, always uses the test key (STRIPE_SECRET_KEY). So the test site keeps
+// taking test cards after launch.
+function stripeKey(env, url) {
+  const live = /(^|\.)hudsoncnc\.com$/i.test(url.hostname) && env.STRIPE_LIVE_SECRET_KEY;
+  return live ? env.STRIPE_LIVE_SECRET_KEY : env.STRIPE_SECRET_KEY;
+}
+
 async function webhook(request, env, url) {
-  if (!env.STRIPE_WEBHOOK_SECRET) return json({ error: 'not_configured' }, 503);
+  // The test-mode and live-mode webhooks each have their own signing secret; accept either.
+  const secrets = [env.STRIPE_WEBHOOK_SECRET, env.STRIPE_LIVE_WEBHOOK_SECRET].filter(Boolean);
+  if (!secrets.length) return json({ error: 'not_configured' }, 503);
   const raw = await request.text();
   const head = request.headers.get('stripe-signature') || '';
   const parts = Object.fromEntries(head.split(',').map((kv) => kv.split('=')).filter((x) => x.length === 2).map(([k, v]) => [k.trim(), v]));
   const t = parts.t, sigs = head.split(',').filter((x) => x.startsWith('v1=')).map((x) => x.slice(3));
   if (!t || !sigs.length || Math.abs(Date.now() / 1000 - +t) > 600) return json({ error: 'bad signature' }, 400);
-  const expected = await hmacHex(env.STRIPE_WEBHOOK_SECRET, `${t}.${raw}`);
-  if (!sigs.some((s) => safeEqual(s, expected))) return json({ error: 'bad signature' }, 400);
+  const expected = await Promise.all(secrets.map((k) => hmacHex(k, `${t}.${raw}`)));
+  if (!sigs.some((s) => expected.some((e) => safeEqual(s, e)))) return json({ error: 'bad signature' }, 400);
   const event = JSON.parse(raw);
   if (event.type !== 'checkout.session.completed' && event.type !== 'checkout.session.async_payment_succeeded') return json({ ok: true });
   const s = event.data.object;

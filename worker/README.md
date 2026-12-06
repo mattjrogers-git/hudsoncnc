@@ -43,7 +43,7 @@ The server recalculates every price from `shop/pricing.js` and re-measures every
    - `ADMIN_PASSWORD`: the password for the shop's order pages at `/admin` (use a long one)
 6. Check the site on the Worker's `*.workers.dev` address. Place a test order with card `4242 4242 4242 4242`, any future date, and any CVC, and confirm the order email arrives with the drawing attached.
 7. **Settings > Domains & Routes**: add `hudsoncnc.com` and `www.hudsoncnc.com` as custom domains. The site is now served by Cloudflare. GitHub Pages can stay on as a backup, or be turned off in the repo settings.
-8. Switch Stripe to live mode: replace `STRIPE_SECRET_KEY` with the live key and add a live-mode webhook (step 3 again) with its own signing secret.
+8. Live mode: in Stripe live mode, add a webhook to `https://hudsoncnc.com/api/stripe-webhook` (same two events). Add two more secrets: `STRIPE_LIVE_SECRET_KEY` (the live `sk_live_…` key) and `STRIPE_LIVE_WEBHOOK_SECRET` (that webhook's signing secret). Keep `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` as the test ones: checkouts on hudsoncnc.com use the live key, and the workers.dev test site keeps using test mode.
 
 Every push to `main` then redeploys the site automatically.
 
