@@ -26,5 +26,16 @@
     "STRIPE_AUTOMATIC_TAX": "false",
     "STRIPE_AUTOMATIC_TAX_LIVE": "true"
   },
-  "observability": { "enabled": true }
+  "observability": { "enabled": true },
+  // Pull request previews (npx wrangler preview). They get the site and the same settings, but no
+  // R2 bucket, so the shop's uploads and checkout only work on the live site.
+  "previews": {
+    "vars": {
+      "SITE_URL": "https://hudsoncnc.com",
+      "ORDER_TO": "hudsonvalleycnc@gmail.com",
+      "ORDER_FROM": "orders@hudsoncnc.com",
+      "STRIPE_AUTOMATIC_TAX": "false",
+      "STRIPE_AUTOMATIC_TAX_LIVE": "true"
+    }
+  }
 }
