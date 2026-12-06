@@ -136,8 +136,8 @@ function fileLayers(f) {
     const op = f.ops[g];
     if (role[i] === 'feature') (hit[g] = hit[g] || []).push(d);
     if (typeof op === 'number') (pk[g] = pk[g] || []).push(d);
-    else if (op === 'e' && role[i] === 'feature') (ln[g] = ln[g] || []).push(d);
-    else if (op !== 'e') cut.push(d);
+    else if ((op === 'e' || op === 'v') && role[i] === 'feature') (ln[g] = ln[g] || []).push(d);
+    else if (op !== 'e' && op !== 'v') cut.push(d);
   });
   return {
     d: cut.join(''),
@@ -277,6 +277,7 @@ function renderFeatures() {
         <option value="t"${op === 't' ? ' selected' : ''}>Cut through</option>
         ${g.closed ? `<option value="p"${pocket ? ' selected' : ''}${laser ? ' disabled' : ''}>Pocket${laser ? ' (router only)' : ''}</option>` : ''}
         <option value="e"${op === 'e' ? ' selected' : ''}>${laser ? 'Score line' : 'Engrave line'}</option>
+        <option value="v"${op === 'v' ? ' selected' : ''}${laser ? ' disabled' : ''} title="A V-shaped bit carves the line or letter with crisp, angled walls. Best for text and line art.">V-carve${laser ? ' (router only)' : ''}</option>
       </select>
       <select data-depth aria-label="Pocket depth"${pocket ? '' : ' hidden'}>${pocket ? depthOptions(op) : ''}</select>
     </li>`;
