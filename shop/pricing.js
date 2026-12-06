@@ -107,14 +107,16 @@ export const MATERIALS = {
     },
   },
   'pvc': {
-    name: 'White PVC board', short: 'PVC board', group: 'Plastic', lead: 'stock',
+    name: 'White PVC board (Palight)', short: 'PVC board', group: 'Plastic', lead: 'stock',
     router: { ipm: 220, depth: 1.5 },
     blurb: 'Lightweight expanded PVC that won’t rot. Indoor and outdoor signs, letters, and trim. Router-cut only.',
     edges: ['cut'], tones: ['#ffffff', '#eceeed'],
     colors: ['Smooth', 'Textured'], colorLabel: 'Face',
     thicknesses: {
-      '0.25': { label: '1/4″ (6 mm)', cost: 2.25, maxW: 48, maxL: 96, lbPerSqFt: 0.7 },
-      '0.75': { label: '3/4″ (18 mm)', cost: 5.25, maxW: 48, maxL: 96, lbPerSqFt: 1.9 },
+      // Palight 4x8 sheets (Matt, 2026-12-05): 6 mm $85, 12 mm $154, 19 mm $245, divided by 32 sq ft.
+      '0.25': { label: '1/4″ (6 mm)', cost: 2.66, maxW: 48, maxL: 96, lbPerSqFt: 0.7 },
+      '0.5':  { label: '1/2″ (12 mm)', cost: 4.81, maxW: 48, maxL: 96, lbPerSqFt: 1.3 },
+      '0.75': { label: '3/4″ (19 mm)', cost: 7.66, maxW: 48, maxL: 96, lbPerSqFt: 1.9 },
     },
   },
   'colorcore': {
