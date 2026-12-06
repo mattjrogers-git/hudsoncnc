@@ -58,6 +58,7 @@ export const ROUTER = { maxW: 48, maxL: 96, minRadius: 1 / 16 };       // 4′ �
 // Price is the same on the laser or the router; it is always worked out for the router.
 export const MATERIALS = {
   'acrylic-clear': {
+    priceFactor: 1.25,   // Matt 2026-12-06: still 30-40% under Prince Fabrication, so raise acrylic 25% to start
     name: 'Clear cast acrylic', short: 'Clear acrylic', group: 'Acrylic', lead: 'stock',
     router: { ipm: 150, passes: [[0.5, 2], [1, 3]] },
     blurb: 'Cast, not extruded: clearer, flatter, and it laser-cuts with a glossy edge. Sheets run a little under nominal (1/4″ is 5.5 mm) and can vary up to 10%, so leave room in tight slots.',
@@ -72,6 +73,7 @@ export const MATERIALS = {
     },
   },
   'acrylic-black': {
+    priceFactor: 1.25,   // Matt 2026-12-06: still 30-40% under Prince Fabrication, so raise acrylic 25% to start
     name: 'Black acrylic', short: 'Black acrylic', group: 'Acrylic', lead: 'stock',
     router: { ipm: 150, passes: [[0.5, 2], [1, 3]] },
     blurb: 'Gloss black cast acrylic, opaque. Engraves to a clean frosted line.',
@@ -82,6 +84,7 @@ export const MATERIALS = {
     },
   },
   'acrylic-white': {
+    priceFactor: 1.25,   // Matt 2026-12-06: still 30-40% under Prince Fabrication, so raise acrylic 25% to start
     name: 'White acrylic', short: 'White acrylic', group: 'Acrylic', lead: 'stock',
     router: { ipm: 150, passes: [[0.5, 2], [1, 3]] },
     blurb: 'Opaque white cast acrylic, for signs, letters, and light panels.',
@@ -259,9 +262,12 @@ export const HOLE_EDGE = 0.25;   // solid material left between a hole and the o
 
 // Where the holes go on a simple part, as [x, y] centers in inches from the top-left corner.
 // Used by the order page, the server, and the cut file, so they always agree.
+export function autoInset(it) { return Math.max(0.5, Math.min(1, Math.min(it.width, it.height) * 0.08), (parseFloat(it.holeSize) || 0) / 2 + 0.375); }
+export const INSET_SHAPES = ['rect', 'rounded'];   // shapes where the customer can set how far holes sit from the edge
 export function holeSpots(it) {
   const w = it.width, h = it.height, r = (parseFloat(it.holeSize) || 0) / 2;
-  const inset = Math.max(0.5, Math.min(1, Math.min(w, h) * 0.08), r + 0.375);
+  // Corner and top holes sit this far in from the edges (to the hole's center); the customer can set it.
+  const inset = it.holeInset > 0 ? it.holeInset : autoInset(it);
   const round = it.shape === 'circle' || it.shape === 'oval';
   if (shapePoints(it)) {
     // Polygons, stars, and hearts: holes go inside the shape, toward the middle.
@@ -407,8 +413,11 @@ export function normalize(raw) {
   if (!(hs > 0)) hs = 0.1875;
   if (holes !== 'none' && hs < HOLE_MIN) errors.push(`Holes can be ${fmtFrac(HOLE_MIN)} or bigger.`);
   const holeSize = String(Math.max(hs, HOLE_MIN));
-  const item = { ...base, shape, width: w, height: shape === 'circle' ? w : h, radius, sides, holes, holeSize };
-  if (holes !== 'none' && w > 0 && h > 0 && !holesFit(item)) errors.push(`${holes === 'center' ? 'That hole doesn’t' : 'Those holes don’t'} fit with at least ${fmtFrac(HOLE_EDGE)} of material around ${holes === 'center' ? 'it' : 'them'}. Try a smaller hole or a bigger part.`);
+  let holeInset = 0;
+  if (INSET_SHAPES.includes(shape) && holes !== 'none' && holes !== 'center') { const v = num(r.holeInset); if (v > 0) holeInset = Math.round(v * 10000) / 10000; }
+  const item = { ...base, shape, width: w, height: shape === 'circle' ? w : h, radius, sides, holes, holeSize, holeInset };
+  if (holeInset && holeInset > Math.min(w, h) / 2 - hs / 2) errors.push(`Holes ${fmtFrac(holeInset)} from the edge would pass the middle of this part. Use a smaller distance.`);
+  else if (holes !== 'none' && w > 0 && h > 0 && !holesFit(item)) errors.push(`${holes === 'center' ? 'That hole doesn’t' : 'Those holes don’t'} fit with at least ${fmtFrac(HOLE_EDGE)} of material around ${holes === 'center' ? 'it' : 'them'}. Try a smaller hole or a bigger part.`);
   return { ok: errors.length === 0, errors, item };
 }
 
@@ -514,7 +523,7 @@ export function priceItem(it) {
   const partLb = (it.width * it.height / 144) * th.lbPerSqFt;
   const handling = SHOP.handling + partLb * SHOP.handlingPerLb;
   const setup = (setupFee + (plan.secondBit ? SHOP.secondTool : 0)) / it.qty;
-  const base = Math.max(SHOP.minPiece, material + cutting + cleanup + edge + handling + setup);
+  const base = Math.max(SHOP.minPiece, material + cutting + cleanup + edge + handling + setup) * (mat.priceFactor || 1);
   const brk = SHOP.breaks.find(([q]) => it.qty >= q);
   const discount = brk ? brk[1] : 0;
   const unit = round2(base * (1 - discount));
@@ -550,7 +559,7 @@ export function describe(it) {
   }
   else {
     bits.push(it.shape === 'circle' ? `${fmtIn(it.width)} circle` : `${fmtIn(it.width)} × ${fmtIn(it.height)}${shapePoints(it) ? ' ' + shapeName(it) : it.shape === 'oval' ? ' oval' : it.shape === 'rounded' ? `, ${fmtIn(it.radius)} corners` : ''}`);
-    if (it.holes !== 'none') bits.push(`${HOLE_LAYOUTS[it.holes].desc} (${fmtFrac(parseFloat(it.holeSize))})`);
+    if (it.holes !== 'none') bits.push(`${HOLE_LAYOUTS[it.holes].desc} (${fmtFrac(parseFloat(it.holeSize))}${it.holeInset ? `, centers ${fmtFrac(it.holeInset)} from the edge` : ''})`);
   }
   if (it.edge !== 'cut') bits.push(`${EDGES[it.edge].label.toLowerCase()} edges`);
   return bits.join(', ');

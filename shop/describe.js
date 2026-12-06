@@ -49,6 +49,10 @@ export function parseRequest(text, MATERIALS) {
   else if (/\bpvc\b|palight|sintra|komatex/.test(t)) mat = 'pvc';
   if (mat && MATERIALS[mat]) found.material = mat;
 
+  // Hole distance from the edge: "1/2" from the edge", "1 inch in from the edges", "inset 3/4"", "3/4" inset"
+  const ins = take(new RegExp(`(${NUM})(${UNIT})\\s*(?:in\\s+)?(?:from|off)\\s+(?:the\\s+)?(?:edges?|sides?|corners?)|\\binset\\s*(?:of\\s*)?(${NUM})(${UNIT})|(${NUM})(${UNIT})\\s*inset`, 'i'));
+  if (ins) { const v = ins[1] ? toNum(ins[1]) * unitOf(ins[2]) : ins[3] ? toNum(ins[3]) * unitOf(ins[4]) : toNum(ins[5]) * unitOf(ins[6]); if (v > 0 && v < 12) found.holeInset = Math.round(v * 64) / 64; }
+
   // Figures: "5 pointed star", "six-point star", "star with 8 points", "hexagon", "7-sided polygon", "heart"
   const count = `(\\d+|${Object.keys(WORDS).join('|')})`;
   const cnt = (v) => WORDS[v] || parseInt(v, 10);
@@ -81,7 +85,7 @@ export function parseRequest(text, MATERIALS) {
   }
 
   // Holes: "4 holes", "2 1/4" holes at the top", "a hole in the center", "holes in the corners"
-  const hole = take(new RegExp(`(\\d+|${Object.keys(WORDS).join('|')})?\\s*(?:(${NUM})(${UNIT})\\s*(?:diameter |dia\\.? |round |wide |across )?)?(?:corner |mounting |screw |drilled |round |through |thru )?holes?\\b(?:\\s*(?:of|at|that are|that is|that's|which is|,)?\\s*(${NUM})(${UNIT}))?([^.,;]*)`, 'i'));
+  const hole = take(new RegExp(`(?<!(?:x|by|\\*)\\s*)(\\d+|${Object.keys(WORDS).join('|')})?\\s*(?:(${NUM})(${UNIT})\\s*(?:diameter |dia\\.? |round |wide |across )?)?(?:corner |mounting |screw |drilled |round |through |thru )?holes?\\b(?:\\s*(?:of|at|that are|that is|that's|which is|,)?\\s*(${NUM})(${UNIT}))?([^.,;]*)`, 'i'));
   if (hole && !/no holes?|without holes?/.test(hole[0])) {
     let n = hole[1] ? (WORDS[hole[1]] || parseInt(hole[1], 10)) : null;
     // "4 holes": a bare whole number before "holes" is a count, not a size.
@@ -184,7 +188,7 @@ export function parseRequest(text, MATERIALS) {
   if (found.width && (found.height || found.shape === 'circle'))
     said.push(found.shape === 'circle' ? `${f(found.width)} circle` : `${f(found.width)} × ${f(found.height ?? found.width)} ${figureName(found) || (found.shape === 'oval' ? 'oval' : found.shape === 'rounded' ? 'with rounded corners' : 'rectangle')}`);
   if (M) said.push(`${found.thickness ? M.thicknesses[found.thickness].label.split(' ')[0] + ' ' : ''}${M.short}`);
-  if (found.holes) said.push({ corners: '4 holes in the corners', top2: '2 holes at the top', top1: '1 hole at the top', center: '1 hole in the center' }[found.holes] + (found.holeSize ? `, ${f(+found.holeSize)}` : ''));
+  if (found.holes) said.push({ corners: '4 holes in the corners', top2: '2 holes at the top', top1: '1 hole at the top', center: '1 hole in the center' }[found.holes] + (found.holeSize ? `, ${f(+found.holeSize)}` : '') + (found.holeInset ? `, ${f(found.holeInset)} from the edge` : ''));
   if (found.process) said.push(found.process === 'laser' ? 'on the laser' : 'on the router');
   const missing = [];
   if (!found.width && !found.height) missing.push('a size, like 3 x 6 or a 4" circle');

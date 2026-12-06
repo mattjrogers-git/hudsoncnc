@@ -1,6 +1,6 @@
 // Custom Cut page: reads an uploaded drawing (or builds a simple shape), draws it to scale,
 // prices it live from pricing.js, and keeps the order in this browser until checkout.
-import { SHOP, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, ROUTER, POCKET, SIDES, VCARVE, maxVcarve, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, maxSize, maxPocket } from './pricing.js';
+import { SHOP, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, maxSize, maxPocket } from './pricing.js';
 // Reads "3/16", "1 1/2", "2", or "0.25" as inches.
 function inches(v) {
   const t = String(v || '').trim().replace(/["″]|in(ch(es)?)?$/i, '').trim();
@@ -72,7 +72,7 @@ function readSpec() {
     if (!f) return null;
     return { ...common, kind: 'file', fileName: f.name, units: f.units, width: f.m.width, height: f.m.height, cutLength: f.m.cutLength, pierces: f.m.pierces, insideRadius: f.m.insideRadius, groups: f.m.groups, ops: f.ops };
   }
-  return { ...common, kind: 'shape', shape: state.shape, width: $('w').value, height: $('h').value, radius: $('r').value, sides: $('n').value, holes: $('holes').value, holeSize: inches($('hs').value) };
+  return { ...common, kind: 'shape', shape: state.shape, width: $('w').value, height: $('h').value, radius: $('r').value, sides: $('n').value, holes: $('holes').value, holeSize: inches($('hs').value), holeInset: inches($('hi').value) };
 }
 
 // ---------- drawing the part ----------
@@ -184,6 +184,9 @@ function update() {
   $('w-lab').textContent = state.shape === 'circle' ? 'Diameter' : 'Width';
   $('hs').disabled = $('holes').value === 'none';
   $('hs-fld').style.opacity = $('holes').value === 'none' ? 0.45 : 1;
+  // "From edge" only applies to holes near the edges of rectangles; the placeholder shows where "auto" puts them.
+  $('hi-fld').hidden = !INSET_SHAPES.includes(state.shape) || ['none', 'center'].includes($('holes').value);
+  { const w = parseFloat($('w').value) || 0, h = parseFloat($('h').value) || 0; if (w && h) $('hi').placeholder = `auto (${fmtFrac(Math.round(autoInset({ width: w, height: h, holeSize: inches($('hs').value) }) * 16) / 16).replace('″', '')})`; }
   const lim = maxSize(m, th, state.process);
   $('size-hint').textContent = `${th.label.split(' ')[0]} ${m.short} on the ${state.process === 'laser' ? 'laser' : 'router'}: parts up to ${lim.w}″ × ${lim.l}″ online. Bigger parts are quoted.${th.laser ? '' : ' Router only.'}`;
   $('cc-tag').textContent = `${th.label.split(' ')[0]} ${m.short}`;
@@ -433,7 +436,7 @@ document.addEventListener('change', (e) => {
   else if (t.id === 'units') { remeasure(); return; }
   update();
 });
-['w', 'h', 'r', 'n', 'hs', 'note', 'q'].forEach((id) => $(id).addEventListener('input', update));
+['w', 'h', 'r', 'n', 'hs', 'hi', 'note', 'q'].forEach((id) => $(id).addEventListener('input', update));
 ['holes', 'edge', 'color'].forEach((id) => $(id).addEventListener('change', update));
 $('q-dn').addEventListener('click', () => { $('q').value = Math.max(1, (parseInt($('q').value, 10) || 1) - 1); update(); });
 $('q-up').addEventListener('click', () => { $('q').value = Math.min(SHOP.maxQty, (parseInt($('q').value, 10) || 0) + 1); update(); });
@@ -448,7 +451,7 @@ $('ask-reset').addEventListener('click', () => {
   $('ask').value = ''; $('ask-out').innerHTML = ''; $('ask-fix').hidden = true;
   state.shape = 'rect';
   $('w').value = 12; $('h').value = 8; $('r').value = 0.5; $('n').value = 6;
-  $('holes').value = 'none'; $('hs').value = '3/16'; $('q').value = 1;
+  $('holes').value = 'none'; $('hs').value = '3/16'; $('hi').value = ''; $('q').value = 1;
   document.querySelectorAll('input[name=shape]').forEach((r) => { r.checked = r.value === state.shape; });
   update();
   $('ask').focus();
@@ -473,6 +476,7 @@ function applyAsk() {
   // A new part with no holes mentioned starts with none, so holes from an earlier request don't carry over.
   if (found.holes) $('holes').value = found.holes; else if (found.shape) $('holes').value = 'none';
   if (found.holeSize) $('hs').value = fmtFrac(+found.holeSize).replace('″', '');
+  if (found.holeInset) $('hi').value = fmtFrac(+found.holeInset).replace('″', ''); else if (found.shape) $('hi').value = '';
   if (found.qty) $('q').value = Math.min(found.qty, SHOP.maxQty); else if (found.shape) $('q').value = 1;
   document.querySelectorAll('input[name=shape]').forEach((r) => { r.checked = r.value === state.shape; });
   renderProcs();
@@ -515,7 +519,7 @@ $('cart-list').addEventListener('click', (e) => {
     Object.assign(state, { material: it.material, thickness: it.thickness, shape: it.shape, process: it.process || 'router' });
     renderMaterials(); renderThicknesses(); renderStatic();
     $('w').value = it.width; $('h').value = it.height; $('r').value = it.radius || 0.5; $('n').value = it.sides || 6;
-    $('holes').value = it.holes; $('hs').value = fmtFrac(parseFloat(it.holeSize)).replace('″', ''); $('edge').value = it.edge; $('q').value = it.qty; $('note').value = it.note || '';
+    $('holes').value = it.holes; $('hs').value = fmtFrac(parseFloat(it.holeSize)).replace('″', ''); $('hi').value = it.holeInset ? fmtFrac(it.holeInset).replace('″', '') : ''; $('edge').value = it.edge; $('q').value = it.qty; $('note').value = it.note || '';
     if (it.color) $('color').value = it.color;
     cart.splice(+ed.dataset.edit, 1); save(); renderCart(); update();
     $('build').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' });
