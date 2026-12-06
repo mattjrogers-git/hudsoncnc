@@ -75,6 +75,8 @@ p { margin: 0; max-width: 62ch; }
 .head .cta { margin-left: auto; display: flex; align-items: center; gap: 10px; }
 .head .phone { margin-right: 8px; }
 .q-btn .s { display: none; }
+.btn.q-btn { --bg-b: var(--accent); }
+.btn.q-btn::after { background: var(--ink); }
 .head .phone { font: 500 .9rem/1 var(--f-mono); color: var(--ink-2); user-select: all; white-space: nowrap; }
 .head .btn { min-height: 44px; white-space: nowrap; }
 .menu-btn { display: none; }
@@ -142,6 +144,15 @@ p { margin: 0; max-width: 62ch; }
 .qask input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-2); }
 .qfine { margin: 0; color: var(--ink-3); font-size: .84rem; }
 .qbad { margin: 0; padding: 10px 12px; border-radius: 10px; background: #fdecea; color: #8a1c12; font-size: .88rem; }
+.qpro { display: flex; align-items: center; justify-content: space-between; gap: 18px; padding: 20px 22px; border-radius: 20px; background: var(--ink); color: #fff; }
+.qpro > div { display: grid; gap: 4px; }
+.qpro b { font: 600 1.2rem/1.2 var(--f-sans); letter-spacing: -0.01em; }
+.qpro span { color: #a8b1b8; font-size: .92rem; line-height: 1.45; }
+.qpro .btn { --bg-b: #fff; --fg-b: var(--ink); }
+.qpro .btn:hover { color: #fff; }
+.qpro .btn { flex: none; min-height: 56px; padding: 0 28px; font-size: 1.05rem; }
+.qpro .btn span { color: inherit; font-size: inherit; }
+@media (max-width: 560px) { .qpro { flex-direction: column; align-items: stretch; padding: 18px; } .qpro .btn { width: 100%; } }
 .qalt { margin: 4px 0 0; color: var(--ink-2); font-size: .95rem; }
 .qalt a { color: var(--accent); font-weight: 600; text-decoration: none; white-space: nowrap; }
 .qalt a:hover { text-decoration: underline; }
