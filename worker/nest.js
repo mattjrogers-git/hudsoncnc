@@ -85,8 +85,8 @@ export function zonesUsed(sheet) {
 // opts.keep(w, h): true when a leftover piece that size is worth keeping. With it, each sheet gets square-off cuts
 //   (TRIM) after the parts: one full-width cut above the parts, plus at most one side piece.
 // opts.bit: the router bit diameter, so kept pieces are measured inside the cut.
-// opts.keepWhole: inches of clear sheet above the parts that make the rest of the sheet worth keeping whole
-//   (Matt, 2026-12-06: 24"). Then the sheet gets no square-off cuts and no blanks: the remnant goes back as one
+// opts.keepWhole: { area, side }: the rest of the sheet is kept whole when it is more than `area` square inches and
+//   a `side` x `side` square fits in it (Matt, 2026-12-06: 2 sq ft and 12"). Then the sheet gets no square-off cuts and no blanks: the remnant goes back as one
 //   shaped offcut, its outline stepping around the cut parts (s.remnant = { outline, cutouts, area }).
 // Shaped offcuts carry cutouts, [[x, y, w, h], ...] inches: the parts of their bounding box that are gone.
 export function layout(parts, W, H, spacing, margin = 0.5, fill = FILL, opts = {}) {
@@ -201,12 +201,11 @@ function squareOff(s, bit, keep) {
 }
 // The rest of a sheet kept whole: everything above the cut parts, stepping down around them. Each part takes the
 // sheet up to one bit width past its edge (the slot); notches under 3" wide are left with the waste.
-// Returns null when the clear stretch above the parts is under minClear.
-function remnant(s, bit, minClear) {
+// Returns null when it is too small to keep (rule: { area, side }).
+function remnant(s, bit, rule) {
   const { W, H } = s;
   const obs = [...s.placed.map((c) => { const o = bit || c.sp / 2; return [c.x - o, c.x + c.w + o, c.y + c.h + o]; }), ...(s.cutouts || []).map(([x, y, w, h]) => [x, x + w, y + h])];
   const top = Math.max(...obs.map((o) => o[2]));
-  if (H - top < minClear - 1e-9) return null;
   const xs = [...new Set([0, W, ...obs.flatMap(([a, b]) => [a, b]).map((x) => Math.max(0, Math.min(W, x)))])].sort((a, b) => a - b);
   let iv = [];
   for (let i = 0; i + 1 < xs.length; i++) {
@@ -229,7 +228,16 @@ function remnant(s, bit, minClear) {
   const outline = pts.map(([x, y]) => [r3(x), r3(y)]).filter((p, i, a) => !i || p[0] !== a[i - 1][0] || p[1] !== a[i - 1][1])
     .filter((p, i, a) => { const q = a[(i - 1 + a.length) % a.length], n = a[(i + 1) % a.length]; return !((q[0] === p[0] && p[0] === n[0]) || (q[1] === p[1] && p[1] === n[1])); });
   const cutouts = iv.filter((v) => v.h > 0).map((v) => [r3(v.a), 0, r3(v.b - v.a), r3(v.h)]);
-  return { outline, cutouts, area: W * H - cutouts.reduce((t, c) => t + c[2] * c[3], 0), clear: H - top };
+  const area = W * H - cutouts.reduce((t, c) => t + c[2] * c[3], 0);
+  if (area <= rule.area + 1e-9) return null;
+  // The widest-open section: a run of steps at least `side` wide with at least `side` clear above its highest step.
+  let best = null;
+  for (let i = 0; i < iv.length; i++) for (let j = i; j < iv.length; j++) {
+    const w = iv[j].b - iv[i].a, hi = Math.max(...iv.slice(i, j + 1).map((v) => v.h)), clear = H - hi;
+    if (w >= rule.side - 1e-9 && clear >= rule.side - 1e-9 && (!best || w * clear > best.w * best.clear)) best = { x: iv[i].a, w, y: hi, clear };
+  }
+  if (!best) return null;
+  return { outline, cutouts, area, label: { x: best.x + best.w / 2, y: best.y + best.clear / 2, size: Math.min(best.w, best.clear) } };
 }
 // Usable area of an inventory offcut (its box less any cutouts), square inches.
 export const offcutArea = (o) => o.xIn * o.yIn - (Array.isArray(o.cutouts) ? o.cutouts.reduce((t, c) => t + c[2] * c[3], 0) : 0);
@@ -293,8 +301,9 @@ export function toDxf(lay, title, notes = [], sheet = 0) {
     if (s.remnant) {
       const r = s.remnant;
       poly(r.outline.map(([x, y]) => [ox + x, y]), true, 'OFFCUT_NEW');
-      text('OFFCUT_NEW', ox + W / 2, H - r.clear / 2, Math.min(1, W / 30), 'keep the rest of the sheet whole (no trim)');
-      text('OFFCUT_NEW', ox + W / 2, H - r.clear / 2 - Math.min(1.5, W / 20), Math.min(0.6, W / 50), `${(r.area / 144).toFixed(1)} sq ft, label it after Mark all cut`);
+      const L = r.label, th = Math.min(1, L.size / 28);
+      text('OFFCUT_NEW', ox + L.x, L.y, th, 'keep the rest of the sheet whole (no trim)');
+      text('OFFCUT_NEW', ox + L.x, L.y - 1.6 * th, th * 0.6, `${(r.area / 144).toFixed(1)} sq ft, label it after Mark all cut`);
     }
     text('NOTES', ox + W / 2, H + 1, Math.min(1, W / 40), `${title} - sheet ${si + 1} of ${lay.sheets.length}${s.offcut ? ` (offcut ${s.offcut})` : ''}`);
     for (const b of s.blanks || []) {
@@ -356,7 +365,7 @@ export function layoutSvg(lay, width = 900, height = 620) {
     if (sh.remnant) {
       const r = sh.remnant;
       out += `<path d="${polyD(r.outline)}" fill="rgba(120,128,134,.18)" stroke="#545c63" stroke-width="1.2" stroke-dasharray="4 2"/>`;
-      out += `<text x="${sx(W / 2)}" y="${sy(H - r.clear / 2)}" text-anchor="middle" font-family="monospace" font-size="11" fill="#545c63">keep the rest whole</text><text x="${sx(W / 2)}" y="${(+sy(H - r.clear / 2) + 14).toFixed(1)}" text-anchor="middle" font-family="monospace" font-size="10" fill="#545c63">${(r.area / 144).toFixed(1)} sq ft, shaped</text>`;
+      out += `<text x="${sx(r.label.x)}" y="${sy(r.label.y)}" text-anchor="middle" font-family="monospace" font-size="11" fill="#545c63">keep the rest whole</text><text x="${sx(r.label.x)}" y="${(+sy(r.label.y) + 14).toFixed(1)}" text-anchor="middle" font-family="monospace" font-size="10" fill="#545c63">${(r.area / 144).toFixed(1)} sq ft, shaped</text>`;
     }
     for (const k of sh.keep || []) {
       out += `<rect x="${sx(k.x)}" y="${sy(k.y + k.h)}" width="${(k.w * s).toFixed(1)}" height="${(k.h * s).toFixed(1)}" fill="rgba(120,128,134,.18)" stroke="#9aa1a6" stroke-dasharray="2 2"/>`;

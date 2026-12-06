@@ -17,9 +17,9 @@ export function offcutMin() { return { side: 12, area: 144 }; }
 // Square blanks cut from the waste between parts (Matt, 2026-12-06): 12", then 8", then 6" on acrylic; wood and PVC
 // only 12" (PVC is treated as wood).
 export function blankSizes(material) { const mat = MATERIALS[material]; return mat && mat.group === 'Acrylic' ? [12, 8, 6] : [12]; }
-// Clear stock above the parts that makes the rest of a router sheet worth keeping whole, as one shaped offcut, instead
-// of squaring it off and cutting blanks (Matt, 2026-12-06: over 2' long, as wide as the sheet).
-export const KEEP_WHOLE = 24;
+// When the rest of a router sheet is kept whole, as one shaped offcut, instead of squaring it off and cutting blanks
+// (Matt, 2026-12-06): more than 2 sq ft left, with a section at least 12" wide (a 12" x 12" square fits in it).
+export const KEEP_WHOLE = { area: 288, side: 12 };
 export const keeper = (material) => { const m = offcutMin(material); return (w, h) => Math.min(w, h) >= m.side - 1e-6 && w * h >= m.area - 1e-6; };
 
 export async function loadInventory(env) {
