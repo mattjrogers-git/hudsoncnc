@@ -2,7 +2,7 @@
 // pockets by depth, engraving), every copy laid out on sheets, and written as one DXF per material.
 // VCarve and LightBurn both read the layers and colors, so toolpaths can be set per layer.
 import { parseDrawing, measure } from '../shop/drawing.js';
-import { MATERIALS, HOLE_LAYOUTS, routerPlan, maxSize, fmtFrac } from '../shop/pricing.js';
+import { MATERIALS, HOLE_LAYOUTS, routerPlan, maxSize, fmtFrac, holeSpots, shapePoints } from '../shop/pricing.js';
 
 // Layer name -> DXF color (1 red, 2 yellow, 3 green, 4 cyan, 5 blue, 6 magenta, 8 gray).
 export const LAYERS = { CUT_OUTSIDE: 1, CUT_INSIDE: 6, ENGRAVE: 5, SHEET: 8, LABELS: 8 };
@@ -13,21 +13,12 @@ const layerColor = (name) => LAYERS[name] || (name.startsWith('POCKET') ? 3 : 7)
 function arc(cx, cy, r, a0, a1, n) { const out = []; for (let i = 0; i <= n; i++) { const a = a0 + ((a1 - a0) * i) / n; out.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); } return out; }
 function circle(cx, cy, r) { const p = arc(cx, cy, r, 0, Math.PI * 2, 96); p.pop(); return p; }
 
-// Same hole spots as the order page (shop/custom-cut.js), with y measured from the top.
-function holeSpots(it) {
-  const w = it.width, h = it.height, inset = Math.max(0.5, Math.min(1, Math.min(w, h) * 0.08));
-  switch (it.holes) {
-    case 'center': return [[w / 2, h / 2]];
-    case 'top2': return it.shape === 'circle' ? [[w * 0.3, h * 0.25], [w * 0.7, h * 0.25]] : [[inset, inset], [w - inset, inset]];
-    case 'corners': return it.shape === 'circle'
-      ? [45, 135, 225, 315].map((a) => [w / 2 + Math.cos(a * Math.PI / 180) * w * 0.34, h / 2 + Math.sin(a * Math.PI / 180) * h * 0.34])
-      : [[inset, inset], [w - inset, inset], [inset, h - inset], [w - inset, h - inset]];
-    default: return [];
-  }
-}
 function shapeGeometry(it) {
   const w = it.width, h = it.height, cs = [];
-  if (it.shape === 'circle') cs.push({ pts: circle(w / 2, h / 2, w / 2), closed: true, layer: 'CUT_OUTSIDE' });
+  const poly = shapePoints(it);
+  if (poly) cs.push({ pts: poly.map(([x, y]) => [x, h - y]), closed: true, layer: 'CUT_OUTSIDE' });
+  else if (it.shape === 'circle') cs.push({ pts: circle(w / 2, h / 2, w / 2), closed: true, layer: 'CUT_OUTSIDE' });
+  else if (it.shape === 'oval') { const p = []; for (let i = 0; i < 128; i++) { const t = (i / 128) * Math.PI * 2; p.push([w / 2 + (w / 2) * Math.cos(t), h / 2 + (h / 2) * Math.sin(t)]); } cs.push({ pts: p, closed: true, layer: 'CUT_OUTSIDE' }); }
   else if (it.shape === 'rounded') {
     const r = Math.min(it.radius, w / 2, h / 2), n = 16;
     const pts = [...arc(w - r, r, r, -Math.PI / 2, 0, n), ...arc(w - r, h - r, r, 0, Math.PI / 2, n), ...arc(r, h - r, r, Math.PI / 2, Math.PI, n), ...arc(r, r, r, Math.PI, Math.PI * 1.5, n)];

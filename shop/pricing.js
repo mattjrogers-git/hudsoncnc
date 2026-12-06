@@ -18,6 +18,7 @@ export const SHOP = {
   gap: 0.125,                // inches between parts, on top of the bit's width
   setup: 8.0,                // per simple part: nesting and machine setup, spread over the quantity
   fileSetup: 15.0,           // per uploaded drawing: file check and cleanup, spread over the quantity
+  drawingFee: 25,            // once per part made without a drawing: we draw and check the cut file (Matt, 2026-12-05)
   machineRate: 120,          // dollars per hour of cutting time
   moveFactor: 1.15,          // extra time for ramping in, and slowing down in corners and on curves (15%)
   rapidIpm: 1496,            // rapid moves between cuts: 38 m/min (Matt, 2026-12-05)
@@ -168,14 +169,128 @@ export const FEATURE_OPS = {
 export const POCKET = { min: 1 / 32, leave: 1 / 16, stepover: 0.4, depths: [0.0625, 0.125, 0.1875, 0.25, 0.375, 0.5] };
 export function maxPocket(thickness) { return Math.round((parseFloat(thickness) - POCKET.leave) * 1000) / 1000; }
 
-export const SHAPES = { rect: { label: 'Rectangle' }, rounded: { label: 'Rounded corners' }, circle: { label: 'Circle' } };
+export const SHAPES = {
+  rect: { label: 'Rectangle' }, rounded: { label: 'Rounded corners' }, circle: { label: 'Circle' }, oval: { label: 'Oval' },
+  polygon: { label: 'Polygon' }, star: { label: 'Star' }, heart: { label: 'Heart' },
+};
+// Polygons: 3 to 12 sides (4 is a diamond, point up). Stars: 4 to 12 points.
+export const SIDES = { polygon: [3, 12, 6], star: [4, 12, 5] };   // [min, max, default]
+export const POLY_NAMES = { 3: 'triangle', 4: 'diamond', 5: 'pentagon', 6: 'hexagon', 7: 'heptagon', 8: 'octagon', 9: 'nonagon', 10: 'decagon', 12: 'dodecagon' };
+export function shapeName(it) {
+  if (it.shape === 'polygon') return POLY_NAMES[it.sides] || `${it.sides}-sided polygon`;
+  if (it.shape === 'star') return `${it.sides}-point star`;
+  return it.shape === 'rect' ? 'rectangle' : it.shape;
+}
+
+// Outline points for polygons, stars, and hearts, stretched to fill width x height exactly
+// (x right, y down, from the top-left corner). Circles, ovals, and rectangles are drawn exactly elsewhere.
+// Height ÷ width of a figure drawn to its natural (regular) proportions, e.g. 0.866 for a flat-top hexagon.
+export function figureAspect(shape, sides) {
+  const p = figurePoints({ shape, sides });
+  if (!p) return 1;
+  const xs = p.map((q) => q[0]), ys = p.map((q) => q[1]);
+  return (Math.max(...ys) - Math.min(...ys)) / (Math.max(...xs) - Math.min(...xs));
+}
+export function shapePoints(it) {
+  const pts = figurePoints(it);
+  if (!pts) return null;
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const x0 = Math.min(...xs), y0 = Math.min(...ys), sx = it.width / (Math.max(...xs) - x0), sy = it.height / (Math.max(...ys) - y0);
+  return pts.map(([x, y]) => [(x - x0) * sx, (y - y0) * sy]);
+}
+function figurePoints(it) {
+  let pts = [];
+  if (it.shape === 'polygon' || it.shape === 'star') {
+    const n = it.sides, star = it.shape === 'star';
+    const k = star ? 2 * n : n;
+    // Point up for odd polygons, stars, and the diamond; flat top for other even polygons.
+    const rot = !star && n % 2 === 0 && n !== 4 ? Math.PI / n : 0;
+    const inner = star ? (n === 5 ? 0.42 : n === 4 ? 0.45 : 0.55) : 1;
+    for (let i = 0; i < k; i++) {
+      const a = -Math.PI / 2 + rot + (i * 2 * Math.PI) / k;
+      const r = star && i % 2 ? inner : 1;
+      pts.push([r * Math.cos(a), r * Math.sin(a)]);
+    }
+  } else if (it.shape === 'heart') {
+    for (let i = 0; i < 120; i++) {
+      const t = (i / 120) * 2 * Math.PI;
+      pts.push([16 * Math.sin(t) ** 3, -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t))]);
+    }
+  } else return null;
+  return pts;
+}
+function polyLength(p) { let L = 0; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; L += Math.hypot(b[0] - a[0], b[1] - a[1]); } return L; }
+function insidePoly(p, x, y) {
+  let c = false;
+  for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+    if ((p[i][1] > y) !== (p[j][1] > y) && x < ((p[j][0] - p[i][0]) * (y - p[i][1])) / (p[j][1] - p[i][1]) + p[i][0]) c = !c;
+  }
+  return c;
+}
+function distToPoly(p, x, y) {
+  let d = Infinity;
+  for (let i = 0; i < p.length; i++) {
+    const [ax, ay] = p[i], [bx, by] = p[(i + 1) % p.length], dx = bx - ax, dy = by - ay;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+    d = Math.min(d, Math.hypot(x - ax - t * dx, y - ay - t * dy));
+  }
+  return d;
+}
 export const HOLE_LAYOUTS = {
   none:    { label: 'No holes', count: 0, desc: '' },
   center:  { label: '1 in the center', count: 1, desc: '1 hole in the center' },
+  top1:    { label: '1 at the top', count: 1, desc: '1 hole at the top' },
   top2:    { label: '2 at the top', count: 2, desc: '2 holes at the top' },
   corners: { label: '4 in the corners', count: 4, desc: '4 holes in the corners' },
 };
-export const HOLE_SIZES = { '0.125': '1/8″', '0.1875': '3/16″', '0.25': '1/4″', '0.375': '3/8″' };
+// Common hole sizes, offered as suggestions; any size from 1/8″ up is allowed if it fits the part.
+export const HOLE_SIZES = { '0.125': '1/8″', '0.1875': '3/16″', '0.25': '1/4″', '0.375': '3/8″', '0.5': '1/2″', '1': '1″', '2': '2″' };
+export const HOLE_MIN = 0.125;
+export const HOLE_EDGE = 0.25;   // solid material left between a hole and the outside edge
+
+// Where the holes go on a simple part, as [x, y] centers in inches from the top-left corner.
+// Used by the order page, the server, and the cut file, so they always agree.
+export function holeSpots(it) {
+  const w = it.width, h = it.height, r = (parseFloat(it.holeSize) || 0) / 2;
+  const inset = Math.max(0.5, Math.min(1, Math.min(w, h) * 0.08), r + 0.375);
+  const round = it.shape === 'circle' || it.shape === 'oval';
+  if (shapePoints(it)) {
+    // Polygons, stars, and hearts: holes go inside the shape, toward the middle.
+    const cy = it.shape === 'heart' ? h * 0.45 : it.shape === 'polygon' && it.sides === 3 ? h * 0.62 : h / 2;
+    switch (it.holes) {
+      case 'center': return [[w / 2, cy]];
+      case 'top1': return [[w / 2, it.shape === 'heart' ? h * 0.4 : h * 0.3]];
+      case 'top2': return it.shape === 'heart' ? [[w * 0.3, h * 0.3], [w * 0.7, h * 0.3]] : [[w * 0.35, cy - h * 0.12], [w * 0.65, cy - h * 0.12]];
+      case 'corners': return [[w * 0.35, cy - h * 0.12], [w * 0.65, cy - h * 0.12], [w * 0.35, cy + h * 0.12], [w * 0.65, cy + h * 0.12]];
+      default: return [];
+    }
+  }
+  switch (it.holes) {
+    case 'center': return [[w / 2, h / 2]];
+    case 'top1': return round ? [[w / 2, Math.max(h * 0.18, r + 0.4)]] : [[w / 2, inset]];
+    case 'top2': return round ? [[w * 0.3, h * 0.25], [w * 0.7, h * 0.25]] : [[inset, inset], [w - inset, inset]];
+    case 'corners': return round
+      ? [45, 135, 225, 315].map((a) => [w / 2 + Math.cos(a * Math.PI / 180) * w * 0.34, h / 2 + Math.sin(a * Math.PI / 180) * h * 0.34])
+      : [[inset, inset], [w - inset, inset], [inset, h - inset], [w - inset, h - inset]];
+    default: return [];
+  }
+}
+// True if every hole sits inside the part with HOLE_EDGE of material around it (and holes don't overlap).
+function holesFit(it) {
+  const r = parseFloat(it.holeSize) / 2, e = HOLE_EDGE, w = it.width, h = it.height;
+  const spots = holeSpots(it);
+  const poly = shapePoints(it);
+  for (const [x, y] of spots) {
+    if (poly) { if (!insidePoly(poly, x, y) || distToPoly(poly, x, y) < r + e - 1e-9) return false; }
+    else if (it.shape === 'circle' || it.shape === 'oval') {
+      const a = w / 2 - e - r, b = h / 2 - e - r;
+      if (a <= 0 || b <= 0 || ((x - w / 2) / a) ** 2 + ((y - h / 2) / b) ** 2 > 1 + 1e-9) return false;
+    } else if (x - r < e - 1e-9 || y - r < e - 1e-9 || x + r > w - e + 1e-9 || y + r > h - e + 1e-9) return false;
+  }
+  for (let i = 0; i < spots.length; i++) for (let j = i + 1; j < spots.length; j++)
+    if (Math.hypot(spots[i][0] - spots[j][0], spots[i][1] - spots[j][1]) < 2 * r + e) return false;
+  return true;
+}
 
 // Pickup is always offered. Shipping is offered only when enabled and when every part fits flat in
 // one of the boxes below (the smallest box that fits is used), up to maxLb. No local delivery online.
@@ -268,16 +383,25 @@ export function normalize(raw) {
   const lo = Math.min(w, h);
   let radius = 0;
   if (shape === 'rounded') { radius = num(r.radius); if (!(radius > 0)) radius = 0.5; radius = Math.min(round2(radius), lo / 2); }
+  let sides = 0;
+  if (SIDES[shape]) { const [a, b, d] = SIDES[shape]; sides = Math.round(num(r.sides)); if (!(sides >= a && sides <= b)) sides = d; }
   const holes = HOLE_LAYOUTS[r.holes] ? r.holes : 'none';
-  const holeSize = HOLE_SIZES[r.holeSize] ? r.holeSize : '0.1875';
-  if (holes !== 'none' && lo < 2) errors.push('Holes need a part at least 2″ across.');
-  return { ok: errors.length === 0, errors, item: { ...base, shape, width: w, height: shape === 'circle' ? w : h, radius, holes, holeSize } };
+  let hs = Math.round(num(r.holeSize) * 10000) / 10000;
+  if (!(hs > 0)) hs = 0.1875;
+  if (holes !== 'none' && hs < HOLE_MIN) errors.push(`Holes can be ${fmtFrac(HOLE_MIN)} or bigger.`);
+  const holeSize = String(Math.max(hs, HOLE_MIN));
+  const item = { ...base, shape, width: w, height: shape === 'circle' ? w : h, radius, sides, holes, holeSize };
+  if (holes !== 'none' && w > 0 && h > 0 && !holesFit(item)) errors.push(`${holes === 'center' ? 'That hole doesn’t' : 'Those holes don’t'} fit with at least ${fmtFrac(HOLE_EDGE)} of material around ${holes === 'center' ? 'it' : 'them'}. Try a smaller hole or a bigger part.`);
+  return { ok: errors.length === 0, errors, item };
 }
 
 // Outside edge length of a part, in inches (for a drawing, every cut path).
 export function perimeter(it) {
   if (it.kind === 'file') return it.cutLength;
   if (it.shape === 'circle') return Math.PI * it.width;
+  const poly = shapePoints(it);
+  if (poly) return polyLength(poly);
+  if (it.shape === 'oval') { const a = it.width / 2, b = it.height / 2; return Math.PI * (3 * (a + b) - Math.sqrt((3 * a + b) * (a + 3 * b))); }
   const p = 2 * (it.width + it.height);
   return it.shape === 'rounded' ? p - it.radius * (8 - 2 * Math.PI) : p;
 }
@@ -402,8 +526,8 @@ export function describe(it) {
     if (eng[0]) bits.push(`${eng[0]} engraved line${eng[0] > 1 ? 's' : ''}`);
   }
   else {
-    bits.push(it.shape === 'circle' ? `${fmtIn(it.width)} circle` : `${fmtIn(it.width)} × ${fmtIn(it.height)}${it.shape === 'rounded' ? `, ${fmtIn(it.radius)} corners` : ''}`);
-    if (it.holes !== 'none') bits.push(`${HOLE_LAYOUTS[it.holes].desc} (${HOLE_SIZES[it.holeSize]})`);
+    bits.push(it.shape === 'circle' ? `${fmtIn(it.width)} circle` : `${fmtIn(it.width)} × ${fmtIn(it.height)}${shapePoints(it) ? ' ' + shapeName(it) : it.shape === 'oval' ? ' oval' : it.shape === 'rounded' ? `, ${fmtIn(it.radius)} corners` : ''}`);
+    if (it.holes !== 'none') bits.push(`${HOLE_LAYOUTS[it.holes].desc} (${fmtFrac(parseFloat(it.holeSize))})`);
   }
   if (it.edge !== 'cut') bits.push(`${EDGES[it.edge].label.toLowerCase()} edges`);
   return bits.join(', ');
@@ -430,15 +554,18 @@ export function priceCart(rawItems) {
     subtotal += p.total; weight += p.weightLb;
   });
   subtotal = round2(subtotal);
-  // Small orders are charged the minimum instead of being turned away.
+  // Parts made without a drawing pay a one-time fee per design for drawing and checking the cut file.
   const partsTotal = subtotal;
-  const minimumCharge = lines.length && subtotal < SHOP.orderMinimum ? round2(SHOP.orderMinimum - subtotal) : 0;
-  subtotal = round2(subtotal + minimumCharge);
+  const drawings = lines.filter((l) => l.item.kind !== 'file').length;
+  const drawingFee = round2(drawings * SHOP.drawingFee);
+  // Small orders are charged the minimum instead of being turned away.
+  const minimumCharge = lines.length && partsTotal + drawingFee < SHOP.orderMinimum ? round2(SHOP.orderMinimum - partsTotal - drawingFee) : 0;
+  subtotal = round2(partsTotal + drawingFee + minimumCharge);
   const lead = lines.some((l) => l.lead === 'order') ? LEAD.order : LEAD.stock;
   const shipping = [
     { id: 'pickup', label: SHIPPING.pickup.label, amount: 0, days: lead.days },
   ];
   const box = SHIPPING.ups.enabled ? pickBox(lines) : null;
   if (box) shipping.push({ id: 'ups', label: `${SHIPPING.ups.label} (${box.name.toLowerCase()})`, amount: box.amount, box: { name: box.name, l: box.l, w: box.w }, days: [lead.days[0] + SHIPPING.ups.days[0], lead.days[1] + SHIPPING.ups.days[1]] });
-  return { lines, errors, subtotal, weightLb: round2(weight), lead, shipping, upsEnabled: SHIPPING.ups.enabled, partsTotal, minimumCharge, belowMinimum: false };
+  return { lines, errors, subtotal, weightLb: round2(weight), lead, shipping, upsEnabled: SHIPPING.ups.enabled, partsTotal, drawings, drawingFee, minimumCharge, belowMinimum: false };
 }

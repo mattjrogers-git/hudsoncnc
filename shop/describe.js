@@ -1,5 +1,6 @@
 // Turns a plain-English request like "I need 10 rectangles that are 3" x 6" in 1/4 birch with 4 corner holes"
 // into the fields of the Simple shape form. No server and no AI: just patterns, so it is instant and free.
+import { figureAspect } from './pricing.js';
 // parseRequest(text, MATERIALS) -> { found: {...}, said: ['10 pieces', '3″ × 6″ rectangle', ...], missing: [...] }
 
 const WORDS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
@@ -7,7 +8,7 @@ const WORDS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6,
 const NUM = String.raw`(?:\d+\s+\d+\/\d+|\d+\/\d+|\d*\.\d+|\d+)`;
 // "in" counts as inches unless it reads as the word "in" ("3 in white acrylic").
 const UNIT = String.raw`(?:\s*(?:"|″|''|in\b\.?(?!\s+(?:clear|black|white|cast|acrylic|plexi\w*|baltic|birch|plywood|ply|mdf|pvc|colou?r|hdpe|king|the|a|an|my|our)\b)|inch(?:es)?\b|'|′|ft\b|feet\b|foot\b|mm\b|cm\b))?`;
-const SHAPE_WORDS = String.raw`rect(?:angle)?s?|squares?|circles?|discs?|disks?|rounds?|panels?|pieces?|pcs|parts?|blanks?|boards?|sheets?|signs?|plates?|tiles?|coasters?|tags?|letters?|shapes?|cutouts?|cut-outs?`;
+const SHAPE_WORDS = String.raw`rect(?:angle)?s?|squares?|circles?|discs?|disks?|rounds?|ovals?|ellipses?|stars?|hearts?|triangles?|diamonds?|pentagons?|hexagons?|heptagons?|octagons?|nonagons?|decagons?|dodecagons?|polygons?|panels?|pieces?|pcs|parts?|blanks?|boards?|sheets?|signs?|plates?|tiles?|coasters?|tags?|letters?|shapes?|cutouts?|cut-outs?`;
 
 function toNum(s) {
   s = s.trim();
@@ -26,7 +27,10 @@ const measureRe = new RegExp(`(${NUM})(${UNIT})`, 'gi');
 
 export function parseRequest(text, MATERIALS) {
   const said = [], found = {};
-  let t = ' ' + String(text || '').toLowerCase().replace(/[“”]/g, '"').replace(/[‘’]/g, "'").replace(/×/g, ' x ').replace(/\s+/g, ' ') + ' ';
+  let t = ' ' + String(text || '').toLowerCase()
+    .replace(/[“”″]/g, '"').replace(/[‘’′]/g, "'").replace(/×/g, ' x ')
+    .replace(/(\d)\s*-\s*(?=(?:inch|in\b|mm\b|cm\b|ft\b|foot\b|feet\b))/g, '$1 ')   // "12-inch" -> "12 inch"
+    .replace(/\s+/g, ' ') + ' ';
   const take = (re, ok) => { const m = t.match(re); if (m && (!ok || ok(m))) { t = t.replace(m[0], ' '); return m; } return null; };
   const thin = (m) => { const v = toNum(m[1]) * unitOf(m[2]); return v > 0 && v <= 1.5; };
 
@@ -45,6 +49,21 @@ export function parseRequest(text, MATERIALS) {
   else if (/\bpvc\b|palight|sintra|komatex/.test(t)) mat = 'pvc';
   if (mat && MATERIALS[mat]) found.material = mat;
 
+  // Figures: "5 pointed star", "six-point star", "star with 8 points", "hexagon", "7-sided polygon", "heart"
+  const count = `(\\d+|${Object.keys(WORDS).join('|')})`;
+  const cnt = (v) => WORDS[v] || parseInt(v, 10);
+  const POLY = { triangle: 3, diamond: 4, pentagon: 5, hexagon: 6, heptagon: 7, octagon: 8, nonagon: 9, decagon: 10, dodecagon: 12 };
+  // swap: replace a phrase like "five-point stars" with just "stars", so the size and quantity rules still see the shape word
+  const swap = (re, keep) => { const m = t.match(re); if (m) t = t.replace(m[0], ' ' + keep(m) + ' '); return m; };
+  let fig;
+  if ((fig = swap(new RegExp(`\\b${count}\\s*-?\\s*(?:point(?:ed)?|pt\\.?)\\s*(stars?)`, 'i'), (m) => m[2]))) { found.shape = 'star'; found.sides = cnt(fig[1]); }
+  else if ((fig = swap(new RegExp(`\\b(stars?)\\s*(?:with|of)\\s*${count}\\s*points?`, 'i'), (m) => m[1]))) { found.shape = 'star'; found.sides = cnt(fig[2]); }
+  else if (/\bstars?\b/.test(t)) { found.shape = 'star'; found.sides = 5; }
+  else if ((fig = swap(new RegExp(`\\b${count}\\s*-?\\s*sided\\s*(polygons?|shapes?)?|\\b(polygons?)\\s*(?:with|of)\\s*${count}\\s*sides`, 'i'), (m) => m[2] || m[3] || 'polygon'))) { found.shape = 'polygon'; found.sides = cnt(fig[1] || fig[4]); }
+  else if ((fig = t.match(/\b(triangle|diamond|pentagon|hexagon|heptagon|octagon|nonagon|decagon|dodecagon)s?\b/))) { found.shape = 'polygon'; found.sides = POLY[fig[1]]; }
+  else if (/\bhearts?\b/.test(t)) found.shape = 'heart';
+  const figure = ['star', 'polygon', 'heart'].includes(found.shape);
+
   // Thickness: "1/4 thick", "1/4" birch", "6mm acrylic", "thickness 1/2"
   const matWord = String.raw`(?:clear |black |white |cast )?(?:acrylic|plexi\w*|baltic|birch|plywood|ply|mdf|acx|cabinet|poplar|pvc|palight|sintra|colou?r ?core|hdpe)`;
   let th = take(new RegExp(`(${NUM})(${UNIT})\\s*(?:-\\s*)?(?:thick(?:ness)?\\b)`, 'i'), thin)
@@ -62,22 +81,28 @@ export function parseRequest(text, MATERIALS) {
   }
 
   // Holes: "4 holes", "2 1/4" holes at the top", "a hole in the center", "holes in the corners"
-  const hole = take(new RegExp(`(\\d+|${Object.keys(WORDS).join('|')})?\\s*(?:(${NUM})(${UNIT})\\s*(?:diameter |dia\\.? )?)?(?:mounting |screw |drilled )?holes?\\b(?:\\s*(?:of|at|that are)?\\s*(${NUM})(${UNIT}))?([^.,;]*)`, 'i'));
+  const hole = take(new RegExp(`(\\d+|${Object.keys(WORDS).join('|')})?\\s*(?:(${NUM})(${UNIT})\\s*(?:diameter |dia\\.? |round |wide |across )?)?(?:corner |mounting |screw |drilled |round |through |thru )?holes?\\b(?:\\s*(?:of|at|that are|that is|that's|which is|,)?\\s*(${NUM})(${UNIT}))?([^.,;]*)`, 'i'));
   if (hole && !/no holes?|without holes?/.test(hole[0])) {
     let n = hole[1] ? (WORDS[hole[1]] || parseInt(hole[1], 10)) : null;
     // "4 holes": a bare whole number before "holes" is a count, not a size.
     if (hole[2] && !hole[3].trim() && /^\d+$/.test(hole[2].trim())) { if (!n) n = parseInt(hole[2], 10); hole[2] = null; }
-    const where = hole[6] || '';
+    // "2 3/16" holes": with a plural, the whole number is a count and the fraction is the size.
+    const mixed = hole[2] && /holes\b/.test(hole[0]) && !n && hole[2].trim().match(/^(\d+)\s+(\d+\/\d+)$/);
+    if (mixed) { n = parseInt(mixed[1], 10); hole[2] = mixed[2]; }
+    const where = (hole[6] || '') + ' ' + hole[0];
     let layout = null;
     if (/corner/.test(where) || n === 4) layout = 'corners';
+    else if (/top|upper|hang/.test(where) && n === 1) layout = 'top1';
     else if (/top|upper|hang/.test(where) || n === 2) layout = 'top2';
     else if (/cent(er|re)|middle/.test(where) || n === 1) layout = 'center';
     if (layout) found.holes = layout;
-    const hs = hole[2] ? toNum(hole[2]) * unitOf(hole[3]) : hole[4] ? toNum(hole[4]) * unitOf(hole[5]) : null;
-    if (hs && hs < 1) {
-      const sizes = [0.125, 0.1875, 0.25, 0.375];
-      found.holeSize = String(sizes.reduce((a, b) => (Math.abs(b - hs) < Math.abs(a - hs) ? b : a)));
+    let hs = hole[2] ? toNum(hole[2]) * unitOf(hole[3]) : hole[4] ? toNum(hole[4]) * unitOf(hole[5]) : null;
+    // "hole in the center, 2 inches across" / "hole in the middle with a diameter of 1/2"
+    if (!hs) {
+      const m = where.match(new RegExp(`(${NUM})(${UNIT})\\s*(?:in\\s+)?(?:diameter|dia\\.?|across|wide|round)|(?:diameter|dia\\.?)(?: of| is|:)?\\s*(${NUM})(${UNIT})`, 'i'));
+      if (m) hs = m[1] ? toNum(m[1]) * unitOf(m[2]) : toNum(m[3]) * unitOf(m[4]);
     }
+    if (hs > 0) found.holeSize = String(Math.abs(hs * 64 - Math.round(hs * 64)) < 0.15 ? Math.round(hs * 64) / 64 : Math.round(hs * 1000) / 1000);
     if (!layout) found.holesUnclear = true;
   }
 
@@ -90,31 +115,56 @@ export function parseRequest(text, MATERIALS) {
   }
 
   // Shape
-  const isCircle = /\b(circles?|discs?|disks?|rounds?|round)\b/.test(t);
-  if (!found.shape) found.shape = isCircle ? 'circle' : 'rect';
+  const isOval = /\b(ovals?|ellipses?|elliptical|oval-shaped)\b/.test(t);
+  const isCircle = !isOval && /\b(circles?|circular|discs?|disks?|rounds?|round)\b/.test(t);
+  if (!found.shape) found.shape = isOval ? 'oval' : isCircle ? 'circle' : 'rect';
+
+  // Size, named: "4" tall by 12" wide", "12 wide x 4 high", "width 12, height 4", "36 long by 11 wide"
+  const dim = (after, before) => {
+    const m = take(new RegExp(`(${NUM})(${UNIT})\\s*(?:${after})\\b`, 'i')) || take(new RegExp(`\\b(?:${before})\\s*(?:of|is|:|=)?\\s*(${NUM})(${UNIT})`, 'i'));
+    return m ? toNum(m[1]) * unitOf(m[2]) : null;
+  };
+  const W = dim('wide|in width|across', 'width|wide');
+  const H = dim('tall|high|in height', 'height|tall|high');
+  const L = dim('long|in length', 'length|long');
+  const named = [W, H, L].filter((v) => v > 0).length;
+  if (named >= 2) {
+    found.width = W || L; found.height = H || L;
+    if (found.shape === 'circle') found.shape = Math.abs(found.width - found.height) < 1e-6 ? 'circle' : 'oval';
+  } else if (named === 1 && found.shape === 'circle') {
+    found.width = W || H || L;
+  } else if (named === 1 && figure) {
+    // One size for a figure: draw it regular. A height sets the height; any other size sets the width.
+    const a = figureAspect(found.shape, found.sides);
+    if (H && !W && !L) { found.height = H; found.width = round(H / a); } else { found.width = W || L; found.height = round(found.width * a); }
+  } else if (named === 1) {
+    if (W || L) found.width = W || L; else found.height = H;
+    if (/\bsquares?\b/.test(t) && found.width) found.height = found.width;
+  }
 
   // Size: "3 x 6", "3" by 6"", "12 inch diameter", "4" circle", "radius 2"
-  const pair = take(new RegExp(`(${NUM})(${UNIT})\\s*(?:x|by|\\*)\\s*(${NUM})(${UNIT})`, 'i'));
+  const pair = named ? null : take(new RegExp(`(${NUM})(${UNIT})\\s*(?:x|by|\\*)\\s*(${NUM})(${UNIT})`, 'i'));
   if (pair) {
     let a = toNum(pair[1]), b = toNum(pair[3]);
     const ua = pair[2].trim() ? unitOf(pair[2]) : pair[4].trim() ? unitOf(pair[4]) : 1, ub = pair[4].trim() ? unitOf(pair[4]) : ua;
     a *= ua; b *= ub;
     if (found.shape === 'circle') found.shape = 'rect';
     found.width = a; found.height = b;
-  } else {
-    const dia = take(new RegExp(`(?:(${NUM})(${UNIT})\\s*(?:diameter|dia\\.?|wide|across)|(?:diameter|dia\\.?)(?: of)?\\s*(${NUM})(${UNIT})|radius(?: of)?\\s*(${NUM})(${UNIT}))`, 'i'));
+  } else if (!named) {
+    const dia = take(new RegExp(`(?:(${NUM})(${UNIT})\\s*(?:diameter|dia\\.?)|(?:diameter|dia\\.?)(?: of)?\\s*(${NUM})(${UNIT})|radius(?: of)?\\s*(${NUM})(${UNIT}))`, 'i'));
     if (dia) {
       const v = dia[1] ? toNum(dia[1]) * unitOf(dia[2]) : dia[3] ? toNum(dia[3]) * unitOf(dia[4]) : toNum(dia[5]) * unitOf(dia[6]) * 2;
       found.shape = found.shape === 'rect' && !/square/.test(t) ? 'circle' : found.shape;
-      found.width = v; if (found.shape !== 'circle') found.height = v;
+      found.width = v; if (found.shape !== 'circle' && found.shape !== 'oval') found.height = v;
     } else {
-      const before = (unitReq) => new RegExp(`(${NUM})(${unitReq ? UNIT.replace(/\)\?$/, ')') : UNIT})\\s*(?:-\\s*)?(?=(?:\\w+\\s){0,2}(?:squares?|circles?|discs?|disks?|rounds?|coasters?|tiles?))`, 'i');
-      const one = take(new RegExp(`(?<=(?:squares?|circles?|discs?|disks?|coasters?|tiles?)\\s*(?:that are|of|at|,)?\\s*)(${NUM})(${UNIT.replace(/\)\?$/, ')')})`, 'i'))
+      const before = (unitReq) => new RegExp(`(${NUM})(${unitReq ? UNIT.replace(/\)\?$/, ')') : UNIT})\\s*(?:-\\s*)?(?=(?:\\w+\\s){0,2}(?:squares?|circles?|discs?|disks?|rounds?|coasters?|tiles?|stars?|hearts?|triangles?|diamonds?|pentagons?|hexagons?|heptagons?|octagons?|nonagons?|decagons?|dodecagons?|polygons?))`, 'i');
+      const one = take(new RegExp(`(?<=(?:squares?|circles?|discs?|disks?|coasters?|tiles?|stars?|hearts?|triangles?|diamonds?|pentagons?|hexagons?|heptagons?|octagons?|nonagons?|decagons?|dodecagons?|polygons?)(?:\\s+(?:signs?|plaques?|coasters?|tags?|blanks?|panels?|cutouts?|ornaments?|pieces?))?\\s*(?:that are|of|at|,)?\\s*)(${NUM})(${UNIT.replace(/\)\?$/, ')')})`, 'i'))
         || take(before(true));
       if (one) {
         const v = toNum(one[1]) * unitOf(one[2]);
-        found.width = v; found.height = v;
-        if (!isCircle && found.shape !== 'rounded') found.shape = 'rect';
+        const a = figure ? figureAspect(found.shape, found.sides) : 1;   // a figure's one size is its bigger side
+        found.width = a > 1 ? round(v / a) : v; found.height = a > 1 ? v : round(v * a);
+        if (!isCircle && !figure && found.shape !== 'rounded') found.shape = 'rect';
       }
     }
   }
@@ -131,16 +181,30 @@ export function parseRequest(text, MATERIALS) {
   const M = MATERIALS[found.material];
   const f = (n) => fmt(n);
   if (found.qty) said.push(`${found.qty} piece${found.qty > 1 ? 's' : ''}`);
-  if (found.width) said.push(found.shape === 'circle' ? `${f(found.width)} circle` : `${f(found.width)} × ${f(found.height ?? found.width)} ${found.shape === 'rounded' ? 'with rounded corners' : 'rectangle'}`);
+  if (found.width && (found.height || found.shape === 'circle'))
+    said.push(found.shape === 'circle' ? `${f(found.width)} circle` : `${f(found.width)} × ${f(found.height ?? found.width)} ${figureName(found) || (found.shape === 'oval' ? 'oval' : found.shape === 'rounded' ? 'with rounded corners' : 'rectangle')}`);
   if (M) said.push(`${found.thickness ? M.thicknesses[found.thickness].label.split(' ')[0] + ' ' : ''}${M.short}`);
-  if (found.holes) said.push({ corners: '4 holes in the corners', top2: '2 holes at the top', center: '1 hole in the center' }[found.holes] + (found.holeSize ? `, ${f(+found.holeSize)}` : ''));
+  if (found.holes) said.push({ corners: '4 holes in the corners', top2: '2 holes at the top', top1: '1 hole at the top', center: '1 hole in the center' }[found.holes] + (found.holeSize ? `, ${f(+found.holeSize)}` : ''));
   if (found.process) said.push(found.process === 'laser' ? 'on the laser' : 'on the router');
   const missing = [];
-  if (!found.width) missing.push('a size, like 3 x 6 or a 4" circle');
+  if (!found.width && !found.height) missing.push('a size, like 3 x 6 or a 4" circle');
+  else if (!found.width) missing.push('the width');
+  else if (found.shape === 'oval' && !found.height) missing.push('the oval\'s height, like 12" wide by 4" tall');
+  else if (found.shape !== 'circle' && !found.height) missing.push('the height, like 12" wide by 4" tall');
   if (found.thicknessAsked && M) missing.push(`${f(found.thicknessAsked)} isn't a thickness we stock in ${M.short}; pick one below`);
   if (found.special) missing.push(`a different material: ${found.special} is special order, so ask us for a quote`);
   if (found.holesUnclear) missing.push('where the holes go (center, top, or corners)');
   return { found, said, missing };
+}
+
+function round(v) { return Math.round(v * 100) / 100; }
+
+function figureName(f) {
+  const P = { 3: 'triangle', 4: 'diamond', 5: 'pentagon', 6: 'hexagon', 7: 'heptagon', 8: 'octagon', 9: 'nonagon', 10: 'decagon', 12: 'dodecagon' };
+  if (f.shape === 'star') return `${f.sides}-point star`;
+  if (f.shape === 'polygon') return P[f.sides] || `${f.sides}-sided polygon`;
+  if (f.shape === 'heart') return 'heart';
+  return '';
 }
 
 function fmt(n) {

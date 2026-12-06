@@ -122,6 +122,7 @@
 .ways small { grid-column: 2 / -1; color: var(--ink-2); font-size: .82rem; }
 .sumrows { display: grid; gap: 8px; border-top: 1px solid var(--rule-2); padding-top: 16px; }
 .sumrows div { display: flex; justify-content: space-between; gap: 12px; font-size: .95rem; }
+.sumrows div[hidden], .cart-sum .fine[hidden] { display: none; }
 .sumrows div span:last-child { font-family: var(--f-mono); }
 .sumrows .tot { font-weight: 600; font-size: 1.15rem; border-top: 1px solid var(--rule); padding-top: 10px; margin-top: 4px; }
 .cart-sum .btn { width: 100%; }
@@ -256,7 +257,7 @@
       <h1>Upload a drawing. Get a price. We cut it.</h1>
     </div>
     <div class="side">
-      <p class="lede">Send an SVG or DXF, pick a material, and see your price right away, with quantity breaks built in. Or build a simple rectangle or circle without a drawing. Cut on our laser and 5′ × 10′ router in New Paltz.</p>
+      <p class="lede">Send an SVG or DXF, pick a material, and see your price right away, with quantity breaks built in. No drawing? Type what you need, like a 6″ star or a 4″ × 12″ oval, and we draw it for you. Cut on our laser and 5′ × 10′ router in New Paltz.</p>
       <div class="facts">
         <div><b>Instant price</b><span>From your SVG or DXF</span></div>
         <div><b>Up to 4′ × 8′</b><span>Router-cut wood, PVC, and thick acrylic</span></div>
@@ -286,7 +287,7 @@
   <form class="cc-form mode-file" id="cc-form" novalidate>
     <div class="cc-tabs" role="radiogroup" aria-label="How do you want to order?">
       <label><input type="radio" name="mode" value="file" checked><span><b>Upload a drawing</b><small>SVG or DXF, any shape</small></span></label>
-      <label><input type="radio" name="mode" value="shape"><span><b>No drawing?</b><small>Type what you need, or build a rectangle or circle</small></span></label>
+      <label><input type="radio" name="mode" value="shape"><span><b>No drawing?</b><small>Type what you need, or pick a shape: we draw it for you</small></span></label>
     </div>
 
     <fieldset class="cc-step only-file">
@@ -333,11 +334,12 @@
       <div class="dims">
         <label class="fld"><span id="w-lab">Width</span><div class="in"><input id="w" inputmode="decimal" value="12" autocomplete="off"><em>in</em></div></label>
         <label class="fld" id="h-fld"><span>Height</span><div class="in"><input id="h" inputmode="decimal" value="8" autocomplete="off"><em>in</em></div></label>
+        <label class="fld" id="n-fld" hidden><span id="n-lab">Sides</span><div class="in"><input id="n" inputmode="numeric" value="6" autocomplete="off"></div></label>
         <label class="fld" id="r-fld" hidden><span>Corner radius</span><div class="in"><input id="r" inputmode="decimal" value="0.5" autocomplete="off"><em>in</em></div></label>
       </div>
       <div class="dims">
         <label class="fld"><span>Holes</span><select id="holes"></select></label>
-        <label class="fld" id="hs-fld"><span>Hole size</span><select id="hs"></select></label>
+        <label class="fld" id="hs-fld"><span>Hole size</span><div class="in"><input id="hs" inputmode="decimal" value="3/16" list="hs-list" autocomplete="off"><em>in</em></div></label><datalist id="hs-list"></datalist>
       </div>
     </fieldset>
 
@@ -402,11 +404,13 @@
       <div class="ways" id="ways" role="radiogroup" aria-label="Pickup or shipping"></div>
       <div class="sumrows">
         <div><span>Parts</span><span id="s-sub">$0.00</span></div>
+        <div id="s-draw-row" hidden title="We draw your part and check the cut file before it goes on the machine. Charged once per design, not per piece."><span id="s-draw-lab">Drawing setup</span><span id="s-draw">$0.00</span></div>
         <div id="s-min-row" hidden><span>Small-order minimum</span><span id="s-min">$0.00</span></div>
         <div><span id="s-way-lab">Pickup</span><span id="s-way">$0.00</span></div>
         <div class="tot"><span>Total before tax</span><span id="s-tot">$0.00</span></div>
       </div>
       <button class="btn" type="button" id="checkout" disabled>Check out securely <span class="arr">→</span></button>
+      <p class="fine" id="s-draw-note" hidden>Parts made without a drawing include a one-time $25 drawing setup per design: we draw the cut file and check it before cutting. Uploading your own SVG or DXF skips it.</p>
       <p class="fine" id="s-min-note" hidden></p>
       <p class="cc-err" id="c-err" style="color:#b4321f"></p>
       <div class="fallback" id="fallback" hidden>

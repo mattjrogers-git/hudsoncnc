@@ -1,6 +1,13 @@
 // Custom Cut page: reads an uploaded drawing (or builds a simple shape), draws it to scale,
 // prices it live from pricing.js, and keeps the order in this browser until checkout.
-import { SHOP, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, ROUTER, POCKET, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, maxSize, maxPocket } from './pricing.js';
+import { SHOP, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, ROUTER, POCKET, SIDES, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, maxSize, maxPocket } from './pricing.js';
+// Reads "3/16", "1 1/2", "2", or "0.25" as inches.
+function inches(v) {
+  const t = String(v || '').trim().replace(/["″]|in(ch(es)?)?$/i, '').trim();
+  let m = t.match(/^(\d+)\s+(\d+)\/(\d+)$/); if (m) return +m[1] + m[2] / m[3];
+  m = t.match(/^(\d+)\/(\d+)$/); if (m) return m[1] / m[2];
+  return parseFloat(t);
+}
 import { parseDrawing, measure, previewPath, previewParts, UNIT_CHOICES, autoUnitsLabel } from './drawing.js';
 import { parseRequest } from './describe.js';
 
@@ -48,7 +55,7 @@ function renderProcs() {
 function renderStatic() {
   $('shapes').innerHTML = Object.entries(SHAPES).map(([k, s]) => radio('shape', k, k === state.shape, `<span>${s.label}</span>`)).join('');
   $('holes').innerHTML = Object.entries(HOLE_LAYOUTS).map(([k, h]) => `<option value="${k}">${h.label}</option>`).join('');
-  $('hs').innerHTML = Object.entries(HOLE_SIZES).map(([k, l]) => `<option value="${k}"${k === '0.1875' ? ' selected' : ''}>${l}</option>`).join('');
+  $('hs-list').innerHTML = Object.values(HOLE_SIZES).map((l) => `<option value="${l.replace('″', '')}">`).join('');
   $('breaks').innerHTML = SHOP.breaks.slice().reverse().map(([q, d]) => `<span data-q="${q}">${q}+ · ${Math.round(d * 100)}% off</span>`).join('');
 }
 function setMode(mode) {
@@ -65,29 +72,21 @@ function readSpec() {
     if (!f) return null;
     return { ...common, kind: 'file', fileName: f.name, units: f.units, width: f.m.width, height: f.m.height, cutLength: f.m.cutLength, pierces: f.m.pierces, insideRadius: f.m.insideRadius, groups: f.m.groups, ops: f.ops };
   }
-  return { ...common, kind: 'shape', shape: state.shape, width: $('w').value, height: $('h').value, radius: $('r').value, holes: $('holes').value, holeSize: $('hs').value };
+  return { ...common, kind: 'shape', shape: state.shape, width: $('w').value, height: $('h').value, radius: $('r').value, sides: $('n').value, holes: $('holes').value, holeSize: inches($('hs').value) };
 }
 
 // ---------- drawing the part ----------
 function shapePath(it) {
   const w = it.width, h = it.height;
   if (it.shape === 'circle') { const r = w / 2; return `M0,${r}A${r},${r} 0 1,0 ${w},${r}A${r},${r} 0 1,0 0,${r}Z`; }
+  const poly = shapePoints(it);
+  if (poly) return 'M' + poly.map(([x, y]) => `${x.toFixed(4)},${y.toFixed(4)}`).join('L') + 'Z';
+  if (it.shape === 'oval') { const rx = w / 2, ry = h / 2; return `M0,${ry}A${rx},${ry} 0 1,0 ${w},${ry}A${rx},${ry} 0 1,0 0,${ry}Z`; }
   if (it.shape === 'rounded') {
     const r = Math.min(it.radius, w / 2, h / 2);
     return `M${r},0H${w - r}A${r},${r} 0 0 1 ${w},${r}V${h - r}A${r},${r} 0 0 1 ${w - r},${h}H${r}A${r},${r} 0 0 1 0,${h - r}V${r}A${r},${r} 0 0 1 ${r},0Z`;
   }
   return `M0,0H${w}V${h}H0Z`;
-}
-function holeSpots(it) {
-  const w = it.width, h = it.height, inset = Math.max(0.5, Math.min(1, Math.min(w, h) * 0.08));
-  switch (it.holes) {
-    case 'center': return [[w / 2, h / 2]];
-    case 'top2': return it.shape === 'circle' ? [[w * 0.3, h * 0.25], [w * 0.7, h * 0.25]] : [[inset, inset], [w - inset, inset]];
-    case 'corners': return it.shape === 'circle'
-      ? [45, 135, 225, 315].map((a) => [w / 2 + Math.cos(a * Math.PI / 180) * w * 0.34, h / 2 + Math.sin(a * Math.PI / 180) * h * 0.34])
-      : [[inset, inset], [w - inset, inset], [inset, h - inset], [w - inset, h - inset]];
-    default: return [];
-  }
 }
 // o.d is an SVG path in inches with the part's corner at 0,0.
 function drawSvg(svg, o) {
@@ -180,6 +179,8 @@ function update() {
   const m = MATERIALS[state.material], th = m.thicknesses[state.thickness];
   $('h-fld').hidden = state.shape === 'circle';
   $('r-fld').hidden = state.shape !== 'rounded';
+  $('n-fld').hidden = !SIDES[state.shape];
+  $('n-lab').textContent = state.shape === 'star' ? 'Points' : 'Sides';
   $('w-lab').textContent = state.shape === 'circle' ? 'Diameter' : 'Width';
   $('hs').disabled = $('holes').value === 'none';
   $('hs-fld').style.opacity = $('holes').value === 'none' ? 0.45 : 1;
@@ -218,7 +219,8 @@ function update() {
   if (n.ok) {
     tick($('p-total'), p.total);
     const next = SHOP.breaks.slice().reverse().find(([b]) => it.qty < b);
-    $('p-unit').textContent = `${money(p.unit)} each × ${it.qty}` + (p.discount ? ` · ${Math.round(p.discount * 100)}% off` : '') + (next ? ` · ${next[0]}+ saves ${Math.round(next[1] * 100)}%` : '');
+    $('p-unit').textContent = `${money(p.unit)} each × ${it.qty}` + (p.discount ? ` · ${Math.round(p.discount * 100)}% off` : '') + (next ? ` · ${next[0]}+ saves ${Math.round(next[1] * 100)}%` : '')
+      + (it.kind !== 'file' ? ` · plus ${money(SHOP.drawingFee)} once to draw it` : '');
   } else $('p-unit').textContent = '';
 }
 
@@ -379,6 +381,10 @@ function renderCart() {
   $('ways').innerHTML = ways.map((s) => `<label class="${s.off ? 'off' : ''}"><input type="radio" name="way" value="${s.id}"${s.id === way ? ' checked' : ''}${s.off ? ' disabled' : ''}><b>${esc(s.label)}</b><em>${s.off ? '–' : s.amount ? money(s.amount) : 'Free'}</em><small>${s.off ? 'Parts over 36″ × 24″ or orders over 50 lb are pickup only, or ask us for a freight quote.' : note[s.id] || ''}</small></label>`).join('');
   const w = c.shipping.find((s) => s.id === way);
   $('s-sub').textContent = money(c.partsTotal);
+  $('s-draw-row').hidden = !c.drawingFee;
+  $('s-draw-lab').textContent = `Drawing setup (${c.drawings} design${c.drawings > 1 ? 's' : ''})`;
+  $('s-draw').textContent = money(c.drawingFee);
+  $('s-draw-note').hidden = !c.drawingFee;
   $('s-min-row').hidden = !c.minimumCharge;
   $('s-min').textContent = money(c.minimumCharge);
   $('s-way-lab').textContent = w.id === 'pickup' ? 'Pickup' : 'Shipping';
@@ -396,7 +402,7 @@ function orderText(c) {
   const files = c.lines.filter((l) => l.item.kind === 'file').map((l) => l.item.fileName);
   return ['Custom cut order from hudsoncnc.com', '',
     ...c.lines.map((l, i) => `${i + 1}. ${l.text}\n   Qty ${l.item.qty} × ${money(l.unit)} = ${money(l.total)}${l.item.kind === 'file' ? `\n   ${l.item.cutLength}″ of cutting, ${l.item.pierces} cut paths, units: ${l.item.units}${l.item.insideRadius != null ? `, tightest inside corner ${l.item.insideRadius}″` : ''}` : ''}${l.item.note ? `\n   Note: ${l.item.note}` : ''}`),
-    '', `Parts: ${money(c.partsTotal)}`, ...(c.minimumCharge ? [`Small-order minimum: ${money(c.minimumCharge)}`] : []), `${w.label}: ${w.amount ? money(w.amount) : 'Free'}`, `Total before tax: ${money(c.subtotal + w.amount)}`,
+    '', `Parts: ${money(c.partsTotal)}`, ...(c.drawingFee ? [`Drawing setup (${c.drawings}): ${money(c.drawingFee)}`] : []), ...(c.minimumCharge ? [`Small-order minimum: ${money(c.minimumCharge)}`] : []), `${w.label}: ${w.amount ? money(w.amount) : 'Free'}`, `Total before tax: ${money(c.subtotal + w.amount)}`,
     files.length ? `\nDrawings to attach: ${files.join(', ')}` : '', '',
     'Name:', 'Phone:', 'Shipping address (if shipping):'].join('\n');
 }
@@ -420,8 +426,8 @@ document.addEventListener('change', (e) => {
   else if (t.id === 'units') { remeasure(); return; }
   update();
 });
-['w', 'h', 'r', 'note', 'q'].forEach((id) => $(id).addEventListener('input', update));
-['holes', 'hs', 'edge', 'color'].forEach((id) => $(id).addEventListener('change', update));
+['w', 'h', 'r', 'n', 'hs', 'note', 'q'].forEach((id) => $(id).addEventListener('input', update));
+['holes', 'edge', 'color'].forEach((id) => $(id).addEventListener('change', update));
 $('q-dn').addEventListener('click', () => { $('q').value = Math.max(1, (parseInt($('q').value, 10) || 1) - 1); update(); });
 $('q-up').addEventListener('click', () => { $('q').value = Math.min(SHOP.maxQty, (parseInt($('q').value, 10) || 0) + 1); update(); });
 $('cc-svg').addEventListener('click', (e) => { const h = e.target.closest('[data-g]'); if (h) selectFeature(+h.dataset.g, true); });
@@ -445,9 +451,11 @@ function applyAsk() {
   if (found.width) $('w').value = +found.width.toFixed(3);
   if (found.height) $('h').value = +found.height.toFixed(3);
   if (found.radius) $('r').value = found.radius;
-  if (found.holes) $('holes').value = found.holes;
-  if (found.holeSize) $('hs').value = found.holeSize;
-  if (found.qty) $('q').value = Math.min(found.qty, SHOP.maxQty);
+  if (found.sides) $('n').value = found.sides;
+  // A new part with no holes mentioned starts with none, so holes from an earlier request don't carry over.
+  if (found.holes) $('holes').value = found.holes; else if (found.shape) $('holes').value = 'none';
+  if (found.holeSize) $('hs').value = fmtFrac(+found.holeSize).replace('″', '');
+  if (found.qty) $('q').value = Math.min(found.qty, SHOP.maxQty); else if (found.shape) $('q').value = 1;
   document.querySelectorAll('input[name=shape]').forEach((r) => { r.checked = r.value === state.shape; });
   renderProcs();
   $('ask-out').innerHTML = (said.length ? `<b>Got it:</b> ${esc(said.join(', '))}. ` : '') + (missing.length ? `<em>Still need ${esc(missing.join('; '))}.</em>` : said.length ? 'Check the details below.' : '<em>We couldn’t read a size from that. Try something like “10 rectangles 3 x 6 in 1/4 birch”.</em>');
@@ -488,8 +496,8 @@ $('cart-list').addEventListener('click', (e) => {
     setMode('shape');
     Object.assign(state, { material: it.material, thickness: it.thickness, shape: it.shape, process: it.process || 'router' });
     renderMaterials(); renderThicknesses(); renderStatic();
-    $('w').value = it.width; $('h').value = it.height; $('r').value = it.radius || 0.5;
-    $('holes').value = it.holes; $('hs').value = it.holeSize; $('edge').value = it.edge; $('q').value = it.qty; $('note').value = it.note || '';
+    $('w').value = it.width; $('h').value = it.height; $('r').value = it.radius || 0.5; $('n').value = it.sides || 6;
+    $('holes').value = it.holes; $('hs').value = fmtFrac(parseFloat(it.holeSize)).replace('″', ''); $('edge').value = it.edge; $('q').value = it.qty; $('note').value = it.note || '';
     if (it.color) $('color').value = it.color;
     cart.splice(+ed.dataset.edit, 1); save(); renderCart(); update();
     $('build').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' });
