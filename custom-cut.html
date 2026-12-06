@@ -123,6 +123,9 @@
 .sumrows { display: grid; gap: 8px; border-top: 1px solid var(--rule-2); padding-top: 16px; }
 .sumrows div { display: flex; justify-content: space-between; gap: 12px; font-size: .95rem; }
 .sumrows div[hidden], .cart-sum .fine[hidden] { display: none; }
+.welcome { margin: 12px 0 0; padding: 10px 12px; border: 1px dashed var(--rule); border-radius: 10px; font-size: .85rem; line-height: 1.45; color: var(--ink-2); }
+.welcome b { font-family: var(--f-mono); color: var(--ink); letter-spacing: .04em; }
+.welcome:empty { display: none; }
 .sumrows div span:last-child { font-family: var(--f-mono); }
 .sumrows .tot { font-weight: 600; font-size: 1.15rem; border-top: 1px solid var(--rule); padding-top: 10px; margin-top: 4px; }
 .cart-sum .btn { width: 100%; }
@@ -414,6 +417,7 @@
         <div class="tot"><span>Total before tax</span><span id="s-tot">$0.00</span></div>
       </div>
       <button class="btn" type="button" id="checkout" disabled>Check out securely <span class="arr">→</span></button>
+      <p class="welcome" id="s-welcome"></p>
       <p class="fine" id="s-draw-note" hidden>Parts made without a drawing include a one-time $25 drawing setup per design: we draw the cut file and check it before cutting. Uploading your own SVG or DXF skips it.</p>
       <p class="fine" id="s-min-note" hidden></p>
       <p class="cc-err" id="c-err" style="color:#b4321f"></p>

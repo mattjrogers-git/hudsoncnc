@@ -109,6 +109,7 @@ async function checkout(request, env, url) {
   f.append('custom_fields[0][type]', 'text');
   f.append('custom_fields[0][optional]', 'true');
   if (env.STRIPE_AUTOMATIC_TAX === 'true') f.append('automatic_tax[enabled]', 'true');
+  f.append('allow_promotion_codes', 'true');   // the first-order code (SHOP.welcome) and any others made in Stripe
   cart.lines.forEach((l, i) => {
     const k = `line_items[${i}]`;
     f.append(`${k}[quantity]`, String(l.item.qty));
@@ -190,6 +191,18 @@ async function webhook(request, env, url) {
   if (!order) { console.log('order not found', ref); return json({ ok: true }); }
   if (order.emailed) return json({ ok: true });
   const site = siteUrl(env, url);
+  // First-order codes: Stripe can't tell a returning guest from a new one, so we keep a list of past buyers
+  // (by a hash of their email) and flag a discount used by someone who has ordered before.
+  const email = ((s.customer_details && s.customer_details.email) || '').trim().toLowerCase();
+  const discount = (s.total_details && s.total_details.amount_discount) || 0;
+  if (email && env.FILES) {
+    const key = `customers/${(await hmacHex('hudsoncnc-customers', email)).slice(0, 32)}`;
+    const prior = await env.FILES.get(key);
+    order.repeatCustomer = !!prior;
+    order.discountFlag = !!(prior && discount > 0);
+    await env.FILES.put(key, JSON.stringify({ last: ref, count: ((prior && (await prior.json()).count) || 0) + 1 }));
+  }
+  order.discount = discount / 100;
   const mail = await orderEmail(order, s, env, site);
   if (env.MAILER && env.ORDER_TO && env.ORDER_FROM) {
     await env.MAILER.send(new EmailMessage(env.ORDER_FROM, env.ORDER_TO, mail));
@@ -250,6 +263,9 @@ async function orderEmail(order, s, env, site) {
     order.drawingFee ? `Drawing setup (${order.drawings} design${order.drawings > 1 ? 's' : ''} to draw): ${money(order.drawingFee)}` : null,
     order.minimumCharge ? `Small-order minimum: ${money(order.minimumCharge)}` : null,
     `Parts subtotal: ${money(order.subtotal)}`,
+    order.discount ? `Discount code: -${money(order.discount)}` : null,
+    order.discountFlag ? 'CHECK: this customer has ordered before but used a discount code. If it was the first-order code, you can ask them to pay the difference or let it go.' : null,
+    order.repeatCustomer && !order.discountFlag ? 'Returning customer.' : null,
     s.total_details && s.total_details.amount_tax ? `Tax: ${money(s.total_details.amount_tax / 100)}` : null,
     `Paid: ${money(s.amount_total / 100)}`,
     s.payment_intent ? `Stripe: https://dashboard.stripe.com/payments/${s.payment_intent}` : null,

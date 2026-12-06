@@ -395,6 +395,11 @@ function renderCart() {
   $('s-draw-lab').textContent = `Drawing setup (${c.drawings} design${c.drawings > 1 ? 's' : ''})`;
   $('s-draw').textContent = money(c.drawingFee);
   $('s-draw-note').hidden = !c.drawingFee;
+  // First-order code: say how much more it takes to use it, or that it applies.
+  { const w = SHOP.welcome, total = c.partsTotal + c.drawingFee + c.minimumCharge;
+    $('s-welcome').innerHTML = !w ? '' : !c.lines.length || total >= w.min
+      ? `First order? Enter <b>${w.code}</b> at checkout for ${w.percent}% off orders of ${money(w.min)} or more.`
+      : `First order? Add ${money(w.min - total)} more and enter <b>${w.code}</b> at checkout for ${w.percent}% off.`; }
   $('s-min-row').hidden = !c.minimumCharge;
   $('s-min').textContent = money(c.minimumCharge);
   $('s-way-lab').textContent = w.id === 'pickup' ? 'Pickup' : 'Shipping';
