@@ -108,13 +108,17 @@ async function checkout(request, env, url) {
   f.append('custom_fields[0][label][custom]', 'Notes for the shop (optional)');
   f.append('custom_fields[0][type]', 'text');
   f.append('custom_fields[0][optional]', 'true');
-  if (env.STRIPE_AUTOMATIC_TAX === 'true') f.append('automatic_tax[enabled]', 'true');
+  // Sales tax through Stripe Tax: STRIPE_AUTOMATIC_TAX_LIVE for real orders on hudsoncnc.com, STRIPE_AUTOMATIC_TAX for the
+  // test site (only turn that on once New York is also registered in the sandbox's tax settings).
+  const tax = (isLive(env, url) ? env.STRIPE_AUTOMATIC_TAX_LIVE : env.STRIPE_AUTOMATIC_TAX) === 'true';
+  if (tax) f.append('automatic_tax[enabled]', 'true');
   f.append('allow_promotion_codes', 'true');   // the first-order code (SHOP.welcome) and any others made in Stripe
   cart.lines.forEach((l, i) => {
     const k = `line_items[${i}]`;
     f.append(`${k}[quantity]`, String(l.item.qty));
     f.append(`${k}[price_data][currency]`, SHOP.currency);
     f.append(`${k}[price_data][unit_amount]`, String(Math.round(l.unit * 100)));
+    if (tax) f.append(`${k}[price_data][tax_behavior]`, 'exclusive');
     f.append(`${k}[price_data][product_data][name]`, `Custom cut: ${l.text}`.slice(0, 250));
     const extra = [l.discount ? `${Math.round(l.discount * 100)}% quantity break` : '', l.item.kind === 'file' ? `Cut from your drawing (${l.item.cutLength}″ of cutting)` : '', l.item.note ? `Note: ${l.item.note}` : ''].filter(Boolean).join('. ');
     if (extra) f.append(`${k}[price_data][product_data][description]`, extra.slice(0, 500));
@@ -124,6 +128,7 @@ async function checkout(request, env, url) {
     f.append(`${k}[quantity]`, String(cart.drawings));
     f.append(`${k}[price_data][currency]`, SHOP.currency);
     f.append(`${k}[price_data][unit_amount]`, String(Math.round(SHOP.drawingFee * 100)));
+    if (tax) f.append(`${k}[price_data][tax_behavior]`, 'exclusive');
     f.append(`${k}[price_data][product_data][name]`, 'Drawing setup: we draw and check the cut file (once per design)');
   }
   if (cart.minimumCharge) {
@@ -131,6 +136,7 @@ async function checkout(request, env, url) {
     f.append(`${k}[quantity]`, '1');
     f.append(`${k}[price_data][currency]`, SHOP.currency);
     f.append(`${k}[price_data][unit_amount]`, String(Math.round(cart.minimumCharge * 100)));
+    if (tax) f.append(`${k}[price_data][tax_behavior]`, 'exclusive');
     f.append(`${k}[price_data][product_data][name]`, `Small-order minimum (orders under ${money(SHOP.orderMinimum)} in parts)`);
   }
   f.append('metadata[order_ref]', ref);
@@ -141,6 +147,7 @@ async function checkout(request, env, url) {
   f.append(`${sr}[display_name]`, way.label);
   f.append(`${sr}[fixed_amount][amount]`, String(Math.round(way.amount * 100)));
   f.append(`${sr}[fixed_amount][currency]`, SHOP.currency);
+  if (tax) f.append(`${sr}[tax_behavior]`, 'exclusive');
   f.append(`${sr}[delivery_estimate][minimum][unit]`, 'business_day');
   f.append(`${sr}[delivery_estimate][minimum][value]`, String(Math.round(way.days[0] * 5 / 7)));
   f.append(`${sr}[delivery_estimate][maximum][unit]`, 'business_day');
@@ -172,9 +179,9 @@ function safeEqual(a, b) { if (a.length !== b.length) return false; let r = 0; f
 // Live or test Stripe keys: orders on hudsoncnc.com use the live key (STRIPE_LIVE_SECRET_KEY) once it's set;
 // the workers.dev test site, and anything else, always uses the test key (STRIPE_SECRET_KEY). So the test site keeps
 // taking test cards after launch.
+function isLive(env, url) { return /(^|\.)hudsoncnc\.com$/i.test(url.hostname) && !!env.STRIPE_LIVE_SECRET_KEY; }
 function stripeKey(env, url) {
-  const live = /(^|\.)hudsoncnc\.com$/i.test(url.hostname) && env.STRIPE_LIVE_SECRET_KEY;
-  return live ? env.STRIPE_LIVE_SECRET_KEY : env.STRIPE_SECRET_KEY;
+  return isLive(env, url) ? env.STRIPE_LIVE_SECRET_KEY : env.STRIPE_SECRET_KEY;
 }
 
 async function webhook(request, env, url) {

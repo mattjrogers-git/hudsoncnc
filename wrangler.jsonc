@@ -23,7 +23,8 @@
     "SITE_URL": "https://hudsoncnc.com",
     "ORDER_TO": "hudsonvalleycnc@gmail.com",
     "ORDER_FROM": "orders@hudsoncnc.com",
-    "STRIPE_AUTOMATIC_TAX": "false"
+    "STRIPE_AUTOMATIC_TAX": "false",
+    "STRIPE_AUTOMATIC_TAX_LIVE": "true"
   },
   "observability": { "enabled": true }
 }
