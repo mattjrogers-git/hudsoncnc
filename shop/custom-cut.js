@@ -1,6 +1,6 @@
 // Custom Cut page: reads an uploaded drawing (or builds a simple shape), draws it to scale,
 // prices it live from pricing.js, and keeps the order in this browser until checkout.
-import { SHOP, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, ROUTER, POCKET, SIDES, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, maxSize, maxPocket } from './pricing.js';
+import { SHOP, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, ROUTER, POCKET, SIDES, VCARVE, maxVcarve, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, maxSize, maxPocket } from './pricing.js';
 // Reads "3/16", "1 1/2", "2", or "0.25" as inches.
 function inches(v) {
   const t = String(v || '').trim().replace(/["″]|in(ch(es)?)?$/i, '').trim();
@@ -136,8 +136,8 @@ function fileLayers(f) {
     const op = f.ops[g];
     if (role[i] === 'feature') (hit[g] = hit[g] || []).push(d);
     if (typeof op === 'number') (pk[g] = pk[g] || []).push(d);
-    else if ((op === 'e' || op === 'v') && role[i] === 'feature') (ln[g] = ln[g] || []).push(d);
-    else if (op !== 'e' && op !== 'v') cut.push(d);
+    else if ((op === 'e' || vDepth(op)) && role[i] === 'feature') (ln[g] = ln[g] || []).push(d);
+    else if (op !== 'e' && !vDepth(op)) cut.push(d);
   });
   return {
     d: cut.join(''),
@@ -261,6 +261,12 @@ function depthOptions(cur) {
   if (typeof cur === 'number' && !ds.includes(cur)) ds.push(cur);
   return ds.sort((a, b) => a - b).map((d) => `<option value="${d}"${d === cur ? ' selected' : ''}${d > max + 1e-9 ? ' disabled' : ''}>${fmtFrac(d)} deep</option>`).join('');
 }
+function vDepthOptions(cur) {
+  const max = maxVcarve(state.thickness);
+  const ds = VCARVE.depths.filter((d) => d <= max + 2e-3);
+  if (!ds.some((d) => Math.abs(d - max) < 2e-3)) ds.push(max);
+  return ds.sort((a, b) => a - b).map((d) => `<option value="${d}"${Math.abs(d - cur) < 1e-6 ? ' selected' : ''}>up to ${fmtFrac(d)} deep</option>`).join('');
+}
 function renderFeatures() {
   const f = state.mode === 'file' && state.file;
   const groups = f ? f.m.groups : [];
@@ -268,7 +274,7 @@ function renderFeatures() {
   if (!groups.length) { $('feat-list').innerHTML = ''; return; }
   const laser = state.process === 'laser';
   $('feat-list').innerHTML = groups.map((g, i) => {
-    const op = f.ops[i], pocket = typeof op === 'number';
+    const op = f.ops[i], pocket = typeof op === 'number', vd = vDepth(op);
     const size = g.closed ? `${fmtIn(g.w)} × ${fmtIn(g.h)}` : `${fmtIn(g.len)} long`;
     return `<li data-g="${i}" class="${i === state.sel ? 'sel' : ''}">
       <span class="fsw">${featIcon(g)}</span>
@@ -277,9 +283,9 @@ function renderFeatures() {
         <option value="t"${op === 't' ? ' selected' : ''}>Cut through</option>
         ${g.closed ? `<option value="p"${pocket ? ' selected' : ''}${laser ? ' disabled' : ''}>Pocket${laser ? ' (router only)' : ''}</option>` : ''}
         <option value="e"${op === 'e' ? ' selected' : ''}>${laser ? 'Score line' : 'Engrave line'}</option>
-        <option value="v"${op === 'v' ? ' selected' : ''}${laser ? ' disabled' : ''} title="A V-shaped bit carves the line or letter with crisp, angled walls. Best for text and line art.">V-carve${laser ? ' (router only)' : ''}</option>
+        <option value="v"${vd ? ' selected' : ''}${laser ? ' disabled' : ''} title="A V-shaped bit carves the line or letter with crisp, angled walls. Best for text and line art.">V-carve${laser ? ' (router only)' : ''}</option>
       </select>
-      <select data-depth aria-label="Pocket depth"${pocket ? '' : ' hidden'}>${pocket ? depthOptions(op) : ''}</select>
+      <select data-depth aria-label="${vd ? 'Deepest V-carve' : 'Pocket depth'}"${pocket || vd ? '' : ' hidden'}>${pocket ? depthOptions(op) : vd ? vDepthOptions(vd) : ''}</select>
     </li>`;
   }).join('');
 }
@@ -417,8 +423,8 @@ document.addEventListener('change', (e) => {
   else if (t.name === 'proc') { state.process = t.value; fixOps(); renderFeatures(); }
   else if (t.closest && t.closest('#feat-list')) {
     const li = t.closest('li'), g = +li.dataset.g, f = state.file;
-    if (t.matches('[data-op]')) f.ops[g] = t.value === 'p' ? Math.min(0.125, maxPocket(state.thickness)) : t.value;
-    else if (t.matches('[data-depth]')) f.ops[g] = parseFloat(t.value);
+    if (t.matches('[data-op]')) f.ops[g] = t.value === 'p' ? Math.min(0.125, maxPocket(state.thickness)) : t.value === 'v' ? `v${Math.min(VCARVE.def, maxVcarve(state.thickness))}` : t.value;
+    else if (t.matches('[data-depth]')) f.ops[g] = vDepth(f.ops[g]) ? `v${parseFloat(t.value)}` : parseFloat(t.value);
     state.sel = g; renderFeatures(); update(); return;
   }
   else if (t.name === 'shape') state.shape = t.value;

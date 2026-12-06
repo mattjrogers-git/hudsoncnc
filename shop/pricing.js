@@ -22,8 +22,6 @@ export const SHOP = {
   machineRate: 120,          // dollars per hour of cutting time
   moveFactor: 1.15,          // extra time for ramping in, and slowing down in corners and on curves (15%)
   rapidIpm: 1496,            // rapid moves between cuts: 38 m/min (Matt, 2026-12-05)
-  engraveFactor: 3,          // engraving is slow: an engraved line takes 3x the time of a cut line (Matt 2026-12-06: +200%)
-  vcarveFactor: 6,           // V-carved lines and text: deeper, slower V-bit passes. Claude's estimate, 2x engraving; ask Matt
   pierceMin: 0.1,            // minutes per separate cut path: plunge, lead-in, and retract
   handling: 1.0,             // per piece: sorting and packing
   handlingPerLb: 1.5,        // per pound of material: loading, unloading, and moving heavier sheets
@@ -163,13 +161,20 @@ export const EDGES = {
   sanded:   { label: 'Sanded', note: 'Edges sanded smooth and eased', perIn: 0.05 },
 };
 // What a customer can do with each feature (hole, cutout, or loose line) in an uploaded drawing.
-// In an item, ops[i] goes with groups[i]: 't' cut through, 'e' engrave a line, 'v' V-carve (router), or a number: pocket that deep (inches).
+// In an item, ops[i] goes with groups[i]: 't' cut through, 'e' engrave a line, 'v0.25' V-carve up to that deep (router), or a number: pocket that deep (inches).
 export const FEATURE_OPS = {
   t: { label: 'Cut through' },
   p: { label: 'Pocket', router: true },
   e: { label: 'Engrave line', laserLabel: 'Score line' },
   v: { label: 'V-carve', router: true },
 };
+// Engraving and V-carving (Matt, 2026-12-06): engraving runs at 100 ipm at most, with lots of starts and stops, and
+// takes programming time (and sometimes a clearance tool) that simple cutouts don't. V-carving runs at 200 ipm,
+// up to 3/4" deep; the customer picks the deepest it may go.
+export const ENGRAVE = { ipm: 100, startMin: 0.15, setup: 15 };     // setup: per part design, spread over the quantity
+export const VCARVE = { ipm: 200, stepDown: 0.25, max: 0.75, def: 0.125, depths: [0.0625, 0.125, 0.1875, 0.25, 0.375, 0.5, 0.75] };
+export function maxVcarve(thickness) { return Math.min(VCARVE.max, maxPocket(thickness)); }
+export const vDepth = (o) => (typeof o === 'string' && o[0] === 'v' ? parseFloat(o.slice(1)) || VCARVE.def : null);
 export const POCKET = { min: 1 / 32, leave: 1 / 16, stepover: 0.4, depths: [0.0625, 0.125, 0.1875, 0.25, 0.375, 0.5] };
 export function maxPocket(thickness) { return Math.round((parseFloat(thickness) - POCKET.leave) * 1000) / 1000; }
 
@@ -361,11 +366,16 @@ export function normalize(raw) {
       w: Math.max(0, num(g && g.w) || 0), h: Math.max(0, num(g && g.h) || 0), len: Math.max(0, num(g && g.len) || 0), area: Math.max(0, num(g && g.area) || 0),
     }));
     const deep = maxPocket(r.thickness);
-    let badDepth = false, laserPocket = false, laserV = false;
+    let badDepth = false, laserPocket = false, laserV = false, badV = 0;
     const ops = groups.map((g, i) => {
       const o = Array.isArray(r.ops) ? r.ops[i] : 't';
       if (o === 'e') return 'e';
-      if (o === 'v') { if (process === 'laser') { laserV = true; return 'e'; } return 'v'; }
+      if (typeof o === 'string' && /^v[0-9.]*$/.test(o)) {
+        if (process === 'laser') { laserV = true; return 'e'; }
+        const vmax = maxVcarve(r.thickness), d = Math.round((parseFloat(o.slice(1)) || VCARVE.def) * 10000) / 10000;
+        if (!(d >= POCKET.min) || d > vmax + 2e-3) { badV = vmax; return `v${Math.min(Math.max(d || POCKET.min, POCKET.min), vmax)}`; }
+        return `v${d}`;
+      }
       if (typeof o === 'number' || (typeof o === 'string' && /^[0-9.]+$/.test(o))) {
         const d = Math.round(num(o) * 1000) / 1000;
         if (!g.closed) return 'e';
@@ -376,6 +386,7 @@ export function normalize(raw) {
       return 't';
     });
     if (badDepth) errors.push(`Pockets in ${th.label.split(' ')[0]} stock can be ${fmtFrac(POCKET.min)} to ${fmtFrac(deep)} deep.`);
+    if (badV) errors.push(`V-carving in ${th.label.split(' ')[0]} stock can go ${fmtFrac(POCKET.min)} to ${fmtFrac(badV)} deep.`);
     if (laserV) errors.push('V-carving is done on the router. Pick the router, or set those features to score or cut through.');
     if (laserPocket) errors.push('Pockets are cut on the router. Pick the router, or set those features to cut through.');
     return { ok: errors.length === 0, errors, item: { ...base, fileId, fileName, units, width, height, cutLength, pierces, insideRadius, groups, ops } };
@@ -463,7 +474,7 @@ export function priceItem(it) {
   const material = sqft * th.cost * (1 + SHOP.waste) * markupFor(th.cost);
   // Machine time: every pass around every cut path, slower in hard or thick stock, plus pierces.
   let cutLen, pierces, setupFee;
-  let featureMin = 0;
+  let featureMin = 0, carving = false;
   if (it.kind === 'file') {
     cutLen = it.cutLength; pierces = it.pierces; setupFee = SHOP.fileSetup;
     // Features set to pocket or engrave are not cut through: take them out of the through-cut, then add their own time.
@@ -471,8 +482,11 @@ export function priceItem(it) {
       const o = (it.ops || [])[i];
       if (o === undefined || o === 't') return;
       cutLen -= g.len * g.n;
-      if (o === 'e') featureMin += g.n * g.len / mat.router.ipm * SHOP.moveFactor * SHOP.engraveFactor;
-      else if (o === 'v') featureMin += g.n * g.len / mat.router.ipm * SHOP.moveFactor * SHOP.vcarveFactor;
+      if (o === 'e') { featureMin += g.n * (g.len / ENGRAVE.ipm * SHOP.moveFactor + ENGRAVE.startMin); carving = true; }
+      else if (vDepth(o)) {
+        const passes = Math.ceil(vDepth(o) / VCARVE.stepDown - 1e-9);
+        featureMin += g.n * (g.len * passes / VCARVE.ipm * SHOP.moveFactor + ENGRAVE.startMin); carving = true;
+      }
       else {
         // Clearing a pocket: its area divided by the stepover, plus one lap around the edge, on every pass.
         const pb = pocketBit(plan, g), passes = pocketPasses(mat, o);
@@ -480,6 +494,7 @@ export function priceItem(it) {
       }
     });
     cutLen = Math.max(cutLen, 0);
+    if (carving) setupFee += ENGRAVE.setup;   // programming the engraving or V-carve toolpaths
   }
   else {
     const holeCount = HOLE_LAYOUTS[it.holes].count;
@@ -528,10 +543,10 @@ export function describe(it) {
   if (it.kind === 'file') {
     bits.push(`${it.fileName}, ${fmtIn(it.width)} × ${fmtIn(it.height)}`);
     const pk = {}, eng = [0], vc = [0];
-    (it.groups || []).forEach((g, i) => { const o = (it.ops || [])[i]; if (o === 'e') eng[0] += g.n; else if (o === 'v') vc[0] += g.n; else if (typeof o === 'number') pk[o] = (pk[o] || 0) + g.n; });
+    (it.groups || []).forEach((g, i) => { const o = (it.ops || [])[i]; if (o === 'e') eng[0] += g.n; else if (vDepth(o)) vc[0] += g.n; else if (typeof o === 'number') pk[o] = (pk[o] || 0) + g.n; });
     for (const [d, n] of Object.entries(pk)) bits.push(`${n} pocket${n > 1 ? 's' : ''} ${fmtFrac(+d)} deep`);
     if (eng[0]) bits.push(`${eng[0]} engraved line${eng[0] > 1 ? 's' : ''}`);
-    if (vc[0]) bits.push(`${vc[0]} V-carved feature${vc[0] > 1 ? 's' : ''}`);
+    if (vc[0]) { const dm = Math.max(...(it.ops || []).map((o) => vDepth(o) || 0)); bits.push(`${vc[0]} V-carved feature${vc[0] > 1 ? 's' : ''} up to ${fmtFrac(dm)} deep`); }
   }
   else {
     bits.push(it.shape === 'circle' ? `${fmtIn(it.width)} circle` : `${fmtIn(it.width)} × ${fmtIn(it.height)}${shapePoints(it) ? ' ' + shapeName(it) : it.shape === 'oval' ? ' oval' : it.shape === 'rounded' ? `, ${fmtIn(it.radius)} corners` : ''}`);

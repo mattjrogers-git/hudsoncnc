@@ -8,7 +8,7 @@
 //   /admin/file/<id>        an uploaded drawing, as the customer sent it
 //
 // Sign-in is one password (the ADMIN_PASSWORD secret), kept in a signed cookie for 30 days.
-import { MATERIALS, describe, fmtFrac } from '../shop/pricing.js';
+import { MATERIALS, describe, fmtFrac, vDepth } from '../shop/pricing.js';
 import { itemGeometry, layout, toDxf, partSvg, layoutSvg, sheetFor, LAYERS } from './nest.js';
 
 const COOKIE = 'hv_admin';
@@ -145,7 +145,7 @@ function opsSummary(it) {
   if (it.kind !== 'file' || !it.groups || !it.groups.length) return '';
   const rows = it.groups.map((g, i) => {
     const op = (it.ops || [])[i];
-    const what = typeof op === 'number' ? `Pocket ${fmtFrac(op)} deep` : op === 'e' ? 'Engrave line' : op === 'v' ? 'V-carve' : 'Cut through';
+    const what = typeof op === 'number' ? `Pocket ${fmtFrac(op)} deep` : op === 'e' ? 'Engrave line' : vDepth(op) ? `V-carve, up to ${fmtFrac(vDepth(op))} deep` : 'Cut through';
     return `<tr><td>${g.n} × ${g.closed ? 'shape' : 'line'}</td><td class="mono">${g.closed ? `${g.w}″ × ${g.h}″` : `${g.len}″ long`}</td><td>${what}</td></tr>`;
   }).join('');
   return `<table style="margin-top:8px"><tr><th>Features</th><th>Size</th><th>Do</th></tr>${rows}</table>`;

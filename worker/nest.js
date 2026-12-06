@@ -2,12 +2,12 @@
 // pockets by depth, engraving), every copy laid out on sheets, and written as one DXF per material.
 // VCarve and LightBurn both read the layers and colors, so toolpaths can be set per layer.
 import { parseDrawing, measure } from '../shop/drawing.js';
-import { MATERIALS, HOLE_LAYOUTS, routerPlan, maxSize, fmtFrac, holeSpots, shapePoints } from '../shop/pricing.js';
+import { MATERIALS, vDepth, HOLE_LAYOUTS, routerPlan, maxSize, fmtFrac, holeSpots, shapePoints } from '../shop/pricing.js';
 
 // Layer name -> DXF color (1 red, 2 yellow, 3 green, 4 cyan, 5 blue, 6 magenta, 8 gray).
 export const LAYERS = { CUT_OUTSIDE: 1, CUT_INSIDE: 6, ENGRAVE: 5, VCARVE: 4, SHEET: 8, LABELS: 8 };
 export const pocketLayer = (d) => `POCKET_${fmtFrac(d).replace('″', 'in').replace(/[ /]/g, (c) => (c === '/' ? '-' : '_'))}`;
-const layerColor = (name) => LAYERS[name] || (name.startsWith('POCKET') ? 3 : 7);
+const layerColor = (name) => LAYERS[name] || (name.startsWith('POCKET') ? 3 : name.startsWith('VCARVE') ? 4 : 7);
 
 // ---------- one part's geometry, in inches, y up, corner at 0,0 ----------
 function arc(cx, cy, r, a0, a1, n) { const out = []; for (let i = 0; i <= n; i++) { const a = a0 + ((a1 - a0) * i) / n; out.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); } return out; }
@@ -40,7 +40,7 @@ function fileGeometry(it, text) {
     let layer;
     if (role === 'outline' || g < 0) layer = 'CUT_OUTSIDE';
     else if (typeof op === 'number') layer = pocketLayer(op);
-    else if (op === 'e' || op === 'v') { if (role !== 'feature') return; layer = op === 'v' ? 'VCARVE' : 'ENGRAVE'; }
+    else if (op === 'e' || vDepth(op)) { if (role !== 'feature') return; layer = vDepth(op) ? `VCARVE_MAX_${fmtFrac(vDepth(op)).replace('″', 'in').replace(/[ /]/g, (c) => (c === '/' ? '-' : '_'))}` : 'ENGRAVE'; }
     else layer = role === 'island' ? 'CUT_OUTSIDE' : c.closed ? 'CUT_INSIDE' : 'ENGRAVE';
     const pts = c.pts.map(([x, y]) => [(x - b.x) * k, flip ? (b.y + b.h - y) * k : (y - b.y) * k]);
     if (c.closed && pts.length > 2) { const a = pts[0], z = pts[pts.length - 1]; if (Math.hypot(a[0] - z[0], a[1] - z[1]) < 1e-6) pts.pop(); }
