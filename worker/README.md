@@ -61,7 +61,11 @@ Sign in at `https://hudsoncnc.com/admin` with `ADMIN_PASSWORD`.
   - `POCKET_1-8in`, `POCKET_1-4in`, and so on (green): one layer per pocket depth.
   - `ENGRAVE` (blue): lines to engrave or score.
   - `SHEET` and `LABELS` (gray): the sheet outline and part labels such as `792C-1` (end of the order number, then the part number). Don't cut these.
-  Small router parts get extra room between them for tabs. Re-nest in VCarve if you want a tighter layout.
+  - `TRIM` (yellow): square-off cuts after the parts, open lines cut on the line, last on the sheet, down to the 0.5 mm onion skin.
+  - `OFFCUT_NEW` (gray): the pieces the trim cuts leave that go into the offcut inventory. Don't cut these.
+  - `SHEET_OFFCUT_<id>` (gray): replaces `SHEET` when a sheet is an inventory offcut.
+  Router sheets always stand long side on Y, and parts fill from the bottom up, so the vacuum zones can be switched on in order. Each sheet is its own DXF at 0,0, with a NOTES layer listing depths, bits, tabs, and zones. The Job to G-code page reads these layer names, so keep them if you change the code.
+- **Offcuts** (`/admin/offcuts`): the pieces in stock, kept in R2 at `offcuts/inventory.json` (schema `hvcnc-offcuts/1`; ids like `OC-261206-a3f`, sizes in inches with the long side on Y). Router groups in the weekly batch cut from matching offcuts first, smallest first, then full sheets. Each sheet then gets one full-width trim cut above the parts and at most one side piece, and only pieces at or above the minimum are kept: acrylic 12″ × 12″, 12 mm plywood 2 sq ft and 12″ wide (from Matt), other wood the same and everything else 6″ a side (guesses; change them in `worker/offcuts.js`). **Mark all cut** marks the offcuts that group used as used and adds the new pieces, then shows them so you can write the id on each. You can also mark pieces used or discarded, or add one by hand.
 
 ## Day to day
 

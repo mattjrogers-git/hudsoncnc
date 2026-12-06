@@ -5,11 +5,15 @@
 //   /admin/order/<ref>      one order: customer, parts, drawings, notes, status, and email templates
 //   /admin/batch            open parts grouped by material, thickness, and machine, with sheet layouts
 //   /admin/batch/dxf?g=...  one DXF for a group: every copy laid out, layers by cut type and pocket depth
+//   /admin/batch/cut        "Mark all cut": ticks the group's parts, uses up its offcuts, and stores the new ones
+//   /admin/offcuts          the offcut inventory: view, mark used or discarded, add by hand (?all=1 for old ones)
+//   /admin/offcuts.json     the inventory as stored (R2 offcuts/inventory.json)
 //   /admin/file/<id>        an uploaded drawing, as the customer sent it
 //
 // Sign-in is one password (the ADMIN_PASSWORD secret), kept in a signed cookie for 30 days.
 import { MATERIALS, SHOP, LASER, describe, fmtFrac, fmtBit, vDepth } from '../shop/pricing.js';
 import { itemGeometry, layout, toDxf, partSvg, layoutSvg, sheetFor, LAYERS, zonesUsed, ZONES } from './nest.js';
+import { loadInventory, saveInventory, available, keeper, offcutMin, makeOffcut, setStatus } from './offcuts.js';
 
 const COOKIE = 'hv_admin';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -114,7 +118,7 @@ textarea{min-height:70px}label{display:grid;gap:4px;font-size:13px;color:#545c63
 
 function shell(title, body, on = '') {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} · HVCNC orders</title><style>${CSS}</style></head><body>
-<header><b>Hudson Valley CNC · Orders</b><a href="/admin" class="${on === 'orders' ? 'on' : ''}">Open orders</a><a href="/admin?all=1" class="${on === 'all' ? 'on' : ''}">All orders</a><a href="/admin/batch" class="${on === 'batch' ? 'on' : ''}">Weekly batch</a><a href="/admin/logout">Sign out</a></header>
+<header><b>Hudson Valley CNC · Orders</b><a href="/admin" class="${on === 'orders' ? 'on' : ''}">Open orders</a><a href="/admin?all=1" class="${on === 'all' ? 'on' : ''}">All orders</a><a href="/admin/batch" class="${on === 'batch' ? 'on' : ''}">Weekly batch</a><a href="/admin/offcuts" class="${on === 'offcuts' ? 'on' : ''}">Offcuts</a><a href="/admin/logout">Sign out</a></header>
 <main>${body}</main></body></html>`;
 }
 function loginPage(msg = '', next = '/admin') {
@@ -230,7 +234,9 @@ async function openGroups(env) {
   });
   return [...groups.values()].sort((a, b) => a.key.localeCompare(b.key));
 }
-async function groupLayout(env, g) {
+// Router groups cut from matching offcuts first, then full sheets, and end each sheet with square-off cuts that
+// leave keepable pieces. inv is the offcut inventory (loadInventory).
+async function groupLayout(env, g, inv) {
   const sh = sheetFor(g.item.material, g.item.thickness, g.item.process || 'router');
   const parts = [], missing = [];
   for (const e of g.entries) {
@@ -243,7 +249,8 @@ async function groupLayout(env, g) {
     const grain = /plywood/i.test(MATERIALS[g.item.material].name) && Math.max(geo.w, geo.h) > 2 * Math.min(geo.w, geo.h);
     parts.push({ label: e.label, w: geo.w, h: geo.h, contours: geo.contours, qty: e.l.item.qty, gap: tabs ? SHOP.tabExtra : 0, tabs, second, grain, tight: !!e.l.item.tight });
   }
-  const lay = layout(parts, sh.W, sh.H, sh.spacing, 0.5);
+  const opts = !sh.laser && inv ? { offcuts: available(inv, g.item.material, g.item.thickness), keep: keeper(g.item.material), bit: sh.bit } : {};
+  const lay = layout(parts, sh.W, sh.H, sh.spacing, 0.5, undefined, opts);
   lay.zones = !sh.laser;
   return { lay, missing, sh };
 }
@@ -257,7 +264,7 @@ function batchNotes(it, lay, sh, only = 0) {
   const tabbed = [...new Set(sheets.flatMap((s) => s.placed.filter((c) => c.part.tabs).map((c) => c.part.label)))];
   const n = [
     `${th.label} ${mat.name}, ${t}" thick. Units: inches.`,
-    `Sheet ${lay.W}" (X) x ${lay.H}" (Y). Origin 0,0 at the bottom left corner of the sheet.`,
+    ...(only && sheets[0].offcut ? [`Offcut ${sheets[0].offcut}: ${sheets[0].W}" (X) x ${sheets[0].H}" (Y). Origin 0,0 at its bottom left corner.`] : [`Sheet ${lay.W}" (X) x ${lay.H}" (Y). Origin 0,0 at the bottom left corner of the sheet.`]),
     sh.laser ? `Laser: drawn true size. Set kerf offset (about ${LASER.kerf.split(' ')[0].replace('″', '"')}) in the laser software.`
       : `Router: ${fmtBit(sh.plan.bit).replace('\u00a0', ' ').replace('″', '"')} bit, ${sh.plan.passes} pass${sh.plan.passes === 1 ? "" : "es"} through. Parts ${sh.spacing}" (${Math.round(sh.spacing * 25.4)} mm) apart (${inch(SHOP.tabExtra)} around tabbed parts).`,
     '',
@@ -273,26 +280,39 @@ function batchNotes(it, lay, sh, only = 0) {
   const grain = [...new Set(sheets.flatMap((s) => s.placed.filter((c) => c.part.grain).map((c) => c.part.label)))];
   if (grain.length) n.push(`Grain runs along Y. Kept lengthwise with the grain (over 2:1): ${grain.join(', ')}.`);
   if (!sh.laser) n.push(`Vacuum: ${(only ? [only] : lay.sheets.map((_, i) => i + 1)).map((k) => `sheet ${k} uses zones 1-${zonesUsed(lay.sheets[k - 1])}`).join(', ')} (of ${ZONES.count}, zone 1 at the origin).`);
-  n.push('LABELS, SHEET, and NOTES: for reference only. Do not cut.');
+  if (sheets.some((s) => s.offcut)) n.push(`Offcuts used first: ${sheets.filter((s) => s.offcut).map((s) => `${s.offcut} (${s.W}" x ${s.H}")`).join(', ')}. Their outline is on SHEET_OFFCUT_<id>.`);
+  if (sheets.some((s) => s.trims && s.trims.length)) n.push('TRIM: square-off cuts, cut last, on the line, down to the onion skin. OFFCUT_NEW: the pieces to keep. Write their ids on them after Mark all cut.');
+  n.push('LABELS, SHEET, OFFCUT_NEW, and NOTES: for reference only. Do not cut.');
   return n;
 }
 function groupTitle(it) {
   const mat = MATERIALS[it.material], th = mat.thicknesses[it.thickness];
   return `${th.label.split(' ')[0]} ${mat.name}${(it.process || 'router') === 'laser' ? ' · laser' : ' · router'}`;
 }
+const inchD = (n) => `${+n.toFixed(3)}″`;
+function sheetSummary(lay, laser) {
+  const off = lay.sheets.filter((s) => s.offcut), full = lay.sheets.length - off.length;
+  const parts = [];
+  if (off.length) parts.push(`${off.length} offcut${off.length > 1 ? 's' : ''} (${off.map((s) => esc(s.offcut)).join(', ')})`);
+  if (full) parts.push(`${full} sheet${full > 1 ? 's' : ''} of ${lay.W}″ × ${lay.H}″${laser ? ' (laser bed)' : ''}`);
+  const keep = lay.sheets.flatMap((s) => s.keep || []);
+  if (keep.length) parts.push(`leaves ${keep.length} offcut${keep.length > 1 ? 's' : ''} to keep (${keep.map((k) => `${inchD(Math.min(k.w, k.h))} × ${inchD(Math.max(k.w, k.h))}`).join(', ')})`);
+  return parts.join(' · ');
+}
 async function batchPage(env) {
   const groups = await openGroups(env);
-  const legend = `<div class="legend card"><b>Layers in each DXF:</b><br><span><i style="border-color:#c0392b"></i>CUT_OUTSIDE (red)</span><span><i style="border-color:#8e44ad"></i>CUT_INSIDE (magenta)</span><span><i style="border-color:#27ae60"></i>POCKET_… one layer per depth (green)</span><span><i style="border-color:#1d4fd0;border-top-style:dashed"></i>ENGRAVE (blue)</span><span><i style="border-color:#00a5b8"></i>VCARVE_MAX_… (cyan)</span><span><i style="border-color:#9aa1a6"></i>SHEET, LABELS, and NOTES (gray, don't cut)</span>
-    <p class="muted" style="margin:8px 0 0">Each sheet is its own DXF, in inches, with 0,0 at the sheet's bottom left corner. Parts fill the sheet from the bottom up, so a small batch only needs the vacuum zones nearest the origin. Notes beside the sheet give each layer's depth, the bit, and which parts need tabs. Labels like 1A2F-1 are the last four of the order number and the part number.</p></div>`;
+  const inv = await loadInventory(env);
+  const legend = `<div class="legend card"><b>Layers in each DXF:</b><br><span><i style="border-color:#c0392b"></i>CUT_OUTSIDE (red)</span><span><i style="border-color:#8e44ad"></i>CUT_INSIDE (magenta)</span><span><i style="border-color:#27ae60"></i>POCKET_… one layer per depth (green)</span><span><i style="border-color:#1d4fd0;border-top-style:dashed"></i>ENGRAVE (blue)</span><span><i style="border-color:#00a5b8"></i>VCARVE_MAX_… (cyan)</span><span><i style="border-color:#d4a017;border-top-style:dashed"></i>TRIM square-off cuts (yellow, cut last, to the onion skin)</span><span><i style="border-color:#9aa1a6"></i>SHEET or SHEET_OFFCUT_&lt;id&gt;, OFFCUT_NEW, LABELS, and NOTES (gray, don't cut)</span>
+    <p class="muted" style="margin:8px 0 0">Each sheet is its own DXF, in inches, with 0,0 at the sheet's bottom left corner. Parts fill the sheet from the bottom up, so a small batch only needs the vacuum zones nearest the origin. Notes beside the sheet give each layer's depth, the bit, and which parts need tabs. Router groups use matching offcuts first (smallest first), then full sheets, and each sheet ends with square-off cuts that leave pieces worth keeping. Labels like 1A2F-1 are the last four of the order number and the part number. <b>Mark all cut</b> also uses up those offcuts and adds the new ones to <a href="/admin/offcuts">Offcuts</a>.</p></div>`;
   const blocks = await Promise.all(groups.map(async (g) => {
-    const { lay, missing, sh } = await groupLayout(env, g);
+    const { lay, missing, sh } = await groupLayout(env, g, inv);
     const orders = new Set(g.entries.map((e) => e.o.ref)).size;
     const pieces = g.entries.reduce((s, e) => s + e.l.item.qty, 0);
     const ordered = MATERIALS[g.item.material].lead === 'order';
     return `<div class="card"><div class="row" style="justify-content:space-between"><div><h2 style="margin:0">${esc(groupTitle(g.item))}</h2>
-        <p class="sub" style="margin:4px 0 0">${pieces} piece${pieces > 1 ? 's' : ''} from ${orders} order${orders > 1 ? 's' : ''} · ${lay.sheets.length} sheet${lay.sheets.length > 1 ? 's' : ''} of ${lay.W}″ × ${lay.H}″${sh.laser ? ' (laser bed)' : ''}${ordered ? ' · <b>ordered-in material: check it has arrived</b>' : ''}</p></div>
+        <p class="sub" style="margin:4px 0 0">${pieces} piece${pieces > 1 ? 's' : ''} from ${orders} order${orders > 1 ? 's' : ''} · ${sheetSummary(lay, sh.laser)}${ordered ? ' · <b>ordered-in material: check it has arrived</b>' : ''}</p></div>
         <div class="row">${lay.sheets.length > 1 ? lay.sheets.map((_, i) => `<a class="btn" href="/admin/batch/dxf?g=${encodeURIComponent(g.key)}&amp;sheet=${i + 1}">Sheet ${i + 1} DXF</a>`).join('') + `<a class="btn light" href="/admin/batch/dxf?g=${encodeURIComponent(g.key)}">All sheets</a>` : `<a class="btn" href="/admin/batch/dxf?g=${encodeURIComponent(g.key)}&amp;sheet=1">Download DXF</a>`}
-        <form method="post" action="/admin/batch/cut" onsubmit="return confirm('Mark every part in this group as cut?')"><input type="hidden" name="g" value="${esc(g.key)}"><button class="light">Mark all cut</button></form></div></div>
+        <form method="post" action="/admin/batch/cut" onsubmit="return confirm('Mark every part in this group as cut? Offcuts it used are marked used, and the pieces it leaves are added to the inventory.')"><input type="hidden" name="g" value="${esc(g.key)}"><button class="light">Mark all cut</button></form></div></div>
       ${missing.length ? `<p style="color:#8a2b1d">Drawings missing for ${esc(missing.join(', '))}.</p>` : ''}
       ${lay.warnings.map((w) => `<p style="color:#8a2b1d">${esc(w)}</p>`).join('')}
       <div style="margin:12px 0">${layoutSvg(lay)}</div>
@@ -304,7 +324,7 @@ async function batchPage(env) {
 async function batchDxf(env, key, sheet) {
   const g = (await openGroups(env)).find((x) => x.key === key);
   if (!g) return html(shell('Not found', '<div class="card">That group has nothing left to cut.</div>', 'batch'), 404);
-  const { lay, sh } = await groupLayout(env, g);
+  const { lay, sh } = await groupLayout(env, g, await loadInventory(env));
   const n = Math.max(0, Math.min(lay.sheets.length, parseInt(sheet, 10) || 0));
   const it = g.item, name = `batch-${new Date().toISOString().slice(0, 10)}-${it.material}-${it.thickness}in-${it.process || 'router'}${n ? `-sheet${n}of${lay.sheets.length}` : '-all'}.dxf`;
   return new Response(toDxf(lay, groupTitle(it), batchNotes(it, lay, sh, n), n), { headers: { 'content-type': 'application/dxf', 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'no-store' } });
@@ -314,12 +334,69 @@ async function batchCut(request, env) {
   const key = String(form.get('g') || '');
   const g = (await openGroups(env)).find((x) => x.key === key);
   if (g) {
+    // Same layout as the DXF, so the same offcuts are used up and the same pieces are kept.
+    const inv = await loadInventory(env);
+    const { lay } = await groupLayout(env, g, inv);
+    const day = new Date().toISOString().slice(0, 10), title = groupTitle(g.item), added = [];
+    lay.sheets.forEach((s, si) => {
+      if (s.offcut) setStatus(inv, s.offcut, 'used', `batch ${day} ${title}`);
+      for (const k of s.keep || []) added.push(makeOffcut(inv, { material: g.item.material, thickness: g.item.thickness, w: k.w, h: k.h, grainX: !!s.grainX, from: `batch ${day} ${title}, sheet ${si + 1}${s.offcut ? ` (offcut ${s.offcut})` : ''}` }).id);
+    });
+    if (lay.sheets.some((s) => s.offcut) || added.length) await saveInventory(env, inv);
     const touched = new Map();
     for (const e of g.entries) { e.l.cut = new Date().toISOString(); e.o.log.push({ at: e.l.cut, text: `Part ${e.i + 1} cut in batch (${groupTitle(e.l.item)})` }); touched.set(e.o.ref, e.o); }
     for (const o of touched.values()) { advance(o); await saveOrder(env, o); }
+    if (added.length) return redirect(`/admin/offcuts?added=${encodeURIComponent(added.join(','))}`);
   }
   return redirect('/admin/batch');
 }
+
+// ---------- offcuts ----------
+const matOptions = (sel = '') => Object.entries(MATERIALS).flatMap(([mk, m]) => Object.entries(m.thicknesses).map(([tk, t]) => {
+  const v = `${mk}~${tk}`;
+  return `<option value="${esc(v)}"${v === sel ? ' selected' : ''}>${esc(m.name)}, ${esc(t.label)}</option>`;
+})).join('');
+const matLabel = (o) => { const m = MATERIALS[o.material], t = m && m.thicknesses[o.thickness]; return m ? `${m.name}, ${t ? t.label : o.thickness}` : `${o.material} ${o.thickness}`; };
+async function offcutsPage(env, url, msg = '') {
+  const inv = await loadInventory(env), all = url.searchParams.has('all');
+  const added = new Set((url.searchParams.get('added') || '').split(',').filter(Boolean));
+  const list = inv.offcuts.filter((o) => all || o.status === 'available').sort((a, b) => a.material.localeCompare(b.material) || a.thickness.localeCompare(b.thickness) || a.xIn * a.yIn - b.xIn * b.yIn);
+  const btn = (o, st, label) => `<form method="post" style="display:inline"><input type="hidden" name="id" value="${esc(o.id)}"><input type="hidden" name="status" value="${st}"><button class="light">${label}</button></form>`;
+  const rows = list.map((o) => `<tr${added.has(o.id) ? ' style="background:#fff7e0"' : ''}><td class="mono"><b>${esc(o.id)}</b></td><td>${esc(matLabel(o))}</td><td class="mono">${esc(o.xIn)}″ × ${esc(o.yIn)}″<div class="muted">${((o.xIn * o.yIn) / 144).toFixed(1)} sq ft</div></td>
+    <td>${esc(o.from || '')}${o.note ? `<div class="muted">${esc(o.note)}</div>` : ''}<div class="muted mono">${esc((o.added || '').slice(0, 10))}</div></td>
+    <td>${o.status === 'available' ? 'Available' : `${o.status === 'used' ? 'Used' : 'Discarded'} ${esc((o.usedOn || '').slice(0, 10))}${o.usedFor ? `<div class="muted">${esc(o.usedFor)}</div>` : ''}`}</td>
+    <td class="row">${o.status === 'available' ? btn(o, 'used', 'Used') + btn(o, 'discarded', 'Discard') : btn(o, 'available', 'Back in stock')}</td></tr>`).join('');
+  const minText = (k) => { const m = offcutMin(k); return `${m.side}″ wide and ${+(m.area / 144).toFixed(2)} sq ft`; };
+  const mins = [`acrylic ${minText('acrylic-clear')}`, `Baltic birch ${minText('baltic-birch')}`, `other wood ${minText('acx')} (a guess)`, `everything else ${minText('pvc')} (a guess)`];
+  return shell('Offcuts', `${msg ? `<div class="card" style="background:#e3f5e8;border-color:#bfe3c9">${esc(msg)}</div>` : ''}
+    ${added.size ? `<div class="card" style="background:#fff7e0;border-color:#f0dca8">The batch left ${added.size} piece${added.size > 1 ? 's' : ''} to keep, highlighted below. Write the id on each piece so the next batch can find it.</div>` : ''}
+    <h1>Offcuts</h1><p class="sub">${all ? 'Every offcut, including used and discarded ones.' : 'Pieces in stock.'} The weekly batch cuts router parts from these first, smallest first. Sizes are X × Y with the long side on Y. <a href="/admin/offcuts${all ? '' : '?all=1'}">${all ? 'Show only available' : 'Show used and discarded too'}</a> · <a href="/admin/offcuts.json">JSON</a></p>
+    ${list.length ? `<table><tr><th>Id</th><th>Material</th><th>Size</th><th>From</th><th>Status</th><th></th></tr>${rows}</table>` : '<div class="card">No offcuts here yet. They are added when you mark a batch cut, or by hand below.</div>'}
+    <form method="post" class="card" style="margin-top:16px"><h2 style="margin-top:0">Add a piece by hand</h2><input type="hidden" name="add" value="1"><div class="grid">
+      <label>Material<select name="mat">${matOptions(url.searchParams.get('mat') || '')}</select></label>
+      <label>Width (inches)<input type="text" name="w" inputmode="decimal" placeholder="24"></label>
+      <label>Length (inches)<input type="text" name="h" inputmode="decimal" placeholder="48"></label>
+      <label>Note<input type="text" name="note" placeholder="optional"></label></div>
+      <div class="row" style="margin-top:12px"><button>Add</button><span class="muted">Measure the clean, square part of the piece. Keep at least: ${esc(mins.join('; '))}.</span></div></form>`, 'offcuts');
+}
+async function saveOffcutsForm(request, env) {
+  const form = await request.formData(), inv = await loadInventory(env);
+  if (form.get('add')) {
+    const [material, thickness] = String(form.get('mat') || '').split('~');
+    const w = parseFloat(form.get('w')), h = parseFloat(form.get('h'));
+    if (!MATERIALS[material] || !MATERIALS[material].thicknesses[thickness]) return 'Pick a material.';
+    if (!(w > 0 && h > 0 && Math.min(w, h) <= 60.01 && Math.max(w, h) <= 96.01)) return 'Enter a width and length in inches, up to 48 × 96 (60 × 60 for poplar).';
+    const o = makeOffcut(inv, { material, thickness, w, h, from: 'added by hand', note: String(form.get('note') || '').trim() });
+    await saveInventory(env, inv);
+    const m = offcutMin(material);
+    return `Added ${o.id}, ${o.xIn}″ × ${o.yIn}″.${keeper(material)(w, h) ? '' : ` It is under the ${m.side}″ / ${(m.area / 144).toFixed(1)} sq ft minimum, so it may need its own tabs.`}`;
+  }
+  const o = setStatus(inv, String(form.get('id') || ''), String(form.get('status') || ''), 'marked by hand');
+  if (!o) return 'That offcut wasn’t found.';
+  await saveInventory(env, inv);
+  return `${o.id} is now ${o.status}.`;
+}
+
 
 async function adminFile(env, id) {
   if (!/^[a-z0-9-]{8,64}$/.test(id)) return new Response('Not found', { status: 404 });
@@ -341,6 +418,11 @@ export async function admin(request, env, url) {
   if (p === '/admin/batch') return html(await batchPage(env));
   if (p === '/admin/batch/dxf') return batchDxf(env, url.searchParams.get('g') || '', url.searchParams.get('sheet'));
   if (p === '/admin/batch/cut' && request.method === 'POST') return batchCut(request, env);
+  if (p === '/admin/offcuts') {
+    if (request.method === 'POST') { const msg = await saveOffcutsForm(request, env); return redirect(`/admin/offcuts?msg=${encodeURIComponent(msg)}`); }
+    return html(await offcutsPage(env, url, url.searchParams.get('msg') || ''));
+  }
+  if (p === '/admin/offcuts.json') return new Response(JSON.stringify(await loadInventory(env), null, 1), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
   if (p.startsWith('/admin/file/')) return adminFile(env, p.slice('/admin/file/'.length));
   const m = p.match(/^\/admin\/order\/([a-f0-9-]{36})$/);
   if (m) {
