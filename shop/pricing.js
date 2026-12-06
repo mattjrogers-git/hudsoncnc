@@ -73,10 +73,8 @@ export const MATERIALS = {
     blurb: 'Gloss black cast acrylic, opaque. Engraves to a clean frosted line.',
     edges: ['cut', 'polished'], tones: ['#2a2e33', '#111417'],
     thicknesses: {
-      '0.118': { label: '1/8″ (3 mm)', cost: 4.8, maxW: 30, maxL: 48, lbPerSqFt: 0.75, laser: true },
-      // 3/16″ black: $288 per 4x8 sheet (Matt, 2026-12-05). 1/8″ and 1/4″ are still estimates.
+      // Only 3/16″ black for now: $288 per 4x8 sheet (Matt, 2026-12-05).
       '0.177': { label: '3/16″ (4.5 mm)', cost: 9.0, maxW: 30, maxL: 48, lbPerSqFt: 1.1, laser: true },
-      '0.236': { label: '1/4″ (6 mm)', cost: 8.4, maxW: 30, maxL: 48, lbPerSqFt: 1.5, laser: true },
     },
   },
   'acrylic-white': {
@@ -85,9 +83,8 @@ export const MATERIALS = {
     blurb: 'Opaque white cast acrylic, for signs, letters, and light panels.',
     edges: ['cut', 'polished'], tones: ['#fbfbfa', '#e3e6e4'],
     thicknesses: {
-      // 1/8″ white: $125 per 4x8 sheet (Matt, 2026-12-05). 1/4″ is still an estimate.
+      // Only 1/8″ white for now: $125 per 4x8 sheet (Matt, 2026-12-05).
       '0.118': { label: '1/8″ (3 mm)', cost: 3.91, maxW: 30, maxL: 48, lbPerSqFt: 0.75, laser: true },
-      '0.236': { label: '1/4″ (6 mm)', cost: 8.4, maxW: 30, maxL: 48, lbPerSqFt: 1.5, laser: true },
     },
   },
   'baltic-birch': {
