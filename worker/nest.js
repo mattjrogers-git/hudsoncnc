@@ -2,10 +2,10 @@
 // pockets by depth, engraving), every copy laid out on sheets, and written as one DXF per material.
 // VCarve and LightBurn both read the layers and colors, so toolpaths can be set per layer.
 import { parseDrawing, measure } from '../shop/drawing.js';
-import { MATERIALS, vDepth, HOLE_LAYOUTS, routerPlan, maxSize, fmtFrac, holeSpots, shapePoints } from '../shop/pricing.js';
+import { MATERIALS, vDepth, HOLE_LAYOUTS, routerPlan, fmtFrac, holeSpots, shapePoints, LASER } from '../shop/pricing.js';
 
 // Layer name -> DXF color (1 red, 2 yellow, 3 green, 4 cyan, 5 blue, 6 magenta, 8 gray).
-export const LAYERS = { CUT_OUTSIDE: 1, CUT_INSIDE: 6, ENGRAVE: 5, VCARVE: 4, SHEET: 8, LABELS: 8 };
+export const LAYERS = { CUT_OUTSIDE: 1, CUT_INSIDE: 6, ENGRAVE: 5, VCARVE: 4, SHEET: 8, LABELS: 8, NOTES: 8 };
 export const pocketLayer = (d) => `POCKET_${fmtFrac(d).replace('″', 'in').replace(/[ /]/g, (c) => (c === '/' ? '-' : '_'))}`;
 const layerColor = (name) => LAYERS[name] || (name.startsWith('POCKET') ? 3 : name.startsWith('VCARVE') ? 4 : 7);
 
@@ -58,34 +58,71 @@ export async function itemGeometry(it, getText) {
   return { contours: shapeGeometry(it), w: it.width, h: it.height };
 }
 
-// ---------- layout: copies placed in rows on as many sheets as it takes ----------
-// parts: [{ key, label, w, h, contours, qty, gap }]; gap (optional) is extra room a part needs, e.g. for tabs.
-// vertical: the sheet stands with its long side along Y, the way it sits on the router table (Matt, 2026-12-06);
-// the laser keeps its sheets landscape. Returns { sheets: [{ placed: [...] }], sheetW, sheetL, W, H, spacing },
-// where W x H is the sheet as drawn (X by Y).
-export function layout(parts, sheetL, sheetW, spacing, margin = 0.5, vertical = false) {
-  const W = vertical ? sheetW : sheetL, H = vertical ? sheetL : sheetW;
+// ---------- layout: every copy packed onto as few sheets as it takes ----------
+// parts: [{ key, label, w, h, contours, qty, gap }]; gap (optional) is the room a part needs between it and its
+// neighbors when that is more than the usual spacing, e.g. tabbed parts (SHOP.tabExtra).
+// W x H is the sheet as it sits on the machine: X across, Y away from you, origin at the bottom left.
+// Router sheets stand with the long side along Y (Matt, 2026-12-06). Parts are packed into the lowest free
+// spot first (rows along X, then up Y), so a small batch only covers the vacuum zones nearest the origin.
+// FILL 'x' packs the other way: up Y first, then along X.
+// Each part may turn 90 degrees to fit better; later, smaller parts fill gaps on earlier sheets.
+// Returns { sheets: [{ placed: [...] }], W, H, spacing, warnings }.
+export const FILL = 'y';
+export function layout(parts, W, H, spacing, margin = 0.5, fill = FILL) {
   const copies = [];
-  for (const p of parts) for (let c = 0; c < p.qty; c++) {
-    // Lay each part flat: its long side along the sheet's long side, unless it only fits the other way.
-    let rot = vertical ? p.w > p.h : p.h > p.w;
-    let w = rot ? p.h : p.w, h = rot ? p.w : p.h;
-    if (w > W - 2 * margin || h > H - 2 * margin) { rot = !rot; [w, h] = [h, w]; }
-    copies.push({ part: p, copy: c + 1, rot, w, h });
-  }
-  copies.sort((a, b) => b.h - a.h || b.w - a.w);
-  const sheets = [];
-  let sheet = null, x = 0, y = 0, rowH = 0;
-  const newSheet = () => { sheet = { placed: [] }; sheets.push(sheet); x = margin; y = margin; rowH = 0; };
-  newSheet();
+  for (const p of parts) for (let c = 0; c < p.qty; c++) copies.push({ part: p, copy: c + 1, sp: Math.max(spacing, p.gap || 0) });
+  copies.sort((a, b) => b.part.w * b.part.h - a.part.w * a.part.h || Math.max(b.part.w, b.part.h) - Math.max(a.part.w, a.part.h));
+  // Each part carries half its spacing on every side, so two parts end up a full spacing apart and a part with
+  // the usual spacing sits exactly `margin` from the sheet edge.
+  const inset = Math.max(0, margin - spacing / 2);
+  const sheets = [], warnings = [];
+  const newSheet = () => { const s = { placed: [], free: [{ x: inset, y: inset, w: W - 2 * inset, h: H - 2 * inset }] }; sheets.push(s); return s; };
+  const best = (s, c) => {
+    let pick = null;
+    for (const f of s.free) for (const rot of [false, true]) {
+      const w = rot ? c.part.h : c.part.w, h = rot ? c.part.w : c.part.h;
+      const fw = w + c.sp, fh = h + c.sp;
+      if (fw > f.w + 1e-9 || fh > f.h + 1e-9) continue;
+      const score = fill === 'x' ? [f.x + fw, f.y] : [f.y + fh, f.x];
+      if (!pick || score[0] < pick.score[0] - 1e-9 || (Math.abs(score[0] - pick.score[0]) < 1e-9 && score[1] < pick.score[1])) pick = { score, rot, w, h, r: { x: f.x, y: f.y, w: fw, h: fh } };
+    }
+    return pick;
+  };
   for (const c of copies) {
-    const sp = Math.max(spacing, c.part.gap || 0);
-    if (x + c.w > W - margin + 1e-9) { x = margin; y += rowH; rowH = 0; }
-    if (y + c.h > H - margin + 1e-9) { if (sheet.placed.length) newSheet(); }
-    sheet.placed.push({ ...c, x, y });
-    x += c.w + sp; rowH = Math.max(rowH, c.h + sp);
+    let s = null, pick = null;
+    for (const sh of sheets) { if (sh.alone) continue; pick = best(sh, c); if (pick) { s = sh; break; } }
+    if (!pick) { s = newSheet(); pick = best(s, c); }
+    if (!pick) {
+      // Too big to fit with a margin: if it fits the bare sheet, it gets a sheet of its own at the origin.
+      const rot = !(c.part.w <= W + 1e-9 && c.part.h <= H + 1e-9);
+      const w = rot ? c.part.h : c.part.w, h = rot ? c.part.w : c.part.h;
+      s.alone = true; s.free = [];
+      s.placed.push({ part: c.part, copy: c.copy, rot, w, h, x: Math.max(0, (W - w) / 2), y: Math.max(0, (H - h) / 2) });
+      const msg = w <= W + 1e-9 && h <= H + 1e-9 ? `${c.part.label} (${round(c.part.w)}" x ${round(c.part.h)}") leaves no margin on a ${W}" x ${H}" sheet: it gets a sheet to itself. Trim it from the full sheet.` : `${c.part.label} (${round(c.part.w)}" x ${round(c.part.h)}") is bigger than a ${W}" x ${H}" sheet. Cut it from bigger stock or quote it separately.`;
+      if (!warnings.includes(msg)) warnings.push(msg);
+      continue;
+    }
+    s.placed.push({ part: c.part, copy: c.copy, rot: pick.rot, w: pick.w, h: pick.h, x: pick.r.x + c.sp / 2, y: pick.r.y + c.sp / 2 });
+    split(s, pick.r);
   }
-  return { sheets: sheets.filter((s) => s.placed.length), sheetL, sheetW, W, H, spacing };
+  for (const s of sheets) delete s.free;
+  return { sheets: sheets.filter((s) => s.placed.length), W, H, spacing, warnings };
+}
+const round = (n) => Math.round(n * 100) / 100;
+// MaxRects: cut the used rectangle out of every free rectangle it overlaps, then drop free rectangles
+// that sit entirely inside another.
+function split(s, r) {
+  const out = [];
+  for (const f of s.free) {
+    if (r.x >= f.x + f.w - 1e-9 || r.x + r.w <= f.x + 1e-9 || r.y >= f.y + f.h - 1e-9 || r.y + r.h <= f.y + 1e-9) { out.push(f); continue; }
+    if (r.x > f.x) out.push({ x: f.x, y: f.y, w: r.x - f.x, h: f.h });
+    if (r.x + r.w < f.x + f.w) out.push({ x: r.x + r.w, y: f.y, w: f.x + f.w - r.x - r.w, h: f.h });
+    if (r.y > f.y) out.push({ x: f.x, y: f.y, w: f.w, h: r.y - f.y });
+    if (r.y + r.h < f.y + f.h) out.push({ x: f.x, y: r.y + r.h, w: f.w, h: f.y + f.h - r.y - r.h });
+  }
+  const ok = out.filter((a) => a.w > 0.05 && a.h > 0.05);
+  s.free = ok.filter((a, i) => !ok.some((b, j) => j !== i && b.x <= a.x + 1e-9 && b.y <= a.y + 1e-9 && b.x + b.w >= a.x + a.w - 1e-9 && b.y + b.h >= a.y + a.h - 1e-9
+    && (j < i || b.w * b.h > a.w * a.h + 1e-9)));
 }
 function place(pt, c) {
   // rotate 90° (x, y) -> (h - y, x) inside the part's box, then move to its spot on the sheet
@@ -94,13 +131,18 @@ function place(pt, c) {
 }
 
 // ---------- DXF (R12, inches) ----------
-export function toDxf(lay, title) {
+// VCarve and LightBurn read R12 text as Windows-1252, so labels and notes are kept to plain ASCII.
+const ascii = (s) => String(s).replace(/[\r\n]/g, ' ').replace(/[″“”]/g, '"').replace(/[′‘’]/g, "'").replace(/[   ]/g, ' ').replace(/[·•]/g, '-').replace(/[–—]/g, '-').replace(/×/g, 'x').replace(/[^\x20-\x7e]/g, '');
+// sheet: a sheet number (from 1) for one sheet on its own at the origin, ready to import as one VCarve job;
+// leave it out for every sheet side by side. notes: lines written beside the sheet on the NOTES layer.
+export function toDxf(lay, title, notes = [], sheet = 0) {
   const out = [];
   const e = (...kv) => { for (let i = 0; i < kv.length; i += 2) out.push(String(kv[i]), String(kv[i + 1])); };
   const f = (n) => (Math.round(n * 10000) / 10000).toString();
-  const used = new Set(['SHEET', 'LABELS']);
-  for (const s of lay.sheets) for (const c of s.placed) for (const k of c.part.contours) used.add(k.layer);
-  e(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$INSUNITS', 70, 1, 0, 'ENDSEC');
+  const which = sheet ? [[lay.sheets[sheet - 1], sheet - 1]].filter(([s]) => s) : lay.sheets.map((s, i) => [s, i]);
+  const used = new Set(['SHEET', 'LABELS', 'NOTES']);
+  for (const [s] of which) for (const c of s.placed) for (const k of c.part.contours) used.add(k.layer);
+  e(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$INSUNITS', 70, 1, 9, '$EXTMIN', 10, 0, 20, 0, 30, 0, 9, '$EXTMAX', 10, f(lay.W), 20, f(lay.H), 30, 0, 0, 'ENDSEC');
   e(0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LAYER', 70, used.size);
   for (const name of used) e(0, 'LAYER', 2, name, 70, 0, 62, layerColor(name), 6, 'CONTINUOUS');
   e(0, 'ENDTAB', 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES');
@@ -109,16 +151,20 @@ export function toDxf(lay, title) {
     for (const [x, y] of pts) e(0, 'VERTEX', 8, layer, 10, f(x), 20, f(y), 30, 0);
     e(0, 'SEQEND', 8, layer);
   };
-  const text = (x, y, hgt, s) => e(0, 'TEXT', 8, 'LABELS', 62, 8, 10, f(x), 20, f(y), 30, 0, 40, f(hgt), 1, s.replace(/[\r\n]/g, ' '), 72, 1, 11, f(x), 21, f(y), 31, 0);
-  lay.sheets.forEach((s, si) => {
-    const ox = si * (lay.W + 6);
+  const text = (layer, x, y, hgt, s, center = true) => center
+    ? e(0, 'TEXT', 8, layer, 62, layerColor(layer), 10, f(x), 20, f(y), 30, 0, 40, f(hgt), 1, ascii(s), 72, 1, 73, 2, 11, f(x), 21, f(y), 31, 0)
+    : e(0, 'TEXT', 8, layer, 62, layerColor(layer), 10, f(x), 20, f(y), 30, 0, 40, f(hgt), 1, ascii(s));
+  which.forEach(([s, si], n) => {
+    const ox = n * (lay.W + 6);
     poly([[ox, 0], [ox + lay.W, 0], [ox + lay.W, lay.H], [ox, lay.H]], true, 'SHEET');
-    text(ox + lay.W / 2, lay.H + 1, 1, `${title} - sheet ${si + 1} of ${lay.sheets.length}`);
+    text('NOTES', ox + lay.W / 2, lay.H + 1, 1, `${title} - sheet ${si + 1} of ${lay.sheets.length}`);
     for (const c of s.placed) {
       for (const k of c.part.contours) poly(k.pts.map((p) => { const [x, y] = place(p, c); return [ox + x, y]; }), k.closed, k.layer);
-      text(ox + c.x + c.w / 2, c.y + c.h / 2, Math.max(0.12, Math.min(0.4, c.h / 6)), c.part.label);
+      text('LABELS', ox + c.x + c.w / 2, c.y + c.h / 2, Math.max(0.12, Math.min(0.4, Math.min(c.w, c.h) / 6)), c.part.label);
     }
   });
+  const nx = which.length * (lay.W + 6) - 4;
+  notes.forEach((line, i) => text('NOTES', nx, lay.H - 1 - i * 0.9, 0.5, line, false));
   e(0, 'ENDSEC', 0, 'EOF');
   return out.join('\r\n') + '\r\n';
 }
@@ -129,8 +175,9 @@ const STYLE = {
   CUT_INSIDE: 'fill="none" stroke="#8e44ad" stroke-width="1.2"',
   ENGRAVE: 'fill="none" stroke="#1d4fd0" stroke-width="1" stroke-dasharray="4 3"',
   POCKET: 'fill="rgba(39,174,96,.28)" stroke="#27ae60" stroke-width="1"',
+  VCARVE: 'fill="rgba(0,165,184,.18)" stroke="#00a5b8" stroke-width="1"',
 };
-const styleFor = (layer) => STYLE[layer] || (layer.startsWith('POCKET') ? STYLE.POCKET : STYLE.CUT_OUTSIDE);
+const styleFor = (layer) => STYLE[layer] || (layer.startsWith('POCKET') ? STYLE.POCKET : layer.startsWith('VCARVE') ? STYLE.VCARVE : STYLE.CUT_OUTSIDE);
 const pathD = (pts, closed, tx) => 'M' + pts.map((p) => tx(p).map((n) => n.toFixed(3)).join(',')).join('L') + (closed ? 'Z' : '');
 
 export function partSvg(g, size = 220) {
@@ -164,11 +211,13 @@ export function layoutSvg(lay, width = 900, height = 620) {
   return out + '</svg>';
 }
 
-// Sheet size and spacing for a material group.
+// Sheet size, spacing, and cutting plan for a material group. The router nests on the true stock sheet (most stock
+// is 4' x 8', the 12 mm poplar is 5' x 5'); the laser nests on its 39" x 31" bed.
 export function sheetFor(material, thickness, process) {
   const mat = MATERIALS[material], th = mat.thicknesses[thickness];
-  const lim = maxSize(mat, th, process);
-  const bit = process === 'laser' ? 0 : routerPlan({ material, thickness, kind: 'shape', holes: 'none', width: 10, height: 10 }).bit;
-  return { sheetL: lim.l, sheetW: lim.w, spacing: process === 'laser' ? 0.125 : bit + 0.25, vertical: process !== 'laser' };
+  if (process === 'laser') return { W: LASER.maxL, H: LASER.maxW, spacing: 0.125, laser: true };
+  const [W, H] = th.sheet || mat.sheet || [48, 96];
+  const plan = routerPlan({ material, thickness, kind: 'shape', holes: 'none', width: 10, height: 10 });
+  return { W, H, spacing: plan.bit + 0.25, plan, laser: false };
 }
 export { HOLE_LAYOUTS };

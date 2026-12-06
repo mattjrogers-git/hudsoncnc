@@ -8,7 +8,7 @@
 //   /admin/file/<id>        an uploaded drawing, as the customer sent it
 //
 // Sign-in is one password (the ADMIN_PASSWORD secret), kept in a signed cookie for 30 days.
-import { MATERIALS, describe, fmtFrac, vDepth } from '../shop/pricing.js';
+import { MATERIALS, SHOP, LASER, describe, fmtFrac, vDepth } from '../shop/pricing.js';
 import { itemGeometry, layout, toDxf, partSvg, layoutSvg, sheetFor, LAYERS } from './nest.js';
 
 const COOKIE = 'hv_admin';
@@ -236,10 +236,37 @@ async function groupLayout(env, g) {
   for (const e of g.entries) {
     const geo = await itemGeometry(e.l.item, fileText(env)).catch(() => null);
     if (!geo) { missing.push(e.label); continue; }
-    const small = (g.item.process || 'router') === 'router' && Math.max(geo.w, geo.h) < 8;
-    parts.push({ label: e.label, w: geo.w, h: geo.h, contours: geo.contours, qty: e.l.item.qty, gap: small ? 0.75 : 0 });
+    // Small router parts are held with tabs and priced with SHOP.tabExtra more material, so they get that much room.
+    const tabs = !sh.laser && Math.max(geo.w, geo.h) < SHOP.tabsUnder;
+    const second = !sh.laser && e.l.plan && e.l.plan.secondBit ? e.l.plan.secondBit : 0;
+    parts.push({ label: e.label, w: geo.w, h: geo.h, contours: geo.contours, qty: e.l.item.qty, gap: tabs ? SHOP.tabExtra : 0, tabs, second });
   }
-  return { lay: layout(parts, sh.sheetL, sh.sheetW, sh.spacing, 0.5, sh.vertical), missing, sh };
+  return { lay: layout(parts, sh.W, sh.H, sh.spacing, 0.5), missing, sh };
+}
+// What each layer means, written beside the sheet in the DXF.
+const inch = (n) => fmtFrac(n).replace('″', '"');
+function batchNotes(it, lay, sh, only = 0) {
+  const sheets = only ? [lay.sheets[only - 1]] : lay.sheets;
+  const mat = MATERIALS[it.material], th = mat.thicknesses[it.thickness], t = parseFloat(it.thickness);
+  const layers = new Set();
+  for (const s of sheets) for (const c of s.placed) for (const k of c.part.contours) layers.add(k.layer);
+  const tabbed = [...new Set(sheets.flatMap((s) => s.placed.filter((c) => c.part.tabs).map((c) => c.part.label)))];
+  const n = [
+    `${th.label} ${mat.name}, ${t}" thick. Units: inches.`,
+    `Sheet ${lay.W}" (X) x ${lay.H}" (Y). Origin 0,0 at the bottom left corner of the sheet.`,
+    sh.laser ? `Laser: drawn true size. Set kerf offset (about ${LASER.kerf.split(' ')[0].replace('″', '"')}) in the laser software.`
+      : `Router: ${inch(sh.plan.bit)} bit, ${sh.plan.passes} passes through. Parts ${inch(sh.spacing)} apart (${inch(SHOP.tabExtra)} around tabbed parts).`,
+    '',
+    `CUT_OUTSIDE: cut through ${t}", outside the line.${tabbed.length ? ` Add tabs to ${tabbed.join(', ')} (under ${SHOP.tabsUnder}").` : ''}`,
+  ];
+  if (layers.has('CUT_INSIDE')) n.push(`CUT_INSIDE: cut through ${t}", inside the line (holes and cutouts).`);
+  for (const l of [...layers].filter((x) => x.startsWith('POCKET_')).sort()) n.push(`${l}: pocket ${l.slice(7).replace('-', '/').replace('_', ' ').replace('in', '"')} deep.`);
+  for (const l of [...layers].filter((x) => x.startsWith('VCARVE_')).sort()) n.push(`${l}: V-carve, no deeper than ${l.slice(11).replace('-', '/').replace('_', ' ').replace('in', '"')}.`);
+  if (layers.has('ENGRAVE')) n.push(sh.laser ? 'ENGRAVE: score on the line.' : 'ENGRAVE: engrave on the line, shallow.');
+  const second = [...new Set(sheets.flatMap((s) => s.placed.filter((c) => c.part.second).map((c) => `${c.part.label} (${inch(c.part.second)})`)))];
+  if (second.length) n.push(`Second, smaller bit for tight inside corners and small holes: ${second.join(', ')}. Tightest corner the router can cut: 1/16" radius.`);
+  n.push('LABELS, SHEET, and NOTES: for reference only. Do not cut.');
+  return n;
 }
 function groupTitle(it) {
   const mat = MATERIALS[it.material], th = mat.thicknesses[it.thickness];
@@ -247,29 +274,32 @@ function groupTitle(it) {
 }
 async function batchPage(env) {
   const groups = await openGroups(env);
-  const legend = `<div class="legend card"><b>Layers in each DXF:</b><br><span><i style="border-color:#c0392b"></i>CUT_OUTSIDE (red)</span><span><i style="border-color:#8e44ad"></i>CUT_INSIDE (magenta)</span><span><i style="border-color:#27ae60"></i>POCKET_… one layer per depth (green)</span><span><i style="border-color:#1d4fd0;border-top-style:dashed"></i>ENGRAVE (blue)</span><span><i style="border-color:#9aa1a6"></i>SHEET and LABELS (gray, don't cut)</span>
-    <p class="muted" style="margin:8px 0 0">Parts are laid out in simple rows so you can see the job. In VCarve you can re-nest them; labels like 1A2F-1 are the last four of the order number and the part number.</p></div>`;
+  const legend = `<div class="legend card"><b>Layers in each DXF:</b><br><span><i style="border-color:#c0392b"></i>CUT_OUTSIDE (red)</span><span><i style="border-color:#8e44ad"></i>CUT_INSIDE (magenta)</span><span><i style="border-color:#27ae60"></i>POCKET_… one layer per depth (green)</span><span><i style="border-color:#1d4fd0;border-top-style:dashed"></i>ENGRAVE (blue)</span><span><i style="border-color:#00a5b8"></i>VCARVE_MAX_… (cyan)</span><span><i style="border-color:#9aa1a6"></i>SHEET, LABELS, and NOTES (gray, don't cut)</span>
+    <p class="muted" style="margin:8px 0 0">Each sheet is its own DXF, in inches, with 0,0 at the sheet's bottom left corner. Parts fill the sheet from the bottom up, so a small batch only needs the vacuum zones nearest the origin. Notes beside the sheet give each layer's depth, the bit, and which parts need tabs. Labels like 1A2F-1 are the last four of the order number and the part number.</p></div>`;
   const blocks = await Promise.all(groups.map(async (g) => {
-    const { lay, missing } = await groupLayout(env, g);
+    const { lay, missing, sh } = await groupLayout(env, g);
+    const orders = new Set(g.entries.map((e) => e.o.ref)).size;
     const pieces = g.entries.reduce((s, e) => s + e.l.item.qty, 0);
     const ordered = MATERIALS[g.item.material].lead === 'order';
     return `<div class="card"><div class="row" style="justify-content:space-between"><div><h2 style="margin:0">${esc(groupTitle(g.item))}</h2>
-        <p class="sub" style="margin:4px 0 0">${pieces} piece${pieces > 1 ? 's' : ''} from ${new Set(g.entries.map((e) => e.o.ref)).size} order${g.entries.length > 1 ? 's' : ''} · ${lay.sheets.length} sheet${lay.sheets.length > 1 ? 's' : ''} of ${lay.W}″ × ${lay.H}″${ordered ? ' · <b>ordered-in material: check it has arrived</b>' : ''}</p></div>
-        <div class="row"><a class="btn" href="/admin/batch/dxf?g=${encodeURIComponent(g.key)}">Download DXF</a>
+        <p class="sub" style="margin:4px 0 0">${pieces} piece${pieces > 1 ? 's' : ''} from ${orders} order${orders > 1 ? 's' : ''} · ${lay.sheets.length} sheet${lay.sheets.length > 1 ? 's' : ''} of ${lay.W}″ × ${lay.H}″${sh.laser ? ' (laser bed)' : ''}${ordered ? ' · <b>ordered-in material: check it has arrived</b>' : ''}</p></div>
+        <div class="row">${lay.sheets.length > 1 ? lay.sheets.map((_, i) => `<a class="btn" href="/admin/batch/dxf?g=${encodeURIComponent(g.key)}&amp;sheet=${i + 1}">Sheet ${i + 1} DXF</a>`).join('') + `<a class="btn light" href="/admin/batch/dxf?g=${encodeURIComponent(g.key)}">All sheets</a>` : `<a class="btn" href="/admin/batch/dxf?g=${encodeURIComponent(g.key)}&amp;sheet=1">Download DXF</a>`}
         <form method="post" action="/admin/batch/cut" onsubmit="return confirm('Mark every part in this group as cut?')"><input type="hidden" name="g" value="${esc(g.key)}"><button class="light">Mark all cut</button></form></div></div>
       ${missing.length ? `<p style="color:#8a2b1d">Drawings missing for ${esc(missing.join(', '))}.</p>` : ''}
+      ${lay.warnings.map((w) => `<p style="color:#8a2b1d">${esc(w)}</p>`).join('')}
       <div style="margin:12px 0">${layoutSvg(lay)}</div>
       <table><tr><th>Label</th><th>Order</th><th>Part</th><th>Qty</th><th>Notes</th></tr>${g.entries.map((e) => `<tr><td class="mono"><b>${esc(e.label)}</b></td><td><a href="/admin/order/${e.o.ref}">${esc(e.o.number)}</a><div class="muted">${esc(customer(e.o).name || '')} · ${shipping(e.o) ? 'ship' : 'pickup'} · ${ago(e.o.created)}</div></td><td>${esc(e.l.text)}</td><td class="mono">${esc(e.l.item.qty)}</td><td>${esc(e.l.item.note || '')}</td></tr>`).join('')}</table></div>`;
   }));
   return shell('Weekly batch', `<h1>Weekly batch</h1><p class="sub">Every paid part not yet cut, grouped by material, thickness, and machine. Orders on hold are left out.</p>
     ${groups.length ? legend + blocks.join('') : '<div class="card">Nothing waiting to be cut.</div>'}`, 'batch');
 }
-async function batchDxf(env, key) {
+async function batchDxf(env, key, sheet) {
   const g = (await openGroups(env)).find((x) => x.key === key);
   if (!g) return html(shell('Not found', '<div class="card">That group has nothing left to cut.</div>', 'batch'), 404);
-  const { lay } = await groupLayout(env, g);
-  const it = g.item, name = `batch-${new Date().toISOString().slice(0, 10)}-${it.material}-${it.thickness}in-${it.process || 'router'}.dxf`;
-  return new Response(toDxf(lay, groupTitle(it)), { headers: { 'content-type': 'application/dxf', 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'no-store' } });
+  const { lay, sh } = await groupLayout(env, g);
+  const n = Math.max(0, Math.min(lay.sheets.length, parseInt(sheet, 10) || 0));
+  const it = g.item, name = `batch-${new Date().toISOString().slice(0, 10)}-${it.material}-${it.thickness}in-${it.process || 'router'}${n ? `-sheet${n}of${lay.sheets.length}` : '-all'}.dxf`;
+  return new Response(toDxf(lay, groupTitle(it), batchNotes(it, lay, sh, n), n), { headers: { 'content-type': 'application/dxf', 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'no-store' } });
 }
 async function batchCut(request, env) {
   const form = await request.formData();
@@ -301,7 +331,7 @@ export async function admin(request, env, url) {
   const site = (env.SITE_URL || url.origin).replace(/\/$/, '');
   if (p === '/admin') return html(await ordersPage(env, url.searchParams.has('all')));
   if (p === '/admin/batch') return html(await batchPage(env));
-  if (p === '/admin/batch/dxf') return batchDxf(env, url.searchParams.get('g') || '');
+  if (p === '/admin/batch/dxf') return batchDxf(env, url.searchParams.get('g') || '', url.searchParams.get('sheet'));
   if (p === '/admin/batch/cut' && request.method === 'POST') return batchCut(request, env);
   if (p.startsWith('/admin/file/')) return adminFile(env, p.slice('/admin/file/'.length));
   const m = p.match(/^\/admin\/order\/([a-f0-9-]{36})$/);

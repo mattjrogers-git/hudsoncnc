@@ -130,7 +130,7 @@ export const MATERIALS = {
     edges: ['cut', 'sanded'], tones: ['#f1e3c6', '#dcc89f'],
     thicknesses: {
       // 5x5 sheets, so parts up to 48″ × 60″. Priced at 80% of 12 mm Baltic birch (Matt, 2026-12-05).
-      '0.472': { pf: 1.25, label: '12\u00a0mm (1/2″)', cost: 2.48, maxW: 48, maxL: 60, lbPerSqFt: 1.1 },
+      '0.472': { pf: 1.25, label: '12\u00a0mm (1/2″)', cost: 2.48, maxW: 48, maxL: 60, lbPerSqFt: 1.1, sheet: [60, 60] },   // sheet: the stock sheet's size [X, Y] for the weekly batch; every other stock is 48 × 96
     },
   },
   'mdf': {
