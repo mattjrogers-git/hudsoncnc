@@ -1,0 +1,614 @@
+// Custom-cut shop: materials, price formula, lead times, and shipping, in one file.
+// The Custom Cut page (custom-cut.html) uses this to show prices as you type, and the server
+// (worker/index.js) runs the SAME code again at checkout, so the price a customer pays is always
+// recalculated here and never taken from the browser.
+//
+// To change a price, edit the numbers below and push. To add a material, copy one entry in
+// MATERIALS and change it. Money is in US dollars, sizes in inches.
+// Material costs are estimates from December 2026; check them against your supplier invoices.
+
+export const SHOP = {
+  currency: 'usd',
+  orderMinimum: 40,          // orders under this (parts only) are charged this much, like Acme's $100 minimum
+  materialMarkup: 2.2,       // material cost is multiplied by this on cheap stock...
+  // ...sliding down to 1.5x on expensive stock, so thick acrylic and 24 mm birch stay competitive (Matt, 2026-12-05).
+  // [cost per sq ft, markup]; costs in between are blended.
+  markupTaper: [[5, 2.2], [12, 1.5]],
+  waste: 0.15,               // extra material for offcuts and nesting (15%)
+  gap: 0.125,                // inches between parts, on top of the bit's width
+  setup: 8.0,                // per simple part: nesting and machine setup, spread over the quantity
+  fileSetup: 15.0,           // per uploaded drawing: file check and cleanup, spread over the quantity
+  drawingFee: 0,             // once per part made without a drawing. Matt 2026-12-06: no fee, the customer approves the generated drawing in the preview. Set above 0 to charge one.
+  machineRate: 120,          // dollars per hour of cutting time
+  moveFactor: 1.15,          // extra time for ramping in, and slowing down in corners and on curves (15%)
+  rapidIpm: 1496,            // rapid moves between cuts: 38 m/min (Matt, 2026-12-05)
+  pierceMin: 0.1,            // minutes per separate cut path: plunge, lead-in, and retract
+  handling: 1.0,             // per piece: sorting and packing
+  handlingPerLb: 1.5,        // per pound of material: loading, unloading, and moving heavier sheets
+  cleanup: 0.08,             // per square inch of cut edge (length x thickness): deburring, unmasking, and light sanding
+  // Small router parts are held in the sheet with tabs, so they need extra material around them.
+  tabsUnder: 8,              // parts smaller than 8" x 8" get tabs
+  tabExtra: 1.5,             // inches added to the width and the height of a tabbed part
+  tabRemoval: 0.4,           // per tabbed piece: breaking out and sanding the tabs
+  // When an inside corner or hole is tighter than the main bit can reach, a second, smaller bit finishes it.
+  secondTool: 8.0,           // per part: bit change and setup, spread over the quantity
+  secondToolTime: 0.3,       // the cut takes 30% longer
+  minPiece: 1.5,             // no single piece costs less than this
+  breaks: [[100, 0.20], [50, 0.15], [25, 0.10], [10, 0.05]],  // [quantity of one part, discount]
+  maxQty: 500,
+  batch: 'We cut online orders once a week, grouped by material.',
+  // First-order discount (Matt asked 2026-12-06). The promotion code itself lives in Stripe (Product catalog > Coupons);
+  // this only shows it on the page. Keep the two in step.
+  welcome: { code: 'WELCOME10', percent: 10, min: 75 },
+};
+
+// Lead times, shown on the page and at checkout.
+export const LEAD = {
+  stock: { label: 'In stock', text: 'Cut in the next weekly batch. Usually ready 7–10 days after you order.', days: [7, 10] },
+  order: { label: 'Ordered in', text: 'We order this material in for your job. Usually ready in about 2–3 weeks.', days: [14, 21] },
+};
+
+// Router bits by thickness: [up to this thickness, bit diameter]. Thicker stock needs a bigger bit, which
+// is wider (more waste between parts) and can't reach corners tighter than its radius.
+export const ROUTER_BITS = [[0.26, 0.125], [0.5, 0.25], [1, 0.375]];
+export const LASER = { maxW: 31, maxL: 39, kerf: '0.008″ (0.2 mm)' };   // laser bed 39″ × 31″
+export const ROUTER = { maxW: 48, maxL: 96, minRadius: 1 / 16 };       // 4′ × 8′; anything bigger is quoted
+
+// Each material: router feed (inches per minute) and passes ([up to this thickness, number of passes]).
+// Matt's numbers (2026-12-05): wood and PVC at 400 ipm, acrylic at 150; wood 2 passes up to 1/2″ and
+// 3 passes for 3/4″ and 1″; PVC always 1 pass. Acrylic uses the same passes as wood. Each thickness: label, cost ($ per sq ft we pay), maxW x maxL (largest part,
+// inches), lbPerSqFt (for shipping and handling), and laser: true where the laser can cut it.
+// Price is the same on the laser or the router; it is always worked out for the router.
+export const MATERIALS = {
+  'acrylic-clear': {
+    priceFactor: 1.25,   // Matt 2026-12-06: still 30-40% under Prince Fabrication, so raise acrylic 25% to start
+    name: 'Clear cast acrylic', short: 'Clear acrylic', group: 'Acrylic', lead: 'stock',
+    router: { ipm: 150, passes: [[0.5, 2], [1, 3]] },
+    blurb: 'Cast, not extruded: clearer, flatter, and it laser-cuts with a glossy edge. Sheets run a little under nominal (1/4″ is 5.5 mm) and can vary up to 10%, so leave room in tight slots.',
+    edges: ['cut', 'polished'], tones: ['#dff1f6', '#b9dbe6'],
+    thicknesses: {
+      // Keys are actual thicknesses (1/4″ cast is 5.5 mm, 1″ is 24 mm). Grimco 4x8 cast sheets (Matt, 2026-12-05): 1/8″ $100, 1/4″ $187, 1/2″ $411 (drops to $275 when
+      // ordering 10 sheets at a time), 1″ $885. Cost is the sheet price divided by 32 sq ft.
+      '0.118': { label: '1/8″ (3 mm)', cost: 3.13, maxW: 30, maxL: 48, lbPerSqFt: 0.75, laser: true },
+      '0.217': { label: '1/4″ (5.5 mm)', cost: 5.84, maxW: 30, maxL: 48, lbPerSqFt: 1.5, laser: true },
+      '0.472': { pf: 1.15, label: '1/2″ (12 mm)', cost: 12.84, maxW: 48, maxL: 96, lbPerSqFt: 3.0 },
+      '0.945': { pf: 1.05, label: '1″ (24 mm)', cost: 27.66, maxW: 48, maxL: 96, lbPerSqFt: 6.2 },
+    },
+  },
+  'acrylic-black': {
+    priceFactor: 1.25,   // Matt 2026-12-06: still 30-40% under Prince Fabrication, so raise acrylic 25% to start
+    name: 'Black acrylic', short: 'Black acrylic', group: 'Acrylic', lead: 'stock',
+    router: { ipm: 150, passes: [[0.5, 2], [1, 3]] },
+    blurb: 'Gloss black cast acrylic, opaque. Engraves to a clean frosted line.',
+    edges: ['cut', 'polished'], tones: ['#2a2e33', '#111417'],
+    thicknesses: {
+      // Only 3/16″ black for now: $288 per 4x8 sheet (Matt, 2026-12-05).
+      '0.177': { label: '3/16″ (4.5 mm)', cost: 9.0, maxW: 30, maxL: 48, lbPerSqFt: 1.1, laser: true },
+    },
+  },
+  'acrylic-white': {
+    priceFactor: 1.25,   // Matt 2026-12-06: still 30-40% under Prince Fabrication, so raise acrylic 25% to start
+    name: 'White acrylic', short: 'White acrylic', group: 'Acrylic', lead: 'stock',
+    router: { ipm: 150, passes: [[0.5, 2], [1, 3]] },
+    blurb: 'Opaque white cast acrylic, for signs, letters, and light panels.',
+    edges: ['cut', 'polished'], tones: ['#fbfbfa', '#e3e6e4'],
+    thicknesses: {
+      // Only 1/8″ white for now: $125 per 4x8 sheet (Matt, 2026-12-05).
+      '0.118': { label: '1/8″ (3 mm)', cost: 3.91, maxW: 30, maxL: 48, lbPerSqFt: 0.75, laser: true },
+    },
+  },
+  'baltic-birch': {
+    name: 'Baltic birch plywood', short: 'Baltic birch', group: 'Wood', lead: 'stock',
+    router: { ipm: 400, passes: [[0.5, 2], [1, 3]] },
+    blurb: 'Void-free, many-ply birch. Strong and flat, and it takes engraving and paint well.',
+    edges: ['cut', 'sanded'], tones: ['#ecd7b4', '#d9bd8f'],
+    thicknesses: {
+      // True metric sizes (Matt, 2026-12-05), mostly 4x8 sheets. 24 mm: $215 a sheet from Atlantic,
+      // / 32 sq ft. 6.35, 12, and 18 mm are Matt-approved estimates; 9 mm is between them.
+      '0.118': { pf: 1.15, label: '3\u00a0mm (1/8″)', cost: 1.6, maxW: 48, maxL: 96, lbPerSqFt: 0.4, laser: true },   // Matt 2026-12-06: add to stock. Cost is Claude's estimate (~$51 per 4x8), unconfirmed.
+      '0.25':  { pf: 1.25, label: '6.35\u00a0mm (1/4″)', cost: 2.1, maxW: 48, maxL: 96, lbPerSqFt: 0.85, laser: true },
+      '0.354': { pf: 1.25, label: '9\u00a0mm (3/8″)', cost: 2.6, maxW: 48, maxL: 96, lbPerSqFt: 1.2 },
+      '0.472': { pf: 1.25, label: '12\u00a0mm (1/2″)', cost: 3.1, maxW: 48, maxL: 96, lbPerSqFt: 1.6 },
+      '0.709': { pf: 1.25, label: '18\u00a0mm (3/4″)', cost: 4.2, maxW: 48, maxL: 96, lbPerSqFt: 2.4 },
+      '0.945': { pf: 1.25, label: '24\u00a0mm (1″)', cost: 6.72, maxW: 48, maxL: 96, lbPerSqFt: 3.2 },
+    },
+  },
+  'acx': {
+    name: 'ACX plywood', short: 'ACX plywood', group: 'Wood', lead: 'stock',
+    router: { ipm: 400, passes: [[0.5, 2], [1, 3]] },
+    blurb: 'Cabinet-grade softwood plywood with one smooth, paintable A face and a rougher C back. Less than Baltic birch, but the core can have small voids. Router-cut only.',
+    edges: ['cut', 'sanded'], tones: ['#e8cf9f', '#cfae74'],
+    thicknesses: {
+      // Home Depot 4x8 sheet, actual 23/32″ (0.703″). $60 a sheet is Claude's estimate (2026-12-05): check the receipt.
+      '0.703': { pf: 1.25, label: '3/4″ (23/32″)', cost: 1.88, maxW: 48, maxL: 96, lbPerSqFt: 2.2 },
+    },
+  },
+  'poplar-ply': {
+    name: 'Italian poplar plywood', short: 'Poplar plywood', group: 'Wood', lead: 'stock',
+    router: { ipm: 400, passes: [[0.5, 2], [1, 3]] },
+    blurb: 'Light, flat, smooth-faced plywood with a pale, even grain. Lighter and less costly than Baltic birch. Router-cut only.',
+    edges: ['cut', 'sanded'], tones: ['#f1e3c6', '#dcc89f'],
+    thicknesses: {
+      // 5x5 sheets, so parts up to 48″ × 60″. Priced at 80% of 12 mm Baltic birch (Matt, 2026-12-05).
+      '0.472': { pf: 1.25, label: '12\u00a0mm (1/2″)', cost: 2.48, maxW: 48, maxL: 60, lbPerSqFt: 1.1 },
+    },
+  },
+  'mdf': {
+    name: 'MDF', short: 'MDF', group: 'Wood', lead: 'stock',
+    router: { ipm: 400, passes: [[0.5, 2], [1, 3]] },
+    blurb: 'Smooth, stable, and inexpensive. The best base for painted parts and templates.',
+    edges: ['cut', 'sanded'], tones: ['#c9a77c', '#b38f64'],
+    thicknesses: {
+      '0.25': { pf: 1.3, label: '1/4″ (6 mm)', cost: 1.0, maxW: 48, maxL: 96, lbPerSqFt: 1.0, laser: true },
+      '0.5':  { pf: 1.1, label: '1/2″ (12 mm)', cost: 1.4, maxW: 48, maxL: 96, lbPerSqFt: 2.0 },
+      '0.75': { pf: 1.1, label: '3/4″ (18 mm)', cost: 1.75, maxW: 48, maxL: 96, lbPerSqFt: 3.0 },
+    },
+  },
+  'pvc': {
+    name: 'White PVC board', short: 'PVC board', group: 'Plastic', lead: 'stock',
+    router: { ipm: 400, passes: [[1, 1]] },
+    blurb: 'Lightweight expanded PVC that won’t rot. Indoor and outdoor signs, letters, and trim. Router-cut only.',
+    edges: ['cut'], tones: ['#ffffff', '#eceeed'],
+    colors: ['Smooth', 'Textured'], colorLabel: 'Face',
+    thicknesses: {
+      // 4x8 sheets (Matt, 2026-12-05): Sintra 6 mm $95 and 12.7 mm $133 (better board, but not made
+      // thicker than 1/2"); Palight 19 mm $245. Cost is the sheet price divided by 32 sq ft.
+      '0.25': { pf: 1.25, label: '1/4″ (6 mm) Sintra', cost: 2.97, maxW: 48, maxL: 96, lbPerSqFt: 0.7 },
+      '0.5':  { pf: 1.25, label: '1/2″ (12.7 mm) Sintra', cost: 4.16, maxW: 48, maxL: 96, lbPerSqFt: 1.4 },
+      '0.75': { pf: 1.25, label: '3/4″ (19 mm) Palight', cost: 7.66, maxW: 48, maxL: 96, lbPerSqFt: 1.9 },
+    },
+  },
+};
+
+export const EDGES = {
+  // perIn is for 1/4" stock; thicker edges cost more in proportion.
+  cut:      { label: 'As cut', note: 'Laser or router edge, cleaned up', perIn: 0 },
+  polished: { label: 'Polished', note: 'Flame-polished to a glass-clear edge', perIn: 0.08 },
+  sanded:   { label: 'Sanded', note: 'Edges sanded smooth and eased', perIn: 0.05 },
+};
+// What a customer can do with each feature (hole, cutout, or loose line) in an uploaded drawing.
+// In an item, ops[i] goes with groups[i]: 't' cut through, 'e' engrave a line, 'v0.25' V-carve up to that deep (router), or a number: pocket that deep (inches).
+export const FEATURE_OPS = {
+  t: { label: 'Cut through' },
+  p: { label: 'Pocket', router: true },
+  e: { label: 'Engrave line', laserLabel: 'Score line' },
+  v: { label: 'V-carve', router: true },
+};
+// Engraving and V-carving (Matt, 2026-12-06): engraving runs at 100 ipm at most, with lots of starts and stops, and
+// takes programming time (and sometimes a clearance tool) that simple cutouts don't. V-carving runs at 200 ipm,
+// up to 3/4" deep; the customer picks the deepest it may go.
+export const ENGRAVE = { ipm: 100, startMin: 0.15, setup: 15 };     // setup: per part design, spread over the quantity
+export const VCARVE = { ipm: 200, stepDown: 0.25, max: 0.75, def: 0.125, depths: [0.0625, 0.125, 0.1875, 0.25, 0.375, 0.5, 0.75] };
+export function maxVcarve(thickness) { return Math.min(VCARVE.max, maxPocket(thickness)); }
+export const vDepth = (o) => (typeof o === 'string' && o[0] === 'v' ? parseFloat(o.slice(1)) || VCARVE.def : null);
+export const POCKET = { min: 1 / 32, leave: 1 / 16, stepover: 0.4, depths: [0.0625, 0.125, 0.1875, 0.25, 0.375, 0.5] };
+export function maxPocket(thickness) { return Math.round((parseFloat(thickness) - POCKET.leave) * 1000) / 1000; }
+
+export const SHAPES = {
+  rect: { label: 'Rectangle' }, rounded: { label: 'Rounded corners' }, circle: { label: 'Circle' }, oval: { label: 'Oval' },
+  polygon: { label: 'Polygon' }, star: { label: 'Star' }, heart: { label: 'Heart' },
+};
+// Polygons: 3 to 12 sides (4 is a diamond, point up). Stars: 4 to 12 points.
+export const SIDES = { polygon: [3, 12, 6], star: [4, 12, 5] };   // [min, max, default]
+export const POLY_NAMES = { 3: 'triangle', 4: 'diamond', 5: 'pentagon', 6: 'hexagon', 7: 'heptagon', 8: 'octagon', 9: 'nonagon', 10: 'decagon', 12: 'dodecagon' };
+export function shapeName(it) {
+  if (it.shape === 'polygon') return POLY_NAMES[it.sides] || `${it.sides}-sided polygon`;
+  if (it.shape === 'star') return `${it.sides}-point star`;
+  return it.shape === 'rect' ? 'rectangle' : it.shape;
+}
+
+// Outline points for polygons, stars, and hearts, stretched to fill width x height exactly
+// (x right, y down, from the top-left corner). Circles, ovals, and rectangles are drawn exactly elsewhere.
+// Height ÷ width of a figure drawn to its natural (regular) proportions, e.g. 0.866 for a flat-top hexagon.
+export function figureAspect(shape, sides) {
+  const p = figurePoints({ shape, sides });
+  if (!p) return 1;
+  const xs = p.map((q) => q[0]), ys = p.map((q) => q[1]);
+  return (Math.max(...ys) - Math.min(...ys)) / (Math.max(...xs) - Math.min(...xs));
+}
+export function shapePoints(it) {
+  const pts = figurePoints(it);
+  if (!pts) return null;
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const x0 = Math.min(...xs), y0 = Math.min(...ys), sx = it.width / (Math.max(...xs) - x0), sy = it.height / (Math.max(...ys) - y0);
+  return pts.map(([x, y]) => [(x - x0) * sx, (y - y0) * sy]);
+}
+function figurePoints(it) {
+  let pts = [];
+  if (it.shape === 'polygon' || it.shape === 'star') {
+    const n = it.sides, star = it.shape === 'star';
+    const k = star ? 2 * n : n;
+    // Point up for odd polygons, stars, and the diamond; flat top for other even polygons.
+    const rot = !star && n % 2 === 0 && n !== 4 ? Math.PI / n : 0;
+    const inner = star ? (n === 5 ? 0.42 : n === 4 ? 0.45 : 0.55) : 1;
+    for (let i = 0; i < k; i++) {
+      const a = -Math.PI / 2 + rot + (i * 2 * Math.PI) / k;
+      const r = star && i % 2 ? inner : 1;
+      pts.push([r * Math.cos(a), r * Math.sin(a)]);
+    }
+  } else if (it.shape === 'heart') {
+    for (let i = 0; i < 120; i++) {
+      const t = (i / 120) * 2 * Math.PI;
+      pts.push([16 * Math.sin(t) ** 3, -(13 * Math.cos(t) - 5 * Math.cos(2 * t) - 2 * Math.cos(3 * t) - Math.cos(4 * t))]);
+    }
+  } else return null;
+  return pts;
+}
+function polyLength(p) { let L = 0; for (let i = 0; i < p.length; i++) { const a = p[i], b = p[(i + 1) % p.length]; L += Math.hypot(b[0] - a[0], b[1] - a[1]); } return L; }
+function insidePoly(p, x, y) {
+  let c = false;
+  for (let i = 0, j = p.length - 1; i < p.length; j = i++) {
+    if ((p[i][1] > y) !== (p[j][1] > y) && x < ((p[j][0] - p[i][0]) * (y - p[i][1])) / (p[j][1] - p[i][1]) + p[i][0]) c = !c;
+  }
+  return c;
+}
+function distToPoly(p, x, y) {
+  let d = Infinity;
+  for (let i = 0; i < p.length; i++) {
+    const [ax, ay] = p[i], [bx, by] = p[(i + 1) % p.length], dx = bx - ax, dy = by - ay;
+    const t = Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1)));
+    d = Math.min(d, Math.hypot(x - ax - t * dx, y - ay - t * dy));
+  }
+  return d;
+}
+export const HOLE_LAYOUTS = {
+  none:    { label: 'No holes', count: 0, desc: '' },
+  center:  { label: '1 in the center', count: 1, desc: '1 hole in the center' },
+  top1:    { label: '1 at the top', count: 1, desc: '1 hole at the top' },
+  top2:    { label: '2 at the top', count: 2, desc: '2 holes at the top' },
+  corners: { label: '4 in the corners', count: 4, desc: '4 holes in the corners' },
+};
+// Common hole sizes, offered as suggestions; any size from 1/8″ up is allowed if it fits the part.
+export const HOLE_SIZES = { '0.125': '1/8″', '0.1875': '3/16″', '0.25': '1/4″', '0.375': '3/8″', '0.5': '1/2″', '1': '1″', '2': '2″' };
+export const HOLE_MIN = 0.125;
+export const HOLE_EDGE = 0.25;   // solid material left between a hole and the outside edge
+
+// Where the holes go on a simple part, as [x, y] centers in inches from the top-left corner.
+// Used by the order page, the server, and the cut file, so they always agree.
+export function autoInset(it) { return Math.max(0.5, Math.min(1, Math.min(it.width, it.height) * 0.08), (parseFloat(it.holeSize) || 0) / 2 + 0.375); }
+export const INSET_SHAPES = ['rect', 'rounded'];   // shapes where the customer can set how far holes sit from the edge
+export function holeSpots(it) {
+  const w = it.width, h = it.height, r = (parseFloat(it.holeSize) || 0) / 2;
+  // Corner and top holes sit this far in from the edges (to the hole's center); the customer can set it.
+  const inset = it.holeInset > 0 ? it.holeInset : autoInset(it);
+  const round = it.shape === 'circle' || it.shape === 'oval';
+  if (shapePoints(it)) {
+    // Polygons, stars, and hearts: holes go inside the shape, toward the middle.
+    const cy = it.shape === 'heart' ? h * 0.45 : it.shape === 'polygon' && it.sides === 3 ? h * 0.62 : h / 2;
+    switch (it.holes) {
+      case 'center': return [[w / 2, cy]];
+      case 'top1': return [[w / 2, it.shape === 'heart' ? h * 0.4 : h * 0.3]];
+      case 'top2': return it.shape === 'heart' ? [[w * 0.3, h * 0.3], [w * 0.7, h * 0.3]] : [[w * 0.35, cy - h * 0.12], [w * 0.65, cy - h * 0.12]];
+      case 'corners': return [[w * 0.35, cy - h * 0.12], [w * 0.65, cy - h * 0.12], [w * 0.35, cy + h * 0.12], [w * 0.65, cy + h * 0.12]];
+      default: return [];
+    }
+  }
+  switch (it.holes) {
+    case 'center': return [[w / 2, h / 2]];
+    case 'top1': return round ? [[w / 2, Math.max(h * 0.18, r + 0.4)]] : [[w / 2, inset]];
+    case 'top2': return round ? [[w * 0.3, h * 0.25], [w * 0.7, h * 0.25]] : [[inset, inset], [w - inset, inset]];
+    case 'corners': return round
+      ? [45, 135, 225, 315].map((a) => [w / 2 + Math.cos(a * Math.PI / 180) * w * 0.34, h / 2 + Math.sin(a * Math.PI / 180) * h * 0.34])
+      : [[inset, inset], [w - inset, inset], [inset, h - inset], [w - inset, h - inset]];
+    default: return [];
+  }
+}
+// True if every hole sits inside the part with HOLE_EDGE of material around it (and holes don't overlap).
+function holesFit(it) {
+  const r = parseFloat(it.holeSize) / 2, e = HOLE_EDGE, w = it.width, h = it.height;
+  const spots = holeSpots(it);
+  const poly = shapePoints(it);
+  for (const [x, y] of spots) {
+    if (poly) { if (!insidePoly(poly, x, y) || distToPoly(poly, x, y) < r + e - 1e-9) return false; }
+    else if (it.shape === 'circle' || it.shape === 'oval') {
+      const a = w / 2 - e - r, b = h / 2 - e - r;
+      if (a <= 0 || b <= 0 || ((x - w / 2) / a) ** 2 + ((y - h / 2) / b) ** 2 > 1 + 1e-9) return false;
+    } else if (x - r < e - 1e-9 || y - r < e - 1e-9 || x + r > w - e + 1e-9 || y + r > h - e + 1e-9) return false;
+  }
+  for (let i = 0; i < spots.length; i++) for (let j = i + 1; j < spots.length; j++)
+    if (Math.hypot(spots[i][0] - spots[j][0], spots[i][1] - spots[j][1]) < 2 * r + e) return false;
+  return true;
+}
+
+// Pickup is always offered. Shipping is offered only when enabled and when every part fits flat in
+// one of the boxes below (the smallest box that fits is used), up to maxLb. No local delivery online.
+export const SHIPPING = {
+  pickup:   { label: 'Pickup at the shop, 30 Crispell Lane, New Paltz', amount: 0 },
+  ups: {
+    enabled: true,           // set to false to offer only pickup
+    label: 'Shipping',
+    perLb: 0.6,
+    maxLb: 50,
+    // Four box sizes. Each holds parts up to l x w lying flat; price is a flat rate for that box
+    // (estimates: compare against real labels in Pirate Ship and adjust). The smallest box that fits is used.
+    boxes: [
+      { name: 'Mailer', l: 12, w: 9, price: 9, maxLb: 5 },         // padded flat mailer, USPS Ground Advantage
+      { name: 'Small box', l: 18, w: 12, price: 15, maxLb: 20 },
+      { name: 'Medium box', l: 24, w: 24, price: 26, maxLb: 40 },
+      { name: 'Large box', l: 36, w: 24, price: 42, maxLb: 50 },
+    ],
+    days: [3, 5],            // transit days, added to the lead time
+  },
+};
+
+const round2 = (n) => Math.round(n * 100) / 100;
+const num = (v) => (typeof v === 'number' ? v : parseFloat(v));
+
+// Check one part and fill in defaults. Returns { ok, item, errors }.
+export function normalize(raw) {
+  const errors = [];
+  const r = raw || {};
+  const mat = MATERIALS[r.material];
+  if (!mat) return { ok: false, errors: ['Pick a material.'] };
+  const th = mat.thicknesses[r.thickness];
+  if (!th) return { ok: false, errors: ['Pick a thickness.'] };
+  const kind = r.kind === 'file' ? 'file' : 'shape';
+  const color = mat.colors ? (mat.colors.includes(r.color) ? r.color : mat.colors[0]) : '';
+  const edge = mat.edges.includes(r.edge) ? r.edge : mat.edges[0];
+  let qty = Math.floor(num(r.qty));
+  if (!(qty >= 1)) qty = 1;
+  if (qty > SHOP.maxQty) errors.push(`For more than ${SHOP.maxQty} pieces, ask for a quote.`);
+  const note = typeof r.note === 'string' ? r.note.slice(0, 200) : '';
+  const process = r.process === 'laser' && th.laser ? 'laser' : 'router';
+  const base = { kind, material: r.material, thickness: r.thickness, process, color, edge, qty, note };
+  const fits = (w, h) => {
+    const lo = Math.min(w, h), hi = Math.max(w, h);
+    const lim = maxSize(mat, th, process);
+    if (lo > lim.w || hi > lim.l) errors.push(process === 'laser' && lo <= Math.min(th.maxW, ROUTER.maxW) && hi <= Math.min(th.maxL, ROUTER.maxL)
+      ? `The laser takes parts up to ${lim.w}″ × ${lim.l}″. Pick the router for this size.`
+      : `${th.label.split(' ')[0]} ${mat.short} goes up to ${lim.w}″ × ${lim.l}″ online. Larger parts are quoted: send us the drawing.`);
+    if (lo < 0.25) errors.push('Parts must be at least 1/4″ across.');
+  };
+
+  if (kind === 'file') {
+    const width = round2(num(r.width)), height = round2(num(r.height)), cutLength = round2(num(r.cutLength));
+    const pierces = Math.max(1, Math.floor(num(r.pierces)) || 1);
+    if (!(width > 0 && height > 0 && cutLength > 0)) errors.push('We could not measure this drawing.');
+    else fits(width, height);
+    const fileName = String(r.fileName || 'drawing').replace(/[^\w.() -]+/g, '_').slice(0, 80);
+    const fileId = typeof r.fileId === 'string' && /^[a-z0-9-]{8,64}$/.test(r.fileId) ? r.fileId : '';
+    const units = typeof r.units === 'string' ? r.units.slice(0, 8) : 'auto';
+    const ir = num(r.insideRadius);
+    const insideRadius = ir >= 0 ? Math.round(ir * 1000) / 1000 : null;
+    const groups = (Array.isArray(r.groups) ? r.groups : []).slice(0, 150).map((g) => ({
+      closed: !!(g && g.closed), n: Math.max(1, Math.floor(num(g && g.n)) || 1),
+      w: Math.max(0, num(g && g.w) || 0), h: Math.max(0, num(g && g.h) || 0), len: Math.max(0, num(g && g.len) || 0), area: Math.max(0, num(g && g.area) || 0),
+    }));
+    const deep = maxPocket(r.thickness);
+    let badDepth = false, laserPocket = false, laserV = false, badV = 0;
+    const ops = groups.map((g, i) => {
+      const o = Array.isArray(r.ops) ? r.ops[i] : 't';
+      if (o === 'e') return 'e';
+      if (typeof o === 'string' && /^v[0-9.]*$/.test(o)) {
+        if (process === 'laser') { laserV = true; return 'e'; }
+        const vmax = maxVcarve(r.thickness), d = Math.round((parseFloat(o.slice(1)) || VCARVE.def) * 10000) / 10000;
+        if (!(d >= POCKET.min) || d > vmax + 2e-3) { badV = vmax; return `v${Math.min(Math.max(d || POCKET.min, POCKET.min), vmax)}`; }
+        return `v${d}`;
+      }
+      if (typeof o === 'number' || (typeof o === 'string' && /^[0-9.]+$/.test(o))) {
+        const d = Math.round(num(o) * 1000) / 1000;
+        if (!g.closed) return 'e';
+        if (process === 'laser') { laserPocket = true; return 't'; }
+        if (!(d >= POCKET.min) || d > deep) { badDepth = true; return Math.min(Math.max(d || POCKET.min, POCKET.min), deep); }
+        return d;
+      }
+      return 't';
+    });
+    if (badDepth) errors.push(`Pockets in ${th.label.split(' ')[0]} stock can be ${fmtFrac(POCKET.min)} to ${fmtFrac(deep)} deep.`);
+    if (badV) errors.push(`V-carving in ${th.label.split(' ')[0]} stock can go ${fmtFrac(POCKET.min)} to ${fmtFrac(badV)} deep.`);
+    if (laserV) errors.push('V-carving is done on the router. Pick the router, or set those features to score or cut through.');
+    if (laserPocket) errors.push('Pockets are cut on the router. Pick the router, or set those features to cut through.');
+    return { ok: errors.length === 0, errors, item: { ...base, fileId, fileName, units, width, height, cutLength, pierces, insideRadius, groups, ops } };
+  }
+
+  const shape = SHAPES[r.shape] ? r.shape : 'rect';
+  let w = num(r.width), h = num(shape === 'circle' ? r.width : r.height);
+  if (!(w > 0) || !(h > 0)) { errors.push('Enter a width and height.'); w = w > 0 ? w : 0; h = h > 0 ? h : 0; }
+  w = round2(w); h = round2(h);
+  if (w > 0 && h > 0) fits(w, h);
+  const lo = Math.min(w, h);
+  let radius = 0;
+  if (shape === 'rounded') { radius = num(r.radius); if (!(radius > 0)) radius = 0.5; radius = Math.min(round2(radius), lo / 2); }
+  let sides = 0;
+  if (SIDES[shape]) { const [a, b, d] = SIDES[shape]; sides = Math.round(num(r.sides)); if (!(sides >= a && sides <= b)) sides = d; }
+  const holes = HOLE_LAYOUTS[r.holes] ? r.holes : 'none';
+  let hs = Math.round(num(r.holeSize) * 10000) / 10000;
+  if (!(hs > 0)) hs = 0.1875;
+  if (holes !== 'none' && hs < HOLE_MIN) errors.push(`Holes can be ${fmtFrac(HOLE_MIN)} or bigger.`);
+  const holeSize = String(Math.max(hs, HOLE_MIN));
+  let holeInset = 0;
+  if (INSET_SHAPES.includes(shape) && holes !== 'none' && holes !== 'center') { const v = num(r.holeInset); if (v > 0) holeInset = Math.round(v * 10000) / 10000; }
+  const item = { ...base, shape, width: w, height: shape === 'circle' ? w : h, radius, sides, holes, holeSize, holeInset };
+  if (holeInset && holeInset > Math.min(w, h) / 2 - hs / 2) errors.push(`Holes ${fmtFrac(holeInset)} from the edge would pass the middle of this part. Use a smaller distance.`);
+  else if (holes !== 'none' && w > 0 && h > 0 && !holesFit(item)) errors.push(`${holes === 'center' ? 'That hole doesn’t' : 'Those holes don’t'} fit with at least ${fmtFrac(HOLE_EDGE)} of material around ${holes === 'center' ? 'it' : 'them'}. Try a smaller hole or a bigger part.`);
+  return { ok: errors.length === 0, errors, item };
+}
+
+// Outside edge length of a part, in inches (for a drawing, every cut path).
+export function perimeter(it) {
+  if (it.kind === 'file') return it.cutLength;
+  if (it.shape === 'circle') return Math.PI * it.width;
+  const poly = shapePoints(it);
+  if (poly) return polyLength(poly);
+  if (it.shape === 'oval') { const a = it.width / 2, b = it.height / 2; return Math.PI * (3 * (a + b) - Math.sqrt((3 * a + b) * (a + 3 * b))); }
+  const p = 2 * (it.width + it.height);
+  return it.shape === 'rounded' ? p - it.radius * (8 - 2 * Math.PI) : p;
+}
+
+// Largest part for a material, thickness, and machine.
+export function maxSize(mat, th, process) {
+  const w = Math.min(th.maxW, ROUTER.maxW), l = Math.min(th.maxL, ROUTER.maxL);
+  return process === 'laser' ? { w: Math.min(w, LASER.maxW), l: Math.min(l, LASER.maxL) } : { w, l };
+}
+
+// How many passes the router takes to cut this deep in this material.
+export function passesFor(mat, depth) {
+  const p = mat.router.passes;
+  return (p.find(([upTo]) => depth <= upTo + 1e-6) || p[p.length - 1])[1];
+}
+// Pockets: 1 pass up to 1/4″ deep, then the same passes as a through cut (always 1 in PVC).
+export function pocketPasses(mat, depth) { return depth <= 0.25 + 1e-6 ? 1 : passesFor(mat, depth); }
+// Pockets use the same bit as the outline unless the pocket is narrower than twice the bit; then the
+// biggest bit that fits, down to 1/8″.
+export function pocketBit(plan, g) {
+  const narrow = Math.min(g.w || 0, g.h || 0);
+  const fits = ROUTER_BITS.map(([, b]) => b).filter((b) => b <= plan.bit && 2 * b <= narrow + 1e-6);
+  return fits.length ? Math.max(...fits) : ROUTER_BITS[0][1];
+}
+
+// The router bit for a thickness, how many passes it takes, and whether a second, smaller bit is needed.
+export function routerPlan(it) {
+  const mat = MATERIALS[it.material], t = parseFloat(it.thickness);
+  const bit = (ROUTER_BITS.find(([upTo]) => t <= upTo) || ROUTER_BITS[ROUTER_BITS.length - 1])[1];
+  const passes = passesFor(mat, t);
+  const small = ROUTER_BITS[0][1];
+  let tight;
+  if (it.kind === 'file') tight = it.insideRadius != null && it.insideRadius < bit / 2 - 1e-6;
+  else tight = HOLE_LAYOUTS[it.holes].count > 0 && parseFloat(it.holeSize) < bit;
+  return { bit, passes, secondBit: tight && bit > small ? small : 0, tabs: Math.max(it.width, it.height) < SHOP.tabsUnder };
+}
+
+// Material markup for a sheet cost per sq ft: 2.2x up to $5, sliding to 1.5x at $12 and above.
+export function markupFor(cost) {
+  const [[c0, m0], [c1, m1]] = SHOP.markupTaper;
+  if (cost <= c0) return m0;
+  if (cost >= c1) return m1;
+  return m0 + (m1 - m0) * (cost - c0) / (c1 - c0);
+}
+
+export function priceItem(it, floor = true) {
+  const mat = MATERIALS[it.material], th = mat.thicknesses[it.thickness];
+  const t = parseFloat(it.thickness);
+  const plan = routerPlan(it);
+  // Material: the part plus the space around it (bit width and a gap), plus tab material on small parts.
+  const extra = plan.bit + SHOP.gap + (plan.tabs ? SHOP.tabExtra : 0);
+  const sqft = ((it.width + extra) * (it.height + extra)) / 144;
+  const material = sqft * th.cost * (1 + SHOP.waste) * markupFor(th.cost);
+  // Machine time: every pass around every cut path, slower in hard or thick stock, plus pierces.
+  let cutLen, pierces, setupFee;
+  let featureMin = 0, carving = false;
+  if (it.kind === 'file') {
+    cutLen = it.cutLength; pierces = it.pierces; setupFee = SHOP.fileSetup;
+    // Features set to pocket or engrave are not cut through: take them out of the through-cut, then add their own time.
+    (it.groups || []).forEach((g, i) => {
+      const o = (it.ops || [])[i];
+      if (o === undefined || o === 't') return;
+      cutLen -= g.len * g.n;
+      if (o === 'e') { featureMin += g.n * (g.len / ENGRAVE.ipm * SHOP.moveFactor + ENGRAVE.startMin); carving = true; }
+      else if (vDepth(o)) {
+        const passes = Math.ceil(vDepth(o) / VCARVE.stepDown - 1e-9);
+        featureMin += g.n * (g.len * passes / VCARVE.ipm * SHOP.moveFactor + ENGRAVE.startMin); carving = true;
+      }
+      else {
+        // Clearing a pocket: its area divided by the stepover, plus one lap around the edge, on every pass.
+        const pb = pocketBit(plan, g), passes = pocketPasses(mat, o);
+        featureMin += g.n * ((g.area / (pb * POCKET.stepover) + g.len) * passes / mat.router.ipm) * SHOP.moveFactor;
+      }
+    });
+    cutLen = Math.max(cutLen, 0);
+    if (carving) setupFee += ENGRAVE.setup;   // programming the engraving or V-carve toolpaths
+  }
+  else {
+    const holeCount = HOLE_LAYOUTS[it.holes].count;
+    cutLen = perimeter(it) + holeCount * Math.PI * parseFloat(it.holeSize);
+    pierces = 1 + holeCount; setupFee = SHOP.setup;
+  }
+  let cutMin = (cutLen * plan.passes / mat.router.ipm) * SHOP.moveFactor;
+  if (plan.secondBit) cutMin *= 1 + SHOP.secondToolTime;
+  // Each separate cut path: a plunge, lead-in, and retract, plus a rapid move of about half the part's diagonal.
+  const pierceMin = pierces * SHOP.pierceMin;
+  const rapidMin = pierces * (Math.hypot(it.width, it.height) / 2) / SHOP.rapidIpm;
+  const minutes = cutMin + featureMin + pierceMin + rapidMin;
+  const cutting = minutes * SHOP.machineRate / 60;
+  // Finishing: cleaning up the cut edge grows with how thick it is; tabs have to be broken out and sanded.
+  const cleanup = cutLen * t * SHOP.cleanup + (plan.tabs ? SHOP.tabRemoval : 0);
+  const edge = perimeter(it) * EDGES[it.edge].perIn * Math.max(1, t / 0.25);
+  const partLb = (it.width * it.height / 144) * th.lbPerSqFt;
+  const handling = SHOP.handling + partLb * SHOP.handlingPerLb;
+  const setup = (setupFee + (plan.secondBit ? SHOP.secondTool : 0)) / it.qty;
+  let base = Math.max(SHOP.minPiece, material + cutting + cleanup + edge + handling + setup) * (mat.priceFactor || 1) * (th.pf || 1);   // pf: per-thickness price adjustment (Matt 2026-12-06, after the competitor study)
+  // Small router parts get tabs and cost more, so a part just over the tab size could cost less than one just under it.
+  // Keep prices from dropping as a part grows: a narrow part never costs less than the same part shortened to just
+  // under the tab size (a 1 1/4" x 8" strip costs at least what a 1 1/4" x 7.99" strip does, an 8" x 8" at least a 7.99" x 7.99").
+  if (floor && !plan.tabs && it.process !== 'laser') {
+    const L = SHOP.tabsUnder - 0.01;
+    const smaller = { ...it, width: Math.min(it.width, L), height: Math.min(it.height, L) };
+    base = Math.max(base, priceItem(smaller, false).listUnit);
+  }
+  const brk = SHOP.breaks.find(([q]) => it.qty >= q);
+  const discount = brk ? brk[1] : 0;
+  const unit = round2(base * (1 - discount));
+  return {
+    unit, total: round2(unit * it.qty), discount, listUnit: round2(base),
+    weightLb: round2(partLb * it.qty), plan,
+    minutes: { cut: round2(cutMin), features: round2(featureMin), pierces: round2(pierceMin), rapids: round2(rapidMin), total: round2(minutes) },
+    parts: { material: round2(material), cutting: round2(cutting), cleanup: round2(cleanup), edge: round2(edge), handling: round2(handling), setup: round2(setup) },
+  };
+}
+
+// 0.125 -> 1/8″, 1.5 -> 1 1/2″; anything that isn't a 64th falls back to decimals.
+export function fmtFrac(n) {
+  const t = Math.round(n * 64);
+  if (Math.abs(t / 64 - n) > 1e-4 || n <= 0) return fmtIn(n);
+  const whole = Math.floor(t / 64); let num = t % 64, den = 64;
+  while (num && num % 2 === 0) { num /= 2; den /= 2; }
+  return (whole ? whole + (num ? ' ' : '') : '') + (num ? `${num}/${den}` : '') + '″';
+}
+export function fmtIn(n) { return (Math.round(n * 100) / 100).toString() + '″'; }
+
+// One line describing a part, used in the cart, at checkout, and in the order email.
+export function describe(it) {
+  const mat = MATERIALS[it.material], th = mat.thicknesses[it.thickness];
+  const bits = [`${th.label.split(' ')[0]} ${mat.short}${it.color ? ` (${it.color.toLowerCase()})` : ''}, ${it.process === 'laser' ? 'laser' : 'router'}-cut`];
+  if (it.kind === 'file') {
+    bits.push(`${it.fileName}, ${fmtIn(it.width)} × ${fmtIn(it.height)}`);
+    const pk = {}, eng = [0], vc = [0];
+    (it.groups || []).forEach((g, i) => { const o = (it.ops || [])[i]; if (o === 'e') eng[0] += g.n; else if (vDepth(o)) vc[0] += g.n; else if (typeof o === 'number') pk[o] = (pk[o] || 0) + g.n; });
+    for (const [d, n] of Object.entries(pk)) bits.push(`${n} pocket${n > 1 ? 's' : ''} ${fmtFrac(+d)} deep`);
+    if (eng[0]) bits.push(`${eng[0]} engraved line${eng[0] > 1 ? 's' : ''}`);
+    if (vc[0]) { const dm = Math.max(...(it.ops || []).map((o) => vDepth(o) || 0)); bits.push(`${vc[0]} V-carved feature${vc[0] > 1 ? 's' : ''} up to ${fmtFrac(dm)} deep`); }
+  }
+  else {
+    bits.push(it.shape === 'circle' ? `${fmtIn(it.width)} circle` : `${fmtIn(it.width)} × ${fmtIn(it.height)}${shapePoints(it) ? ' ' + shapeName(it) : it.shape === 'oval' ? ' oval' : it.shape === 'rounded' ? `, ${fmtIn(it.radius)} corners` : ''}`);
+    if (it.holes !== 'none') bits.push(`${HOLE_LAYOUTS[it.holes].desc} (${fmtFrac(parseFloat(it.holeSize))}${it.holeInset ? `, centers ${fmtFrac(it.holeInset)} from the edge` : ''})`);
+  }
+  if (it.edge !== 'cut') bits.push(`${EDGES[it.edge].label.toLowerCase()} edges`);
+  return bits.join(', ');
+}
+
+// The box UPS would use for these parts, or null if they can't ship.
+export function pickBox(lines) {
+  const ups = SHIPPING.ups;
+  const weight = lines.reduce((s, l) => s + l.weightLb, 0);
+  if (!lines.length || weight > ups.maxLb) return null;
+  const box = ups.boxes.find((b) => weight <= (b.maxLb || ups.maxLb) && lines.every((l) => Math.max(l.item.width, l.item.height) <= b.l && Math.min(l.item.width, l.item.height) <= b.w));
+  return box ? { ...box, amount: round2(box.price + ups.perLb * Math.ceil(weight)) } : null;
+}
+
+// Price a whole cart: lines, subtotal, weight, lead time, and the pickup or shipping choices that apply.
+export function priceCart(rawItems) {
+  const lines = [], errors = [];
+  let subtotal = 0, weight = 0;
+  (Array.isArray(rawItems) ? rawItems : []).slice(0, 25).forEach((raw, i) => {
+    const n = normalize(raw);
+    if (!n.ok) { errors.push(`Part ${i + 1}: ${n.errors.join(' ')}`); return; }
+    const p = priceItem(n.item);
+    lines.push({ item: n.item, ...p, text: describe(n.item), lead: MATERIALS[n.item.material].lead });
+    subtotal += p.total; weight += p.weightLb;
+  });
+  subtotal = round2(subtotal);
+  // Parts made without a drawing pay a one-time fee per design for drawing and checking the cut file.
+  const partsTotal = subtotal;
+  const drawings = lines.filter((l) => l.item.kind !== 'file').length;
+  const drawingFee = round2(drawings * SHOP.drawingFee);
+  // Small orders are charged the minimum instead of being turned away.
+  const minimumCharge = lines.length && partsTotal + drawingFee < SHOP.orderMinimum ? round2(SHOP.orderMinimum - partsTotal - drawingFee) : 0;
+  subtotal = round2(partsTotal + drawingFee + minimumCharge);
+  const lead = lines.some((l) => l.lead === 'order') ? LEAD.order : LEAD.stock;
+  const shipping = [
+    { id: 'pickup', label: SHIPPING.pickup.label, amount: 0, days: lead.days },
+  ];
+  const box = SHIPPING.ups.enabled ? pickBox(lines) : null;
+  if (box) shipping.push({ id: 'ups', label: `${SHIPPING.ups.label} (${box.name.toLowerCase()})`, amount: box.amount, box: { name: box.name, l: box.l, w: box.w }, days: [lead.days[0] + SHIPPING.ups.days[0], lead.days[1] + SHIPPING.ups.days[1]] });
+  return { lines, errors, subtotal, weightLb: round2(weight), lead, shipping, upsEnabled: SHIPPING.ups.enabled, partsTotal, drawings, drawingFee, minimumCharge, belowMinimum: false };
+}

@@ -9,3 +9,4 @@ Every page at the top of this repository is built from these files. Edit them he
 - `panels.template.html` plus `generators/panels-data.json` make the wall panel catalog page (54 designs).
 - `generators/` holds the scripts that wrote the client stories, the projects page, and the panel page, and that sized the photos. They were run from a working folder where this `src/` sits next to a `preview/` copy of the site, so run them from that layout or adjust the paths at their top.
 - Copy rule: use the Oxford comma everywhere.
+- `pages/custom-cut.html` is the online ordering page (the "Instant price tool"; the homepage hero hands it a dropped drawing through sessionStorage or a typed request as `?ask=`). Its scripts and prices live in `../shop/`, and the server that takes payment is in `../worker/` (setup steps in `../worker/README.md`).

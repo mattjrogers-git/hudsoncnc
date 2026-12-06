@@ -4,3 +4,25 @@ import { initHero } from './hero.js';
 const el = document.getElementById('story');
 initHero(el, { badgeUrl: 'badge.svg', routerUrl: 'router-model.json' }).catch((e) => { console.error(e); el.classList.add('no-webgl'); });
 </script>
+<script>
+// Instant price tool in the hero: a dropped or chosen SVG/DXF is passed to custom-cut.html in sessionStorage
+// (the shop reads it once on load); a typed request goes as ?ask= through the form's normal GET.
+{
+  const drop = document.getElementById('qdrop'), input = document.getElementById('qfile'), bad = document.getElementById('qbad');
+  const fail = (msg) => { bad.textContent = msg; bad.hidden = false; };
+  const send = async (file) => {
+    bad.hidden = true;
+    if (!file) return;
+    if (!/\.(svg|dxf)$/i.test(file.name)) return fail('The instant price tool reads SVG and DXF files. For PDF, AI, DWG, or STEP files, start a project and we’ll quote it.');
+    if (file.size > 4 * 1024 * 1024) return fail('That file is over 4 MB. Simplify it, or start a project and send it for a quote.');
+    try { sessionStorage.setItem('hvcnc-quote', JSON.stringify({ kind: 'file', name: file.name, text: await file.text() })); }
+    catch { return fail('Your browser wouldn’t pass the file along. Open the instant price tool and upload it there.'); }
+    location.href = 'custom-cut.html#build';
+  };
+  input.addEventListener('change', () => send(input.files[0]));
+  ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, () => drop.classList.remove('over')));
+  drop.addEventListener('drop', (e) => { e.preventDefault(); send(e.dataTransfer.files[0]); });
+  document.getElementById('qask').addEventListener('submit', (e) => { if (!document.getElementById('qtext').value.trim()) { e.preventDefault(); location.href = 'custom-cut.html#build'; } });
+}
+</script>

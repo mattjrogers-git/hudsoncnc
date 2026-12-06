@@ -1,0 +1,326 @@
+// Hudson Valley CNC: the small server behind custom-cut.html.
+// Cloudflare serves every page and image of the site as static files; this Worker only answers /api/*.
+//
+//   POST /api/upload          store an uploaded SVG or DXF in R2, after checking it can be measured
+//   POST /api/checkout        re-price the order from shop/pricing.js and open a Stripe Checkout page
+//   POST /api/stripe-webhook  when a payment completes, email the shop the order and its drawings
+//   GET  /api/file/:id        a signed download link for an uploaded drawing (used in the order email)
+//   /admin/...                the shop's private order pages and weekly batch files (worker/admin.js)
+//
+// Setup is in worker/README.md.
+import { EmailMessage } from 'cloudflare:email';
+import { priceCart, SHOP, MATERIALS, LEAD } from '../shop/pricing.js';
+import { parseDrawing, measure } from '../shop/drawing.js';
+import { admin } from './admin.js';
+
+const MAX_UPLOAD = 5 * 1024 * 1024;
+const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+const money = (n) => '$' + n.toFixed(2);
+
+export default {
+  async fetch(request, env) {
+    const url = new URL(request.url);
+    const p = url.pathname;
+    try {
+      if (p === '/api/upload' && request.method === 'POST') return await upload(request, env);
+      if (p === '/api/checkout' && request.method === 'POST') return await checkout(request, env, url);
+      if (p === '/api/stripe-webhook' && request.method === 'POST') return await webhook(request, env, url);
+      if (p.startsWith('/api/file/') && request.method === 'GET') return await download(env, url);
+      if (p.startsWith('/api/')) return json({ error: 'Not found.' }, 404);
+      if (p === '/admin' || p.startsWith('/admin/')) return await admin(request, env, url);
+    } catch (e) {
+      console.log('error', p, e && e.stack || e);
+      return json({ error: 'Something went wrong. Please try again, or send the order as a quote request.' }, 500);
+    }
+    return env.ASSETS.fetch(request);
+  },
+};
+
+// Links in emails and Stripe pages point at SITE_URL, except while testing on the *.workers.dev address,
+// where they point back at that address.
+const siteUrl = (env, url) => (url.hostname.endsWith('.workers.dev') || !env.SITE_URL ? url.origin : env.SITE_URL).replace(/\/$/, '');
+
+// ---------- uploads ----------
+async function upload(request, env) {
+  if (!env.FILES) return json({ error: 'not_configured' }, 503);
+  const name = decodeURIComponent(request.headers.get('x-file-name') || 'drawing').replace(/[^\w.() -]+/g, '_').slice(0, 80);
+  const ext = (name.split('.').pop() || '').toLowerCase();
+  if (!['svg', 'dxf'].includes(ext)) return json({ error: 'Upload an SVG or DXF file.' }, 400);
+  const len = +request.headers.get('content-length') || 0;
+  if (len > MAX_UPLOAD) return json({ error: 'Files up to 5 MB, please.' }, 413);
+  const text = await request.text();
+  if (text.length > MAX_UPLOAD) return json({ error: 'Files up to 5 MB, please.' }, 413);
+  let m;
+  try { m = measure(parseDrawing(text, name), 'auto'); } catch { return json({ error: 'We could not read this file. Save it as SVG or DXF and try again.' }, 400); }
+  if (!m.contours.length) return json({ error: 'We could not find any cut lines in this file.' }, 400);
+  const id = crypto.randomUUID();
+  await env.FILES.put(`uploads/${id}`, text, {
+    httpMetadata: { contentType: ext === 'svg' ? 'image/svg+xml' : 'application/dxf' },
+    customMetadata: { name, uploaded: new Date().toISOString() },
+  });
+  return json({ id });
+}
+
+// Re-measure uploaded drawings from the stored file, so sizes and cut lengths can't be edited in the browser.
+async function remeasure(items, env) {
+  const out = [];
+  for (const raw of Array.isArray(items) ? items.slice(0, 25) : []) {
+    if (raw && raw.kind === 'file') {
+      if (!raw.fileId || !env.FILES) throw new Error('missing_file');
+      const obj = await env.FILES.get(`uploads/${raw.fileId}`);
+      if (!obj) throw new Error('missing_file');
+      const m = measure(parseDrawing(await obj.text(), obj.customMetadata && obj.customMetadata.name || raw.fileName), raw.units || 'auto');
+      out.push({ ...raw, fileName: (obj.customMetadata && obj.customMetadata.name) || raw.fileName, width: m.width, height: m.height, cutLength: m.cutLength, pierces: m.pierces, insideRadius: m.insideRadius, groups: m.groups });
+    } else out.push(raw);
+  }
+  return out;
+}
+
+// A short order number for people: HV-261205-1A2F (date and the start of the order's id).
+const orderNumber = (ref) => `HV-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${ref.slice(0, 4).toUpperCase()}`;
+
+// ---------- checkout ----------
+async function checkout(request, env, url) {
+  if (!stripeKey(env, url)) return json({ error: 'not_configured' }, 503);
+  let body;
+  try { body = await request.json(); } catch { return json({ error: 'Bad request.' }, 400); }
+  let items;
+  try { items = await remeasure(body && body.items, env); } catch { return json({ error: 'One of your drawings is missing. Remove it and upload it again.' }, 400); }
+  const cart = priceCart(items);
+  if (cart.errors.length) return json({ error: cart.errors.join(' ') }, 400);
+  if (!cart.lines.length) return json({ error: 'Your order is empty.' }, 400);
+  const way = cart.shipping.find((s) => s.id === (body && body.delivery));
+  if (!way) return json({ error: 'Pick pickup or shipping.' }, 400);
+
+  const site = siteUrl(env, url);
+  const ref = crypto.randomUUID();
+  const f = new URLSearchParams();
+  f.append('mode', 'payment');
+  f.append('client_reference_id', ref);
+  f.append('success_url', `${site}/order-thanks.html?session_id={CHECKOUT_SESSION_ID}`);
+  f.append('cancel_url', `${site}/custom-cut.html#cart`);
+  f.append('billing_address_collection', 'auto');
+  f.append('phone_number_collection[enabled]', 'true');
+  if (way.id !== 'pickup') f.append('shipping_address_collection[allowed_countries][0]', 'US');
+  f.append('custom_text[submit][message]', `${SHOP.batch} ${cart.lead.text} We check every file before cutting and will email you if anything needs a second look.`);
+  f.append('custom_fields[0][key]', 'notes');
+  f.append('custom_fields[0][label][type]', 'custom');
+  f.append('custom_fields[0][label][custom]', 'Notes for the shop (optional)');
+  f.append('custom_fields[0][type]', 'text');
+  f.append('custom_fields[0][optional]', 'true');
+  // Sales tax through Stripe Tax: STRIPE_AUTOMATIC_TAX_LIVE for real orders on hudsoncnc.com, STRIPE_AUTOMATIC_TAX for the
+  // test site (only turn that on once New York is also registered in the sandbox's tax settings).
+  const tax = (isLive(env, url) ? env.STRIPE_AUTOMATIC_TAX_LIVE : env.STRIPE_AUTOMATIC_TAX) === 'true';
+  if (tax) f.append('automatic_tax[enabled]', 'true');
+  f.append('allow_promotion_codes', 'true');   // the first-order code (SHOP.welcome) and any others made in Stripe
+  cart.lines.forEach((l, i) => {
+    const k = `line_items[${i}]`;
+    f.append(`${k}[quantity]`, String(l.item.qty));
+    f.append(`${k}[price_data][currency]`, SHOP.currency);
+    f.append(`${k}[price_data][unit_amount]`, String(Math.round(l.unit * 100)));
+    if (tax) f.append(`${k}[price_data][tax_behavior]`, 'exclusive');
+    f.append(`${k}[price_data][product_data][name]`, `Custom cut: ${l.text}`.slice(0, 250));
+    const extra = [l.discount ? `${Math.round(l.discount * 100)}% quantity break` : '', l.item.kind === 'file' ? `Cut from your drawing (${l.item.cutLength}″ of cutting)` : '', l.item.note ? `Note: ${l.item.note}` : ''].filter(Boolean).join('. ');
+    if (extra) f.append(`${k}[price_data][product_data][description]`, extra.slice(0, 500));
+  });
+  if (cart.drawingFee) {
+    const k = `line_items[${cart.lines.length}]`;
+    f.append(`${k}[quantity]`, String(cart.drawings));
+    f.append(`${k}[price_data][currency]`, SHOP.currency);
+    f.append(`${k}[price_data][unit_amount]`, String(Math.round(SHOP.drawingFee * 100)));
+    if (tax) f.append(`${k}[price_data][tax_behavior]`, 'exclusive');
+    f.append(`${k}[price_data][product_data][name]`, 'Drawing setup: we draw and check the cut file (once per design)');
+  }
+  if (cart.minimumCharge) {
+    const k = `line_items[${cart.lines.length + (cart.drawingFee ? 1 : 0)}]`;
+    f.append(`${k}[quantity]`, '1');
+    f.append(`${k}[price_data][currency]`, SHOP.currency);
+    f.append(`${k}[price_data][unit_amount]`, String(Math.round(cart.minimumCharge * 100)));
+    if (tax) f.append(`${k}[price_data][tax_behavior]`, 'exclusive');
+    f.append(`${k}[price_data][product_data][name]`, `Small-order minimum (orders under ${money(SHOP.orderMinimum)} in parts)`);
+  }
+  f.append('metadata[order_ref]', ref);
+  f.append('metadata[delivery]', way.id);
+  f.append('metadata[lead]', cart.lead === LEAD.order ? 'order' : 'stock');
+  const sr = `shipping_options[0][shipping_rate_data]`;
+  f.append(`${sr}[type]`, 'fixed_amount');
+  f.append(`${sr}[display_name]`, way.label);
+  f.append(`${sr}[fixed_amount][amount]`, String(Math.round(way.amount * 100)));
+  f.append(`${sr}[fixed_amount][currency]`, SHOP.currency);
+  if (tax) f.append(`${sr}[tax_behavior]`, 'exclusive');
+  f.append(`${sr}[delivery_estimate][minimum][unit]`, 'business_day');
+  f.append(`${sr}[delivery_estimate][minimum][value]`, String(Math.round(way.days[0] * 5 / 7)));
+  f.append(`${sr}[delivery_estimate][maximum][unit]`, 'business_day');
+  f.append(`${sr}[delivery_estimate][maximum][value]`, String(Math.round(way.days[1] * 5 / 7)));
+
+  const res = await fetch(`${env.STRIPE_API || 'https://api.stripe.com'}/v1/checkout/sessions`, {
+    method: 'POST',
+    headers: { authorization: `Bearer ${stripeKey(env, url)}`, 'content-type': 'application/x-www-form-urlencoded' },
+    body: f.toString(),
+  });
+  const out = await res.json();
+  if (!res.ok) {
+    console.log('stripe error', res.status, out && out.error && out.error.message);
+    return json({ error: 'Checkout could not start. Please try again, or send the order as a quote request.' }, 502);
+  }
+  // Keep the full, re-priced order so the payment webhook can email it with the drawings.
+  if (env.FILES) await env.FILES.put(`orders/pending/${ref}.json`, JSON.stringify({ ref, number: orderNumber(ref), session: out.id, created: new Date().toISOString(), delivery: way, lead: cart.lead, subtotal: cart.subtotal, drawings: cart.drawings, drawingFee: cart.drawingFee, minimumCharge: cart.minimumCharge, weightLb: cart.weightLb, lines: cart.lines.map((l) => ({ text: l.text, item: l.item, unit: l.unit, total: l.total, discount: l.discount, plan: l.plan })) }));
+  return json({ url: out.url });
+}
+
+// ---------- Stripe webhook ----------
+async function hmacHex(secret, msg) {
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(msg));
+  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+function safeEqual(a, b) { if (a.length !== b.length) return false; let r = 0; for (let i = 0; i < a.length; i++) r |= a.charCodeAt(i) ^ b.charCodeAt(i); return r === 0; }
+
+// Live or test Stripe keys: orders on hudsoncnc.com use the live key (STRIPE_LIVE_SECRET_KEY) once it's set;
+// the workers.dev test site, and anything else, always uses the test key (STRIPE_SECRET_KEY). So the test site keeps
+// taking test cards after launch.
+function isLive(env, url) { return /(^|\.)hudsoncnc\.com$/i.test(url.hostname) && !!env.STRIPE_LIVE_SECRET_KEY; }
+function stripeKey(env, url) {
+  return isLive(env, url) ? env.STRIPE_LIVE_SECRET_KEY : env.STRIPE_SECRET_KEY;
+}
+
+async function webhook(request, env, url) {
+  // The test-mode and live-mode webhooks each have their own signing secret; accept either.
+  const secrets = [env.STRIPE_WEBHOOK_SECRET, env.STRIPE_LIVE_WEBHOOK_SECRET].filter(Boolean);
+  if (!secrets.length) return json({ error: 'not_configured' }, 503);
+  const raw = await request.text();
+  const head = request.headers.get('stripe-signature') || '';
+  const parts = Object.fromEntries(head.split(',').map((kv) => kv.split('=')).filter((x) => x.length === 2).map(([k, v]) => [k.trim(), v]));
+  const t = parts.t, sigs = head.split(',').filter((x) => x.startsWith('v1=')).map((x) => x.slice(3));
+  if (!t || !sigs.length || Math.abs(Date.now() / 1000 - +t) > 600) return json({ error: 'bad signature' }, 400);
+  const expected = await Promise.all(secrets.map((k) => hmacHex(k, `${t}.${raw}`)));
+  if (!sigs.some((s) => expected.some((e) => safeEqual(s, e)))) return json({ error: 'bad signature' }, 400);
+  const event = JSON.parse(raw);
+  if (event.type !== 'checkout.session.completed' && event.type !== 'checkout.session.async_payment_succeeded') return json({ ok: true });
+  const s = event.data.object;
+  if (s.payment_status !== 'paid') return json({ ok: true });
+  const ref = s.client_reference_id || (s.metadata && s.metadata.order_ref);
+  let order = null;
+  if (env.FILES && ref) {
+    const o = await env.FILES.get(`orders/pending/${ref}.json`);
+    if (o) order = await o.json();
+  }
+  if (!order) { console.log('order not found', ref); return json({ ok: true }); }
+  if (order.emailed) return json({ ok: true });
+  const site = siteUrl(env, url);
+  // First-order codes: Stripe can't tell a returning guest from a new one, so we keep a list of past buyers
+  // (by a hash of their email) and flag a discount used by someone who has ordered before.
+  const email = ((s.customer_details && s.customer_details.email) || '').trim().toLowerCase();
+  const discount = (s.total_details && s.total_details.amount_discount) || 0;
+  if (email && env.FILES) {
+    const key = `customers/${(await hmacHex('hudsoncnc-customers', email)).slice(0, 32)}`;
+    const prior = await env.FILES.get(key);
+    order.repeatCustomer = !!prior;
+    order.discountFlag = !!(prior && discount > 0);
+    await env.FILES.put(key, JSON.stringify({ last: ref, count: ((prior && (await prior.json()).count) || 0) + 1 }));
+  }
+  order.discount = discount / 100;
+  const mail = await orderEmail(order, s, env, site);
+  if (env.MAILER && env.ORDER_TO && env.ORDER_FROM) {
+    await env.MAILER.send(new EmailMessage(env.ORDER_FROM, env.ORDER_TO, mail));
+  }
+  order.emailed = new Date().toISOString();
+  order.paid = { amount: s.amount_total / 100, payment_intent: s.payment_intent, customer: s.customer_details || null };
+  order.ship = shipAddress(s);
+  order.notes = (s.custom_fields || []).map((f) => f.text && f.text.value).filter(Boolean).join(' ');
+  order.status = 'new';
+  order.log = [{ at: order.emailed, text: `Paid ${money(s.amount_total / 100)}` }];
+  await env.FILES.put(`orders/paid/${ref}.json`, JSON.stringify(order));
+  await env.FILES.delete(`orders/pending/${ref}.json`);
+  return json({ ok: true });
+}
+
+// A plain-text order email with the drawings attached and signed download links.
+function shipAddress(s) {
+  const ship = (s.collected_information && s.collected_information.shipping_details) || s.shipping_details || null;
+  return ship && ship.address ? [ship.name, ship.address.line1, ship.address.line2, `${ship.address.city}, ${ship.address.state} ${ship.address.postal_code}`].filter(Boolean).join('\n') : '';
+}
+async function orderEmail(order, s, env, site) {
+  const c = s.customer_details || {};
+  const addr = shipAddress(s);
+  const notes = (s.custom_fields || []).map((f) => f.text && f.text.value).filter(Boolean).join(' ');
+  const files = [];
+  const lines = [];
+  for (const [i, l] of order.lines.entries()) {
+    const it = l.item, mat = MATERIALS[it.material];
+    lines.push(`${i ? '\n' : ''}${i + 1}. ${l.text}`);
+    lines.push(`   Qty ${it.qty} × ${money(l.unit)} = ${money(l.total)}${l.discount ? ` (${Math.round(l.discount * 100)}% break)` : ''}`);
+    const th = mat.thicknesses[it.thickness];
+    lines.push(`   Material: ${mat.name}, ${th.label}${it.color ? `, ${it.color}` : ''}; edges ${it.edge}`);
+    const pl = l.plan;
+    lines.push(it.process === 'laser' ? '   Cut on: LASER'
+      : `   Cut on: ROUTER${it.material === 'pvc' ? ' (PVC: never on the laser)' : ''}${pl ? `, ${pl.bit}″ bit × ${pl.passes} passes${pl.secondBit ? `, then ${pl.secondBit}″ bit for tight corners` : ''}${pl.tabs ? ', tabs' : ''}` : ''}`);
+    if (it.kind === 'file') {
+      const exp = Math.floor(Date.now() / 1000) + 90 * 86400;
+      const sig = env.FILE_LINK_SECRET ? await hmacHex(env.FILE_LINK_SECRET, `${it.fileId}.${exp}`) : '';
+      lines.push(`   Drawing: ${it.fileName}, ${it.width}″ × ${it.height}″, ${it.cutLength}″ of cutting, ${it.pierces} cut paths, units ${it.units}${it.insideRadius != null ? `, tightest inside corner ${it.insideRadius}″` : ''}`);
+      if (sig) lines.push(`   Download: ${site}/api/file/${it.fileId}?exp=${exp}&sig=${sig}`);
+      const obj = await env.FILES.get(`uploads/${it.fileId}`);
+      if (obj) files.push({ name: `${i + 1}-${it.fileName}`, type: obj.httpMetadata && obj.httpMetadata.contentType || 'application/octet-stream', data: await obj.arrayBuffer() });
+    }
+    if (it.note) lines.push(`   Part note: ${it.note}`);
+  }
+  const text = [
+    `New paid order ${order.number || ''}: ${money(s.amount_total / 100)}`,
+    `Order page: ${site}/admin/order/${order.ref}`,
+    '',
+    `Customer: ${c.name || ''}`, `Email: ${c.email || ''}`, `Phone: ${c.phone || ''}`,
+    order.delivery.id === 'pickup' ? 'PICKUP at the shop' : `SHIP by UPS (customer paid ${money(order.delivery.amount)})`,
+    order.delivery.box ? `Pack in: ${order.delivery.box.name} (${order.delivery.box.l}″ × ${order.delivery.box.w}″), about ${Math.max(1, Math.ceil(order.weightLb || 0))} lb. Buy the UPS label in Pirate Ship and print it on the 4×6 label printer.` : null,
+    addr ? `Address:\n${addr}` : null,
+    `Lead time promised: ${order.lead.text}`,
+    notes ? `Customer notes: ${notes}` : null,
+    '',
+    'Parts:', ...lines, '',
+    order.drawingFee ? `Drawing setup (${order.drawings} design${order.drawings > 1 ? 's' : ''} to draw): ${money(order.drawingFee)}` : null,
+    order.minimumCharge ? `Small-order minimum: ${money(order.minimumCharge)}` : null,
+    `Parts subtotal: ${money(order.subtotal)}`,
+    order.discount ? `Discount code: -${money(order.discount)}` : null,
+    order.discountFlag ? 'CHECK: this customer has ordered before but used a discount code. If it was the first-order code, you can ask them to pay the difference or let it go.' : null,
+    order.repeatCustomer && !order.discountFlag ? 'Returning customer.' : null,
+    s.total_details && s.total_details.amount_tax ? `Tax: ${money(s.total_details.amount_tax / 100)}` : null,
+    `Paid: ${money(s.amount_total / 100)}`,
+    s.payment_intent ? `Stripe: https://dashboard.stripe.com/payments/${s.payment_intent}` : null,
+  ].filter((x) => x !== null).join('\n');
+  return mime(env.ORDER_FROM, env.ORDER_TO, `Order ${order.number ? order.number + ' ' : ''}${money(s.amount_total / 100)}: ${order.lines.length} part${order.lines.length > 1 ? 's' : ''}, ${c.name || 'online customer'}`, text, files, c.email);
+}
+
+function b64(buf) {
+  const bytes = new Uint8Array(buf); let s = '';
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s).replace(/.{76}/g, '$&\r\n');
+}
+function mime(from, to, subject, text, files, replyTo) {
+  const b = 'hvcnc' + crypto.randomUUID().replace(/-/g, '');
+  const enc = (s) => '=?UTF-8?B?' + btoa(unescape(encodeURIComponent(s))) + '?=';
+  const head = [
+    `From: Hudson Valley CNC orders <${from}>`, `To: ${to}`, `Subject: ${enc(subject)}`,
+    replyTo ? `Reply-To: ${replyTo}` : '', `Date: ${new Date().toUTCString()}`,
+    `Message-ID: <${crypto.randomUUID()}@${from.split('@')[1]}>`, 'MIME-Version: 1.0',
+    `Content-Type: multipart/mixed; boundary="${b}"`,
+  ].filter(Boolean).join('\r\n');
+  let body = `--${b}\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64(new TextEncoder().encode(text))}\r\n`;
+  let size = 0;
+  for (const f of files) {
+    size += f.data.byteLength; if (size > 15 * 1024 * 1024) break;
+    body += `--${b}\r\nContent-Type: ${f.type}; name="${f.name}"\r\nContent-Disposition: attachment; filename="${f.name}"\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64(f.data)}\r\n`;
+  }
+  return `${head}\r\n\r\n${body}--${b}--\r\n`;
+}
+
+// ---------- signed downloads ----------
+async function download(env, url) {
+  const id = url.pathname.split('/').pop();
+  const exp = +url.searchParams.get('exp'), sig = url.searchParams.get('sig') || '';
+  if (!env.FILE_LINK_SECRET || !/^[a-z0-9-]{8,64}$/.test(id) || !(exp > Date.now() / 1000)) return json({ error: 'Link expired.' }, 403);
+  if (!safeEqual(sig, await hmacHex(env.FILE_LINK_SECRET, `${id}.${exp}`))) return json({ error: 'Bad link.' }, 403);
+  const obj = await env.FILES.get(`uploads/${id}`);
+  if (!obj) return json({ error: 'Not found.' }, 404);
+  const name = (obj.customMetadata && obj.customMetadata.name) || 'drawing';
+  return new Response(obj.body, { headers: { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename="${name}"` } });
+}
