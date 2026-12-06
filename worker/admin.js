@@ -239,7 +239,7 @@ async function groupLayout(env, g) {
     const small = (g.item.process || 'router') === 'router' && Math.max(geo.w, geo.h) < 8;
     parts.push({ label: e.label, w: geo.w, h: geo.h, contours: geo.contours, qty: e.l.item.qty, gap: small ? 0.75 : 0 });
   }
-  return { lay: layout(parts, sh.sheetL, sh.sheetW, sh.spacing), missing, sh };
+  return { lay: layout(parts, sh.sheetL, sh.sheetW, sh.spacing, 0.5, sh.vertical), missing, sh };
 }
 function groupTitle(it) {
   const mat = MATERIALS[it.material], th = mat.thicknesses[it.thickness];
@@ -254,7 +254,7 @@ async function batchPage(env) {
     const pieces = g.entries.reduce((s, e) => s + e.l.item.qty, 0);
     const ordered = MATERIALS[g.item.material].lead === 'order';
     return `<div class="card"><div class="row" style="justify-content:space-between"><div><h2 style="margin:0">${esc(groupTitle(g.item))}</h2>
-        <p class="sub" style="margin:4px 0 0">${pieces} piece${pieces > 1 ? 's' : ''} from ${new Set(g.entries.map((e) => e.o.ref)).size} order${g.entries.length > 1 ? 's' : ''} · ${lay.sheets.length} sheet${lay.sheets.length > 1 ? 's' : ''} of ${lay.sheetL}″ × ${lay.sheetW}″${ordered ? ' · <b>ordered-in material: check it has arrived</b>' : ''}</p></div>
+        <p class="sub" style="margin:4px 0 0">${pieces} piece${pieces > 1 ? 's' : ''} from ${new Set(g.entries.map((e) => e.o.ref)).size} order${g.entries.length > 1 ? 's' : ''} · ${lay.sheets.length} sheet${lay.sheets.length > 1 ? 's' : ''} of ${lay.W}″ × ${lay.H}″${ordered ? ' · <b>ordered-in material: check it has arrived</b>' : ''}</p></div>
         <div class="row"><a class="btn" href="/admin/batch/dxf?g=${encodeURIComponent(g.key)}">Download DXF</a>
         <form method="post" action="/admin/batch/cut" onsubmit="return confirm('Mark every part in this group as cut?')"><input type="hidden" name="g" value="${esc(g.key)}"><button class="light">Mark all cut</button></form></div></div>
       ${missing.length ? `<p style="color:#8a2b1d">Drawings missing for ${esc(missing.join(', '))}.</p>` : ''}

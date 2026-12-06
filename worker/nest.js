@@ -59,14 +59,18 @@ export async function itemGeometry(it, getText) {
 }
 
 // ---------- layout: copies placed in rows on as many sheets as it takes ----------
-// parts: [{ key, label, w, h, contours, qty, gap }]; gap (optional) is extra room a part needs, e.g. for tabs. Returns { sheets: [{ placed: [...] }], sheetW, sheetL, spacing }.
-export function layout(parts, sheetL, sheetW, spacing, margin = 0.5) {
+// parts: [{ key, label, w, h, contours, qty, gap }]; gap (optional) is extra room a part needs, e.g. for tabs.
+// vertical: the sheet stands with its long side along Y, the way it sits on the router table (Matt, 2026-12-06);
+// the laser keeps its sheets landscape. Returns { sheets: [{ placed: [...] }], sheetW, sheetL, W, H, spacing },
+// where W x H is the sheet as drawn (X by Y).
+export function layout(parts, sheetL, sheetW, spacing, margin = 0.5, vertical = false) {
+  const W = vertical ? sheetW : sheetL, H = vertical ? sheetL : sheetW;
   const copies = [];
   for (const p of parts) for (let c = 0; c < p.qty; c++) {
     // Lay each part flat: its long side along the sheet's long side, unless it only fits the other way.
-    let rot = p.h > p.w;
+    let rot = vertical ? p.w > p.h : p.h > p.w;
     let w = rot ? p.h : p.w, h = rot ? p.w : p.h;
-    if (w > sheetL - 2 * margin || h > sheetW - 2 * margin) { rot = !rot; [w, h] = [h, w]; }
+    if (w > W - 2 * margin || h > H - 2 * margin) { rot = !rot; [w, h] = [h, w]; }
     copies.push({ part: p, copy: c + 1, rot, w, h });
   }
   copies.sort((a, b) => b.h - a.h || b.w - a.w);
@@ -76,12 +80,12 @@ export function layout(parts, sheetL, sheetW, spacing, margin = 0.5) {
   newSheet();
   for (const c of copies) {
     const sp = Math.max(spacing, c.part.gap || 0);
-    if (x + c.w > sheetL - margin + 1e-9) { x = margin; y += rowH; rowH = 0; }
-    if (y + c.h > sheetW - margin + 1e-9) { if (sheet.placed.length) newSheet(); }
+    if (x + c.w > W - margin + 1e-9) { x = margin; y += rowH; rowH = 0; }
+    if (y + c.h > H - margin + 1e-9) { if (sheet.placed.length) newSheet(); }
     sheet.placed.push({ ...c, x, y });
     x += c.w + sp; rowH = Math.max(rowH, c.h + sp);
   }
-  return { sheets: sheets.filter((s) => s.placed.length), sheetL, sheetW, spacing };
+  return { sheets: sheets.filter((s) => s.placed.length), sheetL, sheetW, W, H, spacing };
 }
 function place(pt, c) {
   // rotate 90° (x, y) -> (h - y, x) inside the part's box, then move to its spot on the sheet
@@ -107,9 +111,9 @@ export function toDxf(lay, title) {
   };
   const text = (x, y, hgt, s) => e(0, 'TEXT', 8, 'LABELS', 62, 8, 10, f(x), 20, f(y), 30, 0, 40, f(hgt), 1, s.replace(/[\r\n]/g, ' '), 72, 1, 11, f(x), 21, f(y), 31, 0);
   lay.sheets.forEach((s, si) => {
-    const ox = si * (lay.sheetL + 6);
-    poly([[ox, 0], [ox + lay.sheetL, 0], [ox + lay.sheetL, lay.sheetW], [ox, lay.sheetW]], true, 'SHEET');
-    text(ox + lay.sheetL / 2, lay.sheetW + 1, 1, `${title} - sheet ${si + 1} of ${lay.sheets.length}`);
+    const ox = si * (lay.W + 6);
+    poly([[ox, 0], [ox + lay.W, 0], [ox + lay.W, lay.H], [ox, lay.H]], true, 'SHEET');
+    text(ox + lay.W / 2, lay.H + 1, 1, `${title} - sheet ${si + 1} of ${lay.sheets.length}`);
     for (const c of s.placed) {
       for (const k of c.part.contours) poly(k.pts.map((p) => { const [x, y] = place(p, c); return [ox + x, y]; }), k.closed, k.layer);
       text(ox + c.x + c.w / 2, c.y + c.h / 2, Math.max(0.12, Math.min(0.4, c.h / 6)), c.part.label);
@@ -139,21 +143,22 @@ export function partSvg(g, size = 220) {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W.toFixed(1)} ${H.toFixed(1)}" width="${W.toFixed(0)}" height="${H.toFixed(0)}">${order.map((l) => `<path d="${byLayer[l].join('')}" ${styleFor(l)} fill-rule="evenodd" vector-effect="non-scaling-stroke"/>`).join('')}</svg>`;
 }
 
-export function layoutSvg(lay, width = 900) {
-  const s = width / lay.sheetL;
-  const H = lay.sheets.length * (lay.sheetW * s + 34);
-  let out = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${width + 2} ${H.toFixed(0)}" width="100%">`;
+// Sheets side by side, left to right, each drawn as it sits on the machine (origin bottom left).
+export function layoutSvg(lay, width = 900, height = 620) {
+  const s = Math.min(width / lay.W, height / lay.H), gap = 24;
+  const sw = lay.W * s, total = lay.sheets.length * (sw + gap) - gap + 2;
+  let out = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${total.toFixed(0)} ${(lay.H * s + 24).toFixed(0)}" width="100%" style="max-width:${total.toFixed(0)}px">`;
   lay.sheets.forEach((sh, si) => {
-    const oy = si * (lay.sheetW * s + 34) + 22;
-    out += `<text x="0" y="${oy - 7}" font-family="monospace" font-size="12" fill="#545c63">Sheet ${si + 1} of ${lay.sheets.length}</text>`;
-    out += `<rect x="1" y="${oy}" width="${lay.sheetL * s}" height="${lay.sheetW * s}" fill="#f7f6f2" stroke="#9aa1a6"/>`;
+    const ox = 1 + si * (sw + gap), oy = 22;
+    out += `<text x="${ox - 1}" y="${oy - 7}" font-family="monospace" font-size="12" fill="#545c63">Sheet ${si + 1} of ${lay.sheets.length}</text>`;
+    out += `<rect x="${ox}" y="${oy}" width="${sw}" height="${lay.H * s}" fill="#f7f6f2" stroke="#9aa1a6"/>`;
     for (const c of sh.placed) {
-      const tx = (p) => { const [x, y] = place(p, c); return [1 + x * s, oy + (lay.sheetW - y) * s]; };
+      const tx = (p) => { const [x, y] = place(p, c); return [ox + x * s, oy + (lay.H - y) * s]; };
       const byLayer = {};
       for (const k of c.part.contours) (byLayer[k.layer] = byLayer[k.layer] || []).push(pathD(k.pts, k.closed, tx));
       for (const [l, ds] of Object.entries(byLayer)) out += `<path d="${ds.join('')}" ${styleFor(l)} fill-rule="evenodd" vector-effect="non-scaling-stroke"/>`;
       const fs = Math.max(7, Math.min(12, c.h * s / 4));
-      out += `<text x="${(1 + (c.x + c.w / 2) * s).toFixed(1)}" y="${(oy + (lay.sheetW - c.y - c.h / 2) * s + fs / 3).toFixed(1)}" text-anchor="middle" font-family="monospace" font-size="${fs.toFixed(1)}" fill="#0f1316">${c.part.label}</text>`;
+      out += `<text x="${(ox + (c.x + c.w / 2) * s).toFixed(1)}" y="${(oy + (lay.H - c.y - c.h / 2) * s + fs / 3).toFixed(1)}" text-anchor="middle" font-family="monospace" font-size="${fs.toFixed(1)}" fill="#0f1316">${c.part.label}</text>`;
     }
   });
   return out + '</svg>';
@@ -164,6 +169,6 @@ export function sheetFor(material, thickness, process) {
   const mat = MATERIALS[material], th = mat.thicknesses[thickness];
   const lim = maxSize(mat, th, process);
   const bit = process === 'laser' ? 0 : routerPlan({ material, thickness, kind: 'shape', holes: 'none', width: 10, height: 10 }).bit;
-  return { sheetL: lim.l, sheetW: lim.w, spacing: process === 'laser' ? 0.125 : bit + 0.25 };
+  return { sheetL: lim.l, sheetW: lim.w, spacing: process === 'laser' ? 0.125 : bit + 0.25, vertical: process !== 'laser' };
 }
 export { HOLE_LAYOUTS };
