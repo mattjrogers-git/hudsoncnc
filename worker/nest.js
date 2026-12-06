@@ -5,9 +5,14 @@ import { parseDrawing, measure } from '../shop/drawing.js';
 import { MATERIALS, vDepth, HOLE_LAYOUTS, routerPlan, fmtFrac, holeSpots, shapePoints, LASER } from '../shop/pricing.js';
 
 // Layer name -> DXF color (1 red, 2 yellow, 3 green, 4 cyan, 5 blue, 6 magenta, 8 gray).
-export const LAYERS = { CUT_OUTSIDE: 1, CUT_INSIDE: 6, ENGRAVE: 5, VCARVE: 4, SHEET: 8, LABELS: 8, NOTES: 8 };
+// TRIM: square-off cuts after the parts (open lines, cut on the line, down to the onion skin).
+// OFFCUT_NEW: the pieces those cuts leave that go into the offcut inventory (never cut).
+// SHEET_OFFCUT_<id>: replaces SHEET when the sheet is an inventory offcut. The Job to G-code page relies on these names.
+export const LAYERS = { CUT_OUTSIDE: 1, CUT_INSIDE: 6, ENGRAVE: 5, VCARVE: 4, TRIM: 2, CUT_BLANK: 30, OFFCUT_NEW: 8, SHEET: 8, LABELS: 8, NOTES: 8 };
 export const pocketLayer = (d) => `POCKET_${fmtFrac(d).replace('″', 'in').replace(/[ /]/g, (c) => (c === '/' ? '-' : '_'))}`;
-const layerColor = (name) => LAYERS[name] || (name.startsWith('POCKET') ? 3 : name.startsWith('VCARVE') ? 4 : 7);
+const layerColor = (name) => LAYERS[name] || (name.startsWith('POCKET') ? 3 : name.startsWith('VCARVE') ? 4 : name.startsWith('SHEET') ? 8 : 7);
+export const sheetLayer = (s) => (s.offcut ? `SHEET_OFFCUT_${s.offcut}` : 'SHEET');
+const fmtKeep = (n) => String(Math.floor(n * 8 + 1e-6) / 8);
 
 // ---------- one part's geometry, in inches, y up, corner at 0,0 ----------
 function arc(cx, cy, r, a0, a1, n) { const out = []; for (let i = 0; i <= n; i++) { const a = a0 + ((a1 - a0) * i) / n; out.push([cx + r * Math.cos(a), cy + r * Math.sin(a)]); } return out; }
@@ -75,7 +80,16 @@ export function zonesUsed(sheet) {
   const top = Math.max(0, ...sheet.placed.map((c) => c.y + c.h));
   return Math.min(ZONES.count, Math.max(1, Math.ceil(top / (ZONES.length / ZONES.count) - 1e-9)));
 }
-export function layout(parts, W, H, spacing, margin = 0.5, fill = FILL) {
+// opts.offcuts: inventory pieces of this material, [{ id, xIn, yIn, grain }] (long side on Y; grain 'x' when the
+//   face grain runs across the piece). They come before full sheets, smallest first, and are kept only if a part fits.
+// opts.keep(w, h): true when a leftover piece that size is worth keeping. With it, each sheet gets square-off cuts
+//   (TRIM) after the parts: one full-width cut above the parts, plus at most one side piece.
+// opts.bit: the router bit diameter, so kept pieces are measured inside the cut.
+// opts.keepWhole: { area, side }: the rest of the sheet is kept whole when it is more than `area` square inches and
+//   a `side` x `side` square fits in it (Matt, 2026-12-06: 2 sq ft and 12"). Then the sheet gets no square-off cuts and no blanks: the remnant goes back as one
+//   shaped offcut, its outline stepping around the cut parts (s.remnant = { outline, cutouts, area }).
+// Shaped offcuts carry cutouts, [[x, y, w, h], ...] inches: the parts of their bounding box that are gone.
+export function layout(parts, W, H, spacing, margin = 0.5, fill = FILL, opts = {}) {
   const copies = [];
   for (const p of parts) for (let c = 0; c < p.qty; c++) copies.push({ part: p, copy: c + 1, sp: Math.max(spacing, p.gap || 0) });
   copies.sort((a, b) => b.part.w * b.part.h - a.part.w * a.part.h || Math.max(b.part.w, b.part.h) - Math.max(a.part.w, a.part.h));
@@ -83,13 +97,21 @@ export function layout(parts, W, H, spacing, margin = 0.5, fill = FILL) {
   // the usual spacing sits exactly `margin` from the sheet edge.
   const inset = Math.max(0, margin - spacing / 2);
   const sheets = [], warnings = [];
-  const newSheet = () => { const s = { placed: [], free: [{ x: inset, y: inset, w: W - 2 * inset, h: H - 2 * inset }] }; sheets.push(s); return s; };
+  const addSheet = (sw, sh, extra = {}) => { const s = { W: sw, H: sh, placed: [], free: [{ x: inset, y: inset, w: sw - 2 * inset, h: sh - 2 * inset }], ...extra }; sheets.push(s); return s; };
+  const stock = (opts.offcuts || []).filter((o) => o.xIn > 2 * margin && o.yIn > 2 * margin).slice().sort((a, b) => offcutArea(a) - offcutArea(b));
+  for (const o of stock) {
+    const cut = Array.isArray(o.cutouts) ? o.cutouts : [];
+    const s = addSheet(Math.min(o.xIn, o.yIn), Math.max(o.xIn, o.yIn), { offcut: o.id, grainX: o.grain === 'x', cutouts: cut, outline: cut.length ? o.outline : null });
+    // A cut edge is held off like the sheet edge: parts sit `margin` from it.
+    for (const [x, y, w, h] of cut) split(s, { x: x - inset, y: y - inset, w: w + 2 * inset, h: h + 2 * inset });
+  }
   const best = (s, c) => {
     let pick = null;
     for (const f of s.free) for (const rot of [false, true]) {
       const w = rot ? c.part.h : c.part.w, h = rot ? c.part.w : c.part.h;
-      // Long plywood parts keep the face grain (the sheet's long side) along their length (Matt, 2026-12-06).
-      if (c.part.grain && w > h + 1e-9) continue;
+      // Long plywood parts keep the face grain along their length (Matt, 2026-12-06): along Y on a sheet,
+      // along X on an offcut that was turned to stand long side on Y.
+      if (c.part.grain && (s.grainX ? h > w + 1e-9 : w > h + 1e-9)) continue;
       const fw = w + c.sp, fh = h + c.sp;
       if (fw > f.w + 1e-9 || fh > f.h + 1e-9) continue;
       const score = fill === 'x' ? [f.x + fw, f.y] : [f.y + fh, f.x];
@@ -100,23 +122,125 @@ export function layout(parts, W, H, spacing, margin = 0.5, fill = FILL) {
   for (const c of copies) {
     let s = null, pick = null;
     for (const sh of sheets) { if (sh.alone) continue; pick = best(sh, c); if (pick) { s = sh; break; } }
-    if (!pick) { s = newSheet(); pick = best(s, c); }
+    if (!pick) { s = addSheet(W, H); pick = best(s, c); }
     if (!pick) {
       // Too big to fit with a margin: if it fits the bare sheet, it gets a sheet of its own at the origin.
       const rot = !(c.part.w <= W + 1e-9 && c.part.h <= H + 1e-9);
       const w = rot ? c.part.h : c.part.w, h = rot ? c.part.w : c.part.h;
       s.alone = true; s.free = [];
-      s.placed.push({ part: c.part, copy: c.copy, rot, w, h, x: Math.max(0, (W - w) / 2), y: Math.max(0, (H - h) / 2) });
+      s.placed.push({ part: c.part, copy: c.copy, rot, w, h, sp: c.sp, x: Math.max(0, (W - w) / 2), y: Math.max(0, (H - h) / 2) });
       const msg = w <= W + 1e-9 && h <= H + 1e-9 ? `${c.part.label} (${round(c.part.w)}" x ${round(c.part.h)}") leaves no margin on a ${W}" x ${H}" sheet: it gets a sheet to itself. Trim it from the full sheet.` : `${c.part.label} (${round(c.part.w)}" x ${round(c.part.h)}") is bigger than a ${W}" x ${H}" sheet. Cut it from bigger stock or quote it separately.`;
       if (!warnings.includes(msg)) warnings.push(msg);
       continue;
     }
-    s.placed.push({ part: c.part, copy: c.copy, rot: pick.rot, w: pick.w, h: pick.h, x: pick.r.x + c.sp / 2, y: pick.r.y + c.sp / 2 });
+    s.placed.push({ part: c.part, copy: c.copy, rot: pick.rot, w: pick.w, h: pick.h, sp: c.sp, x: pick.r.x + c.sp / 2, y: pick.r.y + c.sp / 2 });
     split(s, pick.r);
   }
   for (const s of sheets) delete s.free;
-  return { sheets: sheets.filter((s) => s.placed.length), W, H, spacing, warnings };
+  const used = sheets.filter((s) => s.placed.length);
+  for (const s of used) {
+    s.remnant = opts.keepWhole && !s.alone && s.W <= s.H + 1e-9 ? remnant(s, opts.bit || 0, opts.keepWhole) : null;
+    if (s.remnant) { Object.assign(s, { trims: [], keep: [], blanks: [] }); continue; }
+    Object.assign(s, opts.keep && !s.alone ? squareOff(s, opts.bit || 0, opts.keep) : { trims: [], keep: [] });
+    s.blanks = opts.blanks && !s.alone ? blanks(s, inset, spacing, opts.blanks, opts.tabGap || spacing) : [];
+  }
+  return { sheets: used, W, H, spacing, warnings };
 }
+// opts.blanks: square sizes (inches, biggest first) to cut from the waste left between and around the parts, e.g.
+// [12, 8, 6]. They go in the free space that isn't parts or a kept piece, bottom-left first, and are cut out like
+// parts (CUT_BLANK layer). Squares under SHOP.tabsUnder get the tab gap.
+function blanks(s, inset, spacing, sizes, tabGap) {
+  const free = { free: [{ x: inset, y: inset, w: s.W - 2 * inset, h: s.H - 2 * inset }] };
+  for (const c of s.placed) split(free, { x: c.x - c.sp / 2, y: c.y - c.sp / 2, w: c.w + c.sp, h: c.h + c.sp });
+  for (const [x, y, w, h] of s.cutouts || []) split(free, { x, y, w, h });
+  const g = s.placed.length ? Math.max(...s.placed.map((c) => c.sp)) / 2 : spacing / 2;
+  for (const k of s.keep || []) split(free, { x: k.x - g - 1, y: k.y - g - 1, w: k.w + 2 * g + 2, h: k.h + 2 * g + 2 });
+  const out = [];
+  for (const size of sizes) {
+    const sp = size < 8 ? Math.max(spacing, tabGap) : spacing, fw = size + sp;
+    for (;;) {
+      let pick = null;
+      for (const f of free.free) if (fw <= f.w + 1e-9 && fw <= f.h + 1e-9 && (!pick || f.y < pick.y - 1e-9 || (Math.abs(f.y - pick.y) < 1e-9 && f.x < pick.x))) pick = f;
+      if (!pick) break;
+      out.push({ x: pick.x + sp / 2, y: pick.y + sp / 2, size, sp });
+      split(free, { x: pick.x, y: pick.y, w: fw, h: fw });
+    }
+  }
+  return out;
+}
+// Square-off cuts for one sheet (from PR 7). The cut runs down the middle of the gap above the parts; kept pieces
+// are measured inside the cut (half a bit off the cut edge). Lines run 1/4" past the sheet edge so the piece comes free.
+// One full-width cut above the parts, plus at most one side piece: right of all the parts, or right of the top row.
+function squareOff(s, bit, keep) {
+  // A shaped offcut's missing corners count as parts here, so the cuts stay clear of them.
+  const { W, H } = s, out = { trims: [], keep: [] };
+  const placed = [...s.placed, ...(s.cutouts || []).map(([x, y, w, h]) => ({ x, y, w, h, sp: 0 }))];
+  const r = bit / 2, ext = 0.25;
+  const g = Math.max(...placed.map((c) => c.sp)) / 2;
+  const yCut = Math.max(...placed.map((c) => c.y + c.h)) + g;
+  if (yCut + r >= H) return out;
+  const right = Math.max(...placed.map((c) => c.x + c.w)) + g;
+  // The top row: parts whose top is within a gap of the highest one.
+  const top = yCut - g;
+  const row = placed.filter((c) => c.y + c.h > top - (c.h + 2 * g) / 2);
+  const rowBottom = Math.min(...row.map((c) => c.y)) - g;
+  const below = placed.filter((c) => !row.includes(c));
+  const rowRight = Math.max(...row.map((c) => c.x + c.w)) + g;
+  const topPiece = { x: 0, y: yCut + r, w: W, h: H - yCut - r };
+  const topOk = keep(topPiece.w, topPiece.h);
+  const yEnd = topOk ? yCut : H + ext, yHi = topOk ? yCut - r : H;
+  const sides = [];
+  if (right + r < W) sides.push({ piece: { x: right + r, y: 0, w: W - right - r, h: yHi }, lines: [[[right, -ext], [right, yEnd]]] });
+  if (below.length && rowRight + r < W && rowRight < right - 1e-6 && below.every((c) => c.y + c.h + g <= rowBottom + 1e-6))
+    sides.push({ piece: { x: rowRight + r, y: rowBottom + r, w: W - rowRight - r, h: yHi - rowBottom - r }, lines: [[[rowRight, rowBottom], [rowRight, yEnd]], [[rowRight, rowBottom], [W + ext, rowBottom]]] });
+  const side = sides.filter((x) => x.piece.h > 0 && keep(x.piece.w, x.piece.h)).sort((a, b) => b.piece.w * b.piece.h - a.piece.w * a.piece.h)[0];
+  if (topOk) { out.trims.push([[-ext, yCut], [W + ext, yCut]]); out.keep.push(topPiece); }
+  if (side) { out.trims.push(...side.lines); out.keep.push(side.piece); }
+  for (const k of out.keep) for (const n of ['x', 'y', 'w', 'h']) k[n] = Math.round(k[n] * 1000) / 1000;
+  return out;
+}
+// The rest of a sheet kept whole: everything above the cut parts, stepping down around them. Each part takes the
+// sheet up to one bit width past its edge (the slot); notches under 3" wide are left with the waste.
+// Returns null when it is too small to keep (rule: { area, side }).
+function remnant(s, bit, rule) {
+  const { W, H } = s;
+  const obs = [...s.placed.map((c) => { const o = bit || c.sp / 2; return [c.x - o, c.x + c.w + o, c.y + c.h + o]; }), ...(s.cutouts || []).map(([x, y, w, h]) => [x, x + w, y + h])];
+  const top = Math.max(...obs.map((o) => o[2]));
+  const xs = [...new Set([0, W, ...obs.flatMap(([a, b]) => [a, b]).map((x) => Math.max(0, Math.min(W, x)))])].sort((a, b) => a - b);
+  let iv = [];
+  for (let i = 0; i + 1 < xs.length; i++) {
+    const a = xs[i], b = xs[i + 1], mid = (a + b) / 2;
+    if (b - a < 1e-6) continue;
+    iv.push({ a, b, h: Math.max(0, ...obs.filter((o) => o[0] < mid && o[1] > mid).map((o) => Math.min(H, o[2]))) });
+  }
+  for (let changed = true; changed;) {
+    changed = false;
+    iv.forEach((v, i) => {
+      const nb = [iv[i - 1], iv[i + 1]].filter(Boolean).map((n) => n.h);
+      if (v.b - v.a < 3 && nb.length && nb.every((h) => h > v.h + 1e-9)) { v.h = Math.min(...nb); changed = true; }
+    });
+    iv = iv.reduce((m, v) => { const l = m[m.length - 1]; if (l && Math.abs(l.h - v.h) < 1e-9) l.b = v.b; else m.push({ ...v }); return m; }, []);
+  }
+  const r3 = (n) => Math.round(n * 1000) / 1000;
+  const pts = [[0, H]];
+  for (const v of iv) pts.push([v.a, v.h], [v.b, v.h]);
+  pts.push([W, H]);
+  const outline = pts.map(([x, y]) => [r3(x), r3(y)]).filter((p, i, a) => !i || p[0] !== a[i - 1][0] || p[1] !== a[i - 1][1])
+    .filter((p, i, a) => { const q = a[(i - 1 + a.length) % a.length], n = a[(i + 1) % a.length]; return !((q[0] === p[0] && p[0] === n[0]) || (q[1] === p[1] && p[1] === n[1])); });
+  const cutouts = iv.filter((v) => v.h > 0).map((v) => [r3(v.a), 0, r3(v.b - v.a), r3(v.h)]);
+  const area = W * H - cutouts.reduce((t, c) => t + c[2] * c[3], 0);
+  if (area <= rule.area + 1e-9) return null;
+  // The widest-open section: a run of steps at least `side` wide with at least `side` clear above its highest step.
+  let best = null;
+  for (let i = 0; i < iv.length; i++) for (let j = i; j < iv.length; j++) {
+    const w = iv[j].b - iv[i].a, hi = Math.max(...iv.slice(i, j + 1).map((v) => v.h)), clear = H - hi;
+    if (w >= rule.side - 1e-9 && clear >= rule.side - 1e-9 && (!best || w * clear > best.w * best.clear)) best = { x: iv[i].a, w, y: hi, clear };
+  }
+  if (!best) return null;
+  return { outline, cutouts, area, label: { x: best.x + best.w / 2, y: best.y + best.clear / 2, size: Math.min(best.w, best.clear) } };
+}
+// Usable area of an inventory offcut (its box less any cutouts), square inches.
+export const offcutArea = (o) => o.xIn * o.yIn - (Array.isArray(o.cutouts) ? o.cutouts.reduce((t, c) => t + c[2] * c[3], 0) : 0);
 const round = (n) => Math.round(n * 100) / 100;
 // MaxRects: cut the used rectangle out of every free rectangle it overlaps, then drop free rectangles
 // that sit entirely inside another.
@@ -149,9 +273,16 @@ export function toDxf(lay, title, notes = [], sheet = 0) {
   const e = (...kv) => { for (let i = 0; i < kv.length; i += 2) out.push(String(kv[i]), String(kv[i + 1])); };
   const f = (n) => (Math.round(n * 10000) / 10000).toString();
   const which = sheet ? [[lay.sheets[sheet - 1], sheet - 1]].filter(([s]) => s) : lay.sheets.map((s, i) => [s, i]);
-  const used = new Set(['SHEET', 'LABELS', 'NOTES']);
-  for (const [s] of which) for (const c of s.placed) for (const k of c.part.contours) used.add(k.layer);
-  e(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$INSUNITS', 70, 1, 9, '$EXTMIN', 10, 0, 20, 0, 30, 0, 9, '$EXTMAX', 10, f(lay.W), 20, f(lay.H), 30, 0, 0, 'ENDSEC');
+  const used = new Set(['LABELS', 'NOTES']);
+  for (const [s] of which) {
+    used.add(sheetLayer(s));
+    if (s.trims && s.trims.length) used.add('TRIM');
+    if ((s.keep && s.keep.length) || s.remnant) used.add('OFFCUT_NEW');
+    if (s.blanks && s.blanks.length) used.add('CUT_BLANK');
+    for (const c of s.placed) for (const k of c.part.contours) used.add(k.layer);
+  }
+  const maxH = Math.max(...which.map(([s]) => s.H || lay.H));
+  e(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$INSUNITS', 70, 1, 9, '$EXTMIN', 10, 0, 20, 0, 30, 0, 9, '$EXTMAX', 10, f(which.length === 1 ? (which[0][0].W || lay.W) : lay.W), 20, f(maxH), 30, 0, 0, 'ENDSEC');
   e(0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LAYER', 70, used.size);
   for (const name of used) e(0, 'LAYER', 2, name, 70, 0, 62, layerColor(name), 6, 'CONTINUOUS');
   e(0, 'ENDTAB', 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES');
@@ -163,17 +294,35 @@ export function toDxf(lay, title, notes = [], sheet = 0) {
   const text = (layer, x, y, hgt, s, center = true) => center
     ? e(0, 'TEXT', 8, layer, 62, layerColor(layer), 10, f(x), 20, f(y), 30, 0, 40, f(hgt), 1, ascii(s), 72, 1, 73, 2, 11, f(x), 21, f(y), 31, 0)
     : e(0, 'TEXT', 8, layer, 62, layerColor(layer), 10, f(x), 20, f(y), 30, 0, 40, f(hgt), 1, ascii(s));
-  which.forEach(([s, si], n) => {
-    const ox = n * (lay.W + 6);
-    poly([[ox, 0], [ox + lay.W, 0], [ox + lay.W, lay.H], [ox, lay.H]], true, 'SHEET');
-    text('NOTES', ox + lay.W / 2, lay.H + 1, 1, `${title} - sheet ${si + 1} of ${lay.sheets.length}`);
+  let ox = 0;
+  which.forEach(([s, si]) => {
+    const W = s.W || lay.W, H = s.H || lay.H;
+    poly(s.outline ? s.outline.map(([x, y]) => [ox + x, y]) : [[ox, 0], [ox + W, 0], [ox + W, H], [ox, H]], true, sheetLayer(s));
+    if (s.remnant) {
+      const r = s.remnant;
+      poly(r.outline.map(([x, y]) => [ox + x, y]), true, 'OFFCUT_NEW');
+      const L = r.label, th = Math.min(1, L.size / 28);
+      text('OFFCUT_NEW', ox + L.x, L.y, th, 'keep the rest of the sheet whole (no trim)');
+      text('OFFCUT_NEW', ox + L.x, L.y - 1.6 * th, th * 0.6, `${(r.area / 144).toFixed(1)} sq ft, label it after Mark all cut`);
+    }
+    text('NOTES', ox + W / 2, H + 1, Math.min(1, W / 40), `${title} - sheet ${si + 1} of ${lay.sheets.length}${s.offcut ? ` (offcut ${s.offcut})` : ''}`);
+    for (const b of s.blanks || []) {
+      poly([[ox + b.x, b.y], [ox + b.x + b.size, b.y], [ox + b.x + b.size, b.y + b.size], [ox + b.x, b.y + b.size]], true, 'CUT_BLANK');
+      text('LABELS', ox + b.x + b.size / 2, b.y + b.size / 2, Math.min(0.5, b.size / 12), `blank ${b.size} x ${b.size}`);
+    }
+    for (const t of s.trims || []) poly(t.map(([x, y]) => [ox + x, y]), false, 'TRIM');
+    for (const k of s.keep || []) {
+      poly([[ox + k.x, k.y], [ox + k.x + k.w, k.y], [ox + k.x + k.w, k.y + k.h], [ox + k.x, k.y + k.h]], true, 'OFFCUT_NEW');
+      text('OFFCUT_NEW', ox + k.x + k.w / 2, k.y + k.h / 2, Math.min(1, k.h / 4), `keep ${fmtKeep(k.w)} x ${fmtKeep(k.h)}`);
+    }
     for (const c of s.placed) {
       for (const k of c.part.contours) poly(k.pts.map((p) => { const [x, y] = place(p, c); return [ox + x, y]; }), k.closed, k.layer);
       text('LABELS', ox + c.x + c.w / 2, c.y + c.h / 2, Math.max(0.12, Math.min(0.4, Math.min(c.w, c.h) / 6)), c.part.label);
     }
+    ox += W + 6;
   });
-  const nx = which.length * (lay.W + 6) - 4;
-  notes.forEach((line, i) => text('NOTES', nx, lay.H - 1 - i * 0.9, 0.5, line, false));
+  const nx = ox - 4;
+  notes.forEach((line, i) => text('NOTES', nx, maxH - 1 - i * 0.9, 0.5, line, false));
   e(0, 'ENDSEC', 0, 'EOF');
   return out.join('\r\n') + '\r\n';
 }
@@ -200,25 +349,46 @@ export function partSvg(g, size = 220) {
 }
 
 // Sheets side by side, left to right, each drawn as it sits on the machine (origin bottom left).
+// All sheets share one scale, so an offcut looks as small as it is. Trim cuts are dashed yellow, kept pieces hatched gray.
 export function layoutSvg(lay, width = 900, height = 620) {
   const s = Math.min(width / lay.W, height / lay.H), gap = 24;
-  const sw = lay.W * s, total = lay.sheets.length * (sw + gap) - gap + 2;
+  const total = lay.sheets.reduce((t, sh) => t + (sh.W || lay.W) * s + gap, 0) - gap + 2;
   let out = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${total.toFixed(0)} ${(lay.H * s + 24).toFixed(0)}" width="100%" style="max-width:${total.toFixed(0)}px">`;
+  let ox = 1;
   lay.sheets.forEach((sh, si) => {
-    const ox = 1 + si * (sw + gap), oy = 22;
-    out += `<text x="${ox - 1}" y="${oy - 7}" font-family="monospace" font-size="12" fill="#545c63">Sheet ${si + 1} of ${lay.sheets.length}${lay.zones ? ` · vacuum zones 1–${zonesUsed(sh)}` : ''}</text>`;
-    out += `<rect x="${ox}" y="${oy}" width="${sw}" height="${lay.H * s}" fill="#f7f6f2" stroke="#9aa1a6"/>`;
+    const W = sh.W || lay.W, H = sh.H || lay.H, oy = 22 + (lay.H - H) * s;
+    out += `<text x="${ox - 1}" y="${oy - 7}" font-family="monospace" font-size="12" fill="#545c63">Sheet ${si + 1} of ${lay.sheets.length}${sh.offcut ? ` · offcut ${esc(sh.offcut)}` : ''}${lay.zones ? ` · zones 1–${zonesUsed(sh)}` : ''}</text>`;
+    const sx = (x) => (ox + x * s).toFixed(1), sy = (y) => (oy + (H - y) * s).toFixed(1);
+    const polyD = (pts) => 'M' + pts.map(([x, y]) => `${sx(x)},${sy(y)}`).join('L') + 'Z';
+    if (sh.outline) out += `<rect x="${ox}" y="${oy}" width="${W * s}" height="${H * s}" fill="none" stroke="#e2c98a" stroke-dasharray="3 3"/><path d="${polyD(sh.outline)}" fill="#fff7e0" stroke="#c08a12"/>`;
+    else out += `<rect x="${ox}" y="${oy}" width="${W * s}" height="${H * s}" fill="${sh.offcut ? '#fff7e0' : '#f7f6f2'}" stroke="${sh.offcut ? '#c08a12' : '#9aa1a6'}"/>`;
+    if (sh.remnant) {
+      const r = sh.remnant;
+      out += `<path d="${polyD(r.outline)}" fill="rgba(120,128,134,.18)" stroke="#545c63" stroke-width="1.2" stroke-dasharray="4 2"/>`;
+      out += `<text x="${sx(r.label.x)}" y="${sy(r.label.y)}" text-anchor="middle" font-family="monospace" font-size="11" fill="#545c63">keep the rest whole</text><text x="${sx(r.label.x)}" y="${(+sy(r.label.y) + 14).toFixed(1)}" text-anchor="middle" font-family="monospace" font-size="10" fill="#545c63">${(r.area / 144).toFixed(1)} sq ft, shaped</text>`;
+    }
+    for (const k of sh.keep || []) {
+      out += `<rect x="${sx(k.x)}" y="${sy(k.y + k.h)}" width="${(k.w * s).toFixed(1)}" height="${(k.h * s).toFixed(1)}" fill="rgba(120,128,134,.18)" stroke="#9aa1a6" stroke-dasharray="2 2"/>`;
+      out += `<text x="${sx(k.x + k.w / 2)}" y="${sy(k.y + k.h / 2)}" text-anchor="middle" font-family="monospace" font-size="11" fill="#545c63">keep ${fmtKeep(k.w)}″ × ${fmtKeep(k.h)}″</text>`;
+    }
+    for (const b of sh.blanks || []) {
+      out += `<rect x="${sx(b.x)}" y="${sy(b.y + b.size)}" width="${(b.size * s).toFixed(1)}" height="${(b.size * s).toFixed(1)}" fill="rgba(212,124,23,.12)" stroke="#d47c17" stroke-width="1.2"/>`;
+      out += `<text x="${sx(b.x + b.size / 2)}" y="${sy(b.y + b.size / 2)}" text-anchor="middle" font-family="monospace" font-size="10" fill="#8a5a12">${b.size}″ blank</text>`;
+    }
+    for (const t of sh.trims || []) out += `<path d="M${t.map(([x, y]) => `${sx(Math.max(0, Math.min(W, x)))},${sy(Math.max(0, Math.min(H, y)))}`).join('L')}" fill="none" stroke="#d4a017" stroke-width="1.6" stroke-dasharray="6 3"/>`;
     for (const c of sh.placed) {
-      const tx = (p) => { const [x, y] = place(p, c); return [ox + x * s, oy + (lay.H - y) * s]; };
+      const tx = (p) => { const [x, y] = place(p, c); return [ox + x * s, oy + (H - y) * s]; };
       const byLayer = {};
       for (const k of c.part.contours) (byLayer[k.layer] = byLayer[k.layer] || []).push(pathD(k.pts, k.closed, tx));
       for (const [l, ds] of Object.entries(byLayer)) out += `<path d="${ds.join('')}" ${styleFor(l)} fill-rule="evenodd" vector-effect="non-scaling-stroke"/>`;
       const fs = Math.max(7, Math.min(12, c.h * s / 4));
-      out += `<text x="${(ox + (c.x + c.w / 2) * s).toFixed(1)}" y="${(oy + (lay.H - c.y - c.h / 2) * s + fs / 3).toFixed(1)}" text-anchor="middle" font-family="monospace" font-size="${fs.toFixed(1)}" fill="#0f1316">${c.part.label}</text>`;
+      out += `<text x="${(ox + (c.x + c.w / 2) * s).toFixed(1)}" y="${(oy + (H - c.y - c.h / 2) * s + fs / 3).toFixed(1)}" text-anchor="middle" font-family="monospace" font-size="${fs.toFixed(1)}" fill="#0f1316">${esc(c.part.label)}</text>`;
     }
+    ox += W * s + gap;
   });
   return out + '</svg>';
 }
+const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
 // Sheet size, spacing, and cutting plan for a material group. The router nests on the true stock sheet (most stock
 // is 4' x 8', the 12 mm poplar is 5' x 5'); the laser nests on its 39" x 31" bed.
@@ -228,6 +398,6 @@ export function sheetFor(material, thickness, process) {
   const [W, H] = th.sheet || mat.sheet || [48, 96];
   const plan = routerPlan({ material, thickness, kind: 'shape', holes: 'none', width: 10, height: 10 });
   // Room between parts: the bit plus 2 mm (Matt, 2026-12-06: 10 mm for an 8 mm bit, 8 mm for a 6 mm bit).
-  return { W, H, spacing: Math.round((plan.bit + 2 / 25.4) * 1000) / 1000, plan, laser: false };
+  return { W, H, spacing: Math.round((plan.bit + 2 / 25.4) * 1000) / 1000, plan, bit: plan.bit, laser: false };
 }
 export { HOLE_LAYOUTS };
