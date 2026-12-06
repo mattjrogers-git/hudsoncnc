@@ -12,8 +12,8 @@
 //
 // Sign-in is one password (the ADMIN_PASSWORD secret), kept in a signed cookie for 30 days.
 import { MATERIALS, SHOP, LASER, describe, fmtFrac, fmtBit, vDepth } from '../shop/pricing.js';
-import { itemGeometry, layout, toDxf, partSvg, layoutSvg, sheetFor, LAYERS, zonesUsed, ZONES } from './nest.js';
-import { loadInventory, saveInventory, available, keeper, offcutMin, makeOffcut, setStatus, blankSizes } from './offcuts.js';
+import { itemGeometry, layout, toDxf, partSvg, layoutSvg, sheetFor, LAYERS, zonesUsed, ZONES, offcutArea } from './nest.js';
+import { loadInventory, saveInventory, available, keeper, offcutMin, makeOffcut, setStatus, blankSizes, KEEP_WHOLE } from './offcuts.js';
 
 const COOKIE = 'hv_admin';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -249,7 +249,7 @@ async function groupLayout(env, g, inv) {
     const grain = /plywood/i.test(MATERIALS[g.item.material].name) && Math.max(geo.w, geo.h) > 2 * Math.min(geo.w, geo.h);
     parts.push({ label: e.label, w: geo.w, h: geo.h, contours: geo.contours, qty: e.l.item.qty, gap: tabs ? SHOP.tabExtra : 0, tabs, second, grain, tight: !!e.l.item.tight });
   }
-  const opts = !sh.laser && inv ? { offcuts: available(inv, g.item.material, g.item.thickness), keep: keeper(g.item.material), bit: sh.bit, blanks: blankSizes(g.item.material), tabGap: SHOP.tabExtra } : {};
+  const opts = !sh.laser && inv ? { offcuts: available(inv, g.item.material, g.item.thickness), keep: keeper(g.item.material), bit: sh.bit, blanks: blankSizes(g.item.material), tabGap: SHOP.tabExtra, keepWhole: KEEP_WHOLE } : {};
   const lay = layout(parts, sh.W, sh.H, sh.spacing, 0.5, undefined, opts);
   lay.zones = !sh.laser;
   return { lay, missing, sh };
@@ -283,7 +283,8 @@ function batchNotes(it, lay, sh, only = 0) {
   if (sheets.some((s) => s.offcut)) n.push(`Offcuts used first: ${sheets.filter((s) => s.offcut).map((s) => `${s.offcut} (${s.W}" x ${s.H}")`).join(', ')}. Their outline is on SHEET_OFFCUT_<id>.`);
   const nb = sheets.flatMap((s) => s.blanks || []);
   if (nb.length) n.push(`CUT_BLANK: ${nb.length} square blank${nb.length > 1 ? 's' : ''} from the waste (${[...new Set(nb.map((b) => b.size))].map((z) => `${nb.filter((b) => b.size === z).length} x ${z}"`).join(', ')}). Cut through, outside the line, after the parts; tabs on blanks under ${SHOP.tabsUnder}". They go into Offcuts.`);
-  if (sheets.some((s) => s.trims && s.trims.length)) n.push('TRIM: square-off cuts, cut last, on the line, down to the onion skin. OFFCUT_NEW: the pieces to keep. Write their ids on them after Mark all cut.');
+  if (sheets.some((s) => s.trims && s.trims.length)) n.push('TRIM: square-off cuts, cut last, on the line, down to the onion skin. OFFCUT_NEW: the pieces to keep. Print their labels after Mark all cut.');
+  if (sheets.some((s) => s.remnant)) n.push(`No trim cut on ${only ? 'this sheet' : `sheet ${sheets.map((s, i) => (s.remnant ? i + 1 : 0)).filter(Boolean).join(', ')}`}: over ${KEEP_WHOLE}" is left clear, so the rest of the sheet goes back whole. OFFCUT_NEW is its shape. Print its label after Mark all cut.`);
   n.push('LABELS, SHEET, OFFCUT_NEW, and NOTES: for reference only. Do not cut.');
   return n;
 }
@@ -300,6 +301,8 @@ function sheetSummary(lay, laser) {
   const keep = lay.sheets.flatMap((s) => s.keep || []);
   const bl = lay.sheets.flatMap((s) => s.blanks || []);
   if (bl.length) parts.push(`${bl.length} blank${bl.length > 1 ? 's' : ''} from the waste`);
+  const rem = lay.sheets.filter((s) => s.remnant);
+  if (rem.length) parts.push(`keeps the rest of ${rem.length > 1 ? `${rem.length} sheets` : 'the sheet'} whole (${rem.map((s) => `${(s.remnant.area / 144).toFixed(1)} sq ft`).join(', ')}, shaped)`);
   if (keep.length) parts.push(`leaves ${keep.length} offcut${keep.length > 1 ? 's' : ''} to keep (${keep.map((k) => `${inchD(Math.min(k.w, k.h))} × ${inchD(Math.max(k.w, k.h))}`).join(', ')})`);
   return parts.join(' · ');
 }
@@ -307,7 +310,7 @@ async function batchPage(env) {
   const groups = await openGroups(env);
   const inv = await loadInventory(env);
   const legend = `<div class="legend card"><b>Layers in each DXF:</b><br><span><i style="border-color:#c0392b"></i>CUT_OUTSIDE (red)</span><span><i style="border-color:#8e44ad"></i>CUT_INSIDE (magenta)</span><span><i style="border-color:#27ae60"></i>POCKET_… one layer per depth (green)</span><span><i style="border-color:#1d4fd0;border-top-style:dashed"></i>ENGRAVE (blue)</span><span><i style="border-color:#00a5b8"></i>VCARVE_MAX_… (cyan)</span><span><i style="border-color:#d47c17"></i>CUT_BLANK square blanks from the waste (orange)</span><span><i style="border-color:#d4a017;border-top-style:dashed"></i>TRIM square-off cuts (yellow, cut last, to the onion skin)</span><span><i style="border-color:#9aa1a6"></i>SHEET or SHEET_OFFCUT_&lt;id&gt;, OFFCUT_NEW, LABELS, and NOTES (gray, don't cut)</span>
-    <p class="muted" style="margin:8px 0 0">Each sheet is its own DXF, in inches, with 0,0 at the sheet's bottom left corner. Parts fill the sheet from the bottom up, so a small batch only needs the vacuum zones nearest the origin. Notes beside the sheet give each layer's depth, the bit, and which parts need tabs. Router groups use matching offcuts first (smallest first), then full sheets, and each sheet ends with square-off cuts that leave pieces worth keeping. Labels like 1A2F-1 are the last four of the order number and the part number. <b>Mark all cut</b> also uses up those offcuts and adds the new ones to <a href="/admin/offcuts">Offcuts</a>.</p></div>`;
+    <p class="muted" style="margin:8px 0 0">Each sheet is its own DXF, in inches, with 0,0 at the sheet's bottom left corner. Parts fill the sheet from the bottom up, so a small batch only needs the vacuum zones nearest the origin. Notes beside the sheet give each layer's depth, the bit, and which parts need tabs. Router groups use matching offcuts first (smallest first), then full sheets, and each sheet ends with square-off cuts that leave pieces worth keeping, or, with more than ${KEEP_WHOLE}″ left clear, goes back whole as one shaped offcut. Labels like 1A2F-1 are the last four of the order number and the part number. <b>Mark all cut</b> also uses up those offcuts and adds the new ones to <a href="/admin/offcuts">Offcuts</a>.</p></div>`;
   const blocks = await Promise.all(groups.map(async (g) => {
     const { lay, missing, sh } = await groupLayout(env, g, inv);
     const orders = new Set(g.entries.map((e) => e.o.ref)).size;
@@ -345,6 +348,7 @@ async function batchCut(request, env) {
     lay.sheets.forEach((s, si) => {
       if (s.offcut) setStatus(inv, s.offcut, 'used', `batch ${day} ${title}`);
       for (const b of s.blanks || []) added.push(makeOffcut(inv, { material: g.item.material, thickness: g.item.thickness, w: b.size, h: b.size, grainX: !!s.grainX, from: `blank from batch ${day} ${title}, sheet ${si + 1}` }).id);
+      if (s.remnant) added.push(makeOffcut(inv, { material: g.item.material, thickness: g.item.thickness, w: s.W, h: s.H, shape: s.remnant, grainX: !!s.grainX, from: `rest of sheet, batch ${day} ${title}, sheet ${si + 1}${s.offcut ? ` (offcut ${s.offcut})` : ''}` }).id);
       for (const k of s.keep || []) added.push(makeOffcut(inv, { material: g.item.material, thickness: g.item.thickness, w: k.w, h: k.h, grainX: !!s.grainX, from: `batch ${day} ${title}, sheet ${si + 1}${s.offcut ? ` (offcut ${s.offcut})` : ''}` }).id);
     });
     if (lay.sheets.some((s) => s.offcut) || added.length) await saveInventory(env, inv);
@@ -365,16 +369,16 @@ const matLabel = (o) => { const m = MATERIALS[o.material], t = m && m.thicknesse
 async function offcutsPage(env, url, msg = '') {
   const inv = await loadInventory(env), all = url.searchParams.has('all');
   const added = new Set((url.searchParams.get('added') || '').split(',').filter(Boolean));
-  const list = inv.offcuts.filter((o) => all || o.status === 'available').sort((a, b) => a.material.localeCompare(b.material) || a.thickness.localeCompare(b.thickness) || a.xIn * a.yIn - b.xIn * b.yIn);
+  const list = inv.offcuts.filter((o) => all || o.status === 'available').sort((a, b) => a.material.localeCompare(b.material) || a.thickness.localeCompare(b.thickness) || offcutArea(a) - offcutArea(b));
   const btn = (o, st, label) => `<form method="post" style="display:inline"><input type="hidden" name="id" value="${esc(o.id)}"><input type="hidden" name="status" value="${st}"><button class="light">${label}</button></form>`;
-  const rows = list.map((o) => `<tr${added.has(o.id) ? ' style="background:#fff7e0"' : ''}><td class="mono"><b>${esc(o.id)}</b></td><td>${esc(matLabel(o))}</td><td class="mono">${esc(o.xIn)}″ × ${esc(o.yIn)}″<div class="muted">${((o.xIn * o.yIn) / 144).toFixed(1)} sq ft</div></td>
+  const rows = list.map((o) => `<tr${added.has(o.id) ? ' style="background:#fff7e0"' : ''}><td class="mono"><b>${esc(o.id)}</b></td><td>${esc(matLabel(o))}</td><td class="mono"><div class="row" style="flex-wrap:nowrap;align-items:flex-start">${shapeSvg(o, 54)}<div>${esc(o.xIn)}″ × ${esc(o.yIn)}″${o.cutouts && o.cutouts.length ? ' shaped' : ''}<div class="muted">${(offcutArea(o) / 144).toFixed(1)} sq ft</div><div><a href="/admin/offcuts/labels?ids=${encodeURIComponent(o.id)}">Label</a> · <a href="/admin/offcuts/dxf?id=${encodeURIComponent(o.id)}">DXF</a></div></div></div></td>
     <td>${esc(o.from || '')}${o.note ? `<div class="muted">${esc(o.note)}</div>` : ''}<div class="muted mono">${esc((o.added || '').slice(0, 10))}</div></td>
     <td>${o.status === 'available' ? 'Available' : `${o.status === 'used' ? 'Used' : 'Discarded'} ${esc((o.usedOn || '').slice(0, 10))}${o.usedFor ? `<div class="muted">${esc(o.usedFor)}</div>` : ''}`}</td>
     <td class="row">${o.status === 'available' ? btn(o, 'used', 'Used') + btn(o, 'discarded', 'Discard') : btn(o, 'available', 'Back in stock')}</td></tr>`).join('');
   const mins = ['12″ × 12″ in every material'];
   return shell('Offcuts', `${msg ? `<div class="card" style="background:#e3f5e8;border-color:#bfe3c9">${esc(msg)}</div>` : ''}
-    ${added.size ? `<div class="card" style="background:#fff7e0;border-color:#f0dca8">The batch left ${added.size} piece${added.size > 1 ? 's' : ''} to keep, highlighted below. Write the id on each piece so the next batch can find it.</div>` : ''}
-    <h1>Offcuts</h1><p class="sub">${all ? 'Every offcut, including used and discarded ones.' : 'Pieces in stock.'} The weekly batch cuts router parts from these first, smallest first. Sizes are X × Y with the long side on Y. <a href="/admin/offcuts${all ? '' : '?all=1'}">${all ? 'Show only available' : 'Show used and discarded too'}</a> · <a href="/admin/offcuts.json">JSON</a></p>
+    ${added.size ? `<div class="card" style="background:#fff7e0;border-color:#f0dca8">The batch left ${added.size} piece${added.size > 1 ? 's' : ''} to keep, highlighted below. <a class="btn" href="/admin/offcuts/labels?ids=${encodeURIComponent([...added].join(','))}">Print ${added.size} label${added.size > 1 ? 's' : ''}</a> and stick one on each piece so the next batch can find it.</div>` : ''}
+    <h1>Offcuts</h1><p class="sub">${all ? 'Every offcut, including used and discarded ones.' : 'Pieces in stock.'} The weekly batch cuts router parts from these first, smallest first. Sizes are X × Y with the long side on Y; a shaped piece is the rest of a sheet, and its DXF is its outline. Each piece has a number (OC-0001 and up): print its label for the 4″ × 6″ label printer. <a href="/admin/offcuts${all ? '' : '?all=1'}">${all ? 'Show only available' : 'Show used and discarded too'}</a> · <a href="/admin/offcuts.json">JSON</a></p>
     ${list.length ? `<table><tr><th>Id</th><th>Material</th><th>Size</th><th>From</th><th>Status</th><th></th></tr>${rows}</table>` : '<div class="card">No offcuts here yet. They are added when you mark a batch cut, or by hand below.</div>'}
     <form method="post" class="card" style="margin-top:16px"><h2 style="margin-top:0">Add a piece by hand</h2><input type="hidden" name="add" value="1"><div class="grid">
       <label>Material<select name="mat">${matOptions(url.searchParams.get('mat') || '')}</select></label>
@@ -382,6 +386,43 @@ async function offcutsPage(env, url, msg = '') {
       <label>Length (inches)<input type="text" name="h" inputmode="decimal" placeholder="48"></label>
       <label>Note<input type="text" name="note" placeholder="optional"></label></div>
       <div class="row" style="margin-top:12px"><button>Add</button><span class="muted">Measure the clean, square part of the piece. Keep at least: ${esc(mins.join('; '))}.</span></div></form>`, 'offcuts');
+}
+// The piece's outline, long side up, for the list and the labels.
+function shapeSvg(o, px, grain = false) {
+  const pts = Array.isArray(o.outline) && o.outline.length > 2 ? o.outline : [[0, 0], [o.xIn, 0], [o.xIn, o.yIn], [0, o.yIn]];
+  const k = px / Math.max(o.xIn, o.yIn), W = o.xIn * k, H = o.yIn * k;
+  const d = 'M' + pts.map(([x, y]) => `${(1 + x * k).toFixed(1)},${(1 + H - y * k).toFixed(1)}`).join('L') + 'Z';
+  const arrow = grain && o.grain ? (o.grain === 'x' ? `<path d="M${(W * 0.2).toFixed(1)},${(H / 2).toFixed(1)}H${(W * 0.8).toFixed(1)}" stroke="#000" stroke-width="1.5" marker-end="url(#a)" marker-start="url(#a)"/>` : `<path d="M${(W / 2).toFixed(1)},${(H * 0.2).toFixed(1)}V${(H * 0.8).toFixed(1)}" stroke="#000" stroke-width="1.5" marker-end="url(#a)" marker-start="url(#a)"/>`) : '';
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${(W + 2).toFixed(0)}" height="${(H + 2).toFixed(0)}" viewBox="0 0 ${(W + 2).toFixed(1)} ${(H + 2).toFixed(1)}" style="flex:none">${arrow ? '<defs><marker id="a" viewBox="0 0 10 10" refX="5" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0,0L10,5L0,10Z"/></marker></defs>' : ''}<path d="${d}" fill="${grain ? '#fff' : '#f3ead2'}" stroke="#000" stroke-width="${grain ? 2 : 1}"/>${arrow}</svg>`;
+}
+// 4" x 6" labels, one per page, for the shipping label printer (print from the browser, actual size, no margins).
+async function offcutLabels(env, ids) {
+  const inv = await loadInventory(env);
+  const list = ids.map((id) => inv.offcuts.find((o) => o.id === id)).filter(Boolean);
+  if (!list.length) return html(shell('Labels', '<div class="card">No offcuts with those numbers.</div>', 'offcuts'), 404);
+  const plywood = (o) => /plywood/i.test((MATERIALS[o.material] || {}).name || '');
+  const css = `@page{size:4in 6in;margin:0}*{box-sizing:border-box}body{margin:0;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif;color:#000;background:#ddd}
+.bar{padding:12px;text-align:center;font-size:14px}.bar button{font:600 15px/1 inherit;padding:10px 18px;border-radius:999px;border:0;background:#0f1316;color:#fff;cursor:pointer}
+.l{width:4in;height:6in;margin:12px auto;background:#fff;padding:.25in;display:flex;flex-direction:column;gap:.08in;overflow:hidden;page-break-after:always;break-after:page}
+.top{font:700 10pt/1 ui-monospace,Menlo,monospace;letter-spacing:.12em;text-transform:uppercase;border-bottom:2px solid #000;padding-bottom:.06in}
+.id{font:800 50pt/1 ui-monospace,Menlo,monospace;letter-spacing:-.02em}.mat{font-size:15pt;font-weight:700;line-height:1.15}.id.long{font-size:30pt}.size{font:700 12pt/1.2 ui-monospace,Menlo,monospace}
+.pic{flex:1;display:flex;align-items:center;justify-content:center;min-height:0}.pic svg{max-height:100%}.foot{font-size:9pt;line-height:1.3;border-top:1px solid #000;padding-top:.06in}
+@media print{body{background:#fff}.bar{display:none}.l{margin:0}}`;
+  const label = (o) => `<div class="l"><div class="top">Hudson Valley CNC · offcut</div><div class="id${o.id.length > 8 ? ' long' : ''}">${esc(o.id)}</div><div class="mat">${esc(matLabel(o))}</div>
+    <div class="size">${esc(o.xIn)}″ × ${esc(o.yIn)}″${o.cutouts && o.cutouts.length ? ` · shaped, ${(offcutArea(o) / 144).toFixed(1)} sq ft` : ''}</div>
+    <div class="pic">${shapeSvg(o, 190, plywood(o))}</div>
+    <div class="foot">${plywood(o) ? 'Arrow: face grain. ' : ''}Long side on Y, corner 0,0 at the bottom left as drawn.<br>Added ${esc((o.added || '').slice(0, 10))} · ${esc(o.from || '')}</div></div>`;
+  return html(`<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="robots" content="noindex"><title>Offcut labels</title><style>${css}</style></head><body>
+<div class="bar"><button onclick="print()">Print ${list.length} label${list.length > 1 ? 's' : ''}</button><div style="margin-top:6px;color:#545c63">Pick the 4″ × 6″ label printer, paper size 4 × 6, scale 100% (actual size), margins none. <a href="/admin/offcuts">Back to offcuts</a></div></div>
+${list.map(label).join('')}</body></html>`);
+}
+// One offcut's shape as a DXF, 0,0 at its bottom left corner, long side on Y: import it in VCarve as the stock outline.
+async function offcutDxf(env, id) {
+  const o = (await loadInventory(env)).offcuts.find((x) => x.id === id);
+  if (!o) return new Response('Not found', { status: 404 });
+  const sheet = { W: o.xIn, H: o.yIn, offcut: o.id, outline: o.outline, placed: [] };
+  const notes = [`Offcut ${o.id}: ${matLabel(o)}.`, `${o.xIn}" (X) x ${o.yIn}" (Y), ${(offcutArea(o) / 144).toFixed(1)} sq ft. Units: inches. Origin 0,0 at its bottom left corner.`, `Outline on SHEET_OFFCUT_${o.id}. Do not cut.`];
+  return new Response(toDxf({ sheets: [sheet], W: o.xIn, H: o.yIn }, `Offcut ${o.id}`, notes, 1), { headers: { 'content-type': 'application/dxf', 'content-disposition': `attachment; filename="offcut-${o.id}.dxf"`, 'cache-control': 'no-store' } });
 }
 async function saveOffcutsForm(request, env) {
   const form = await request.formData(), inv = await loadInventory(env);
@@ -393,7 +434,7 @@ async function saveOffcutsForm(request, env) {
     const o = makeOffcut(inv, { material, thickness, w, h, from: 'added by hand', note: String(form.get('note') || '').trim() });
     await saveInventory(env, inv);
     const m = offcutMin(material);
-    return `Added ${o.id}, ${o.xIn}″ × ${o.yIn}″.${keeper(material)(w, h) ? '' : ` It is under the ${m.side}″ / ${(m.area / 144).toFixed(1)} sq ft minimum, so it may need its own tabs.`}`;
+    return `Added ${o.id}, ${o.xIn}″ × ${o.yIn}″. Print its label from the list.${keeper(material)(w, h) ? '' : ` It is under the ${m.side}″ / ${(m.area / 144).toFixed(1)} sq ft minimum, so it may need its own tabs.`}`;
   }
   const o = setStatus(inv, String(form.get('id') || ''), String(form.get('status') || ''), 'marked by hand');
   if (!o) return 'That offcut wasn’t found.';
@@ -426,6 +467,8 @@ export async function admin(request, env, url) {
     if (request.method === 'POST') { const msg = await saveOffcutsForm(request, env); return redirect(`/admin/offcuts?msg=${encodeURIComponent(msg)}`); }
     return html(await offcutsPage(env, url, url.searchParams.get('msg') || ''));
   }
+  if (p === '/admin/offcuts/labels') return offcutLabels(env, (url.searchParams.get('ids') || '').split(',').filter(Boolean).slice(0, 60));
+  if (p === '/admin/offcuts/dxf') return offcutDxf(env, url.searchParams.get('id') || '');
   if (p === '/admin/offcuts.json') return new Response(JSON.stringify(await loadInventory(env), null, 1), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
   if (p.startsWith('/admin/file/')) return adminFile(env, p.slice('/admin/file/'.length));
   const m = p.match(/^\/admin\/order\/([a-f0-9-]{36})$/);

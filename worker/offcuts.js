@@ -4,7 +4,8 @@
 //   { schema, offcuts: [{ id, material, thickness, xIn, yIn, outline, status, added, from, usedOn, note }] }
 //   material and thickness are MATERIALS keys (shop/pricing.js); xIn x yIn in inches with the long side on Y,
 //   the way the piece sits on the router table; outline is the piece as [[x, y], ...] inches from its corner
-//   (a rectangle for now); grain is 'y' or 'x', the way the face grain runs with the piece long side on Y;
+//   (a rectangle, or the stepped shape of a sheet kept whole after a batch); cutouts (shaped pieces only) are the
+//   rectangles of the bounding box that are gone, [[x, y, w, h], ...], which the nesting treats as used; grain is 'y' or 'x', the way the face grain runs with the piece long side on Y;
 //   status is available, used, or discarded.
 import { MATERIALS } from '../shop/pricing.js';
 
@@ -16,6 +17,9 @@ export function offcutMin() { return { side: 12, area: 144 }; }
 // Square blanks cut from the waste between parts (Matt, 2026-12-06): 12", then 8", then 6" on acrylic; wood and PVC
 // only 12" (PVC is treated as wood).
 export function blankSizes(material) { const mat = MATERIALS[material]; return mat && mat.group === 'Acrylic' ? [12, 8, 6] : [12]; }
+// Clear stock above the parts that makes the rest of a router sheet worth keeping whole, as one shaped offcut, instead
+// of squaring it off and cutting blanks (Matt, 2026-12-06: over 2' long, as wide as the sheet).
+export const KEEP_WHOLE = 24;
 export const keeper = (material) => { const m = offcutMin(material); return (w, h) => Math.min(w, h) >= m.side - 1e-6 && w * h >= m.area - 1e-6; };
 
 export async function loadInventory(env) {
@@ -29,19 +33,19 @@ export const available = (inv, material, thickness) => inv.offcuts.filter((o) =>
 
 const rect = (x, y) => [[0, 0], [x, 0], [x, y], [0, y]];
 const r8 = (n) => Math.floor(n * 8 + 1e-6) / 8;   // round down to 1/8"
-export function newId(existing, when = new Date()) {
-  const day = when.toISOString().slice(2, 10).replace(/-/g, '');
-  const ids = new Set(existing.map((o) => o.id));
-  let id;
-  do id = `OC-${day}-${Math.random().toString(36).slice(2, 5).padEnd(3, '0')}`; while (ids.has(id));
-  return id;
+// Tracking numbers run OC-0001, OC-0002, ... (Matt, 2026-12-06: a unique number on a printed sticker).
+// Numbers are never reused: used and discarded pieces stay in the inventory.
+export function newId(existing) {
+  const n = Math.max(0, ...existing.map((o) => /^OC-(\d+)$/.exec(o.id)).filter(Boolean).map((m) => parseInt(m[1], 10)));
+  return `OC-${String(n + 1).padStart(4, '0')}`;
 }
 // A new piece, long side on Y.
 // grainX: the face grain runs along X as the piece was measured (w x h). Turning it long side on Y flips that.
-export function makeOffcut(inv, { material, thickness, w, h, from, note, grainX = false }) {
+// shape (optional): { outline, cutouts } of a sheet kept whole, measured as w x h with w <= h.
+export function makeOffcut(inv, { material, thickness, w, h, from, note, grainX = false, shape = null }) {
   const xIn = r8(Math.min(w, h)), yIn = r8(Math.max(w, h));
-  const turned = w > h;
-  const o = { id: newId(inv.offcuts), material, thickness, xIn, yIn, outline: rect(xIn, yIn), grain: grainX !== turned ? 'x' : 'y', status: 'available', added: new Date().toISOString(), from: from || '', usedOn: null };
+  const turned = w > h && !shape;
+  const o = { id: newId(inv.offcuts), material, thickness, xIn, yIn, outline: shape ? shape.outline : rect(xIn, yIn), ...(shape ? { cutouts: shape.cutouts } : {}), grain: grainX !== turned ? 'x' : 'y', status: 'available', added: new Date().toISOString(), from: from || '', usedOn: null };
   if (note) o.note = String(note).slice(0, 200);
   inv.offcuts.push(o);
   return o;
