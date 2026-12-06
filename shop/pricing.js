@@ -50,7 +50,13 @@ export const LEAD = {
 
 // Router bits by thickness: [up to this thickness, bit diameter]. Thicker stock needs a bigger bit, which
 // is wider (more waste between parts) and can't reach corners tighter than its radius.
-export const ROUTER_BITS = [[0.26, 0.125], [0.5, 0.25], [1, 0.375]];
+// Matt (2026-12-06): 2-4 mm sheets get a 1/8″ bit, 5-8 mm a 6 mm bit, 9-25 mm an 8 mm bit. 3/16″ (4.5 mm) acrylic counts as thin.
+export const ROUTER_BITS = [[0.18, 0.125], [0.335, 6 / 25.4], [1, 8 / 25.4]];
+// A bit's name: metric bits in mm (6 mm), inch bits as fractions (1/8″).
+export function fmtBit(b) {
+  const mm = b * 25.4;
+  return Math.abs(mm - Math.round(mm)) < 0.02 && Math.abs(b * 64 - Math.round(b * 64)) > 0.01 ? `${Math.round(mm)}\u00a0mm` : fmtFrac(b);
+}
 export const LASER = { maxW: 31, maxL: 39, kerf: '0.008″ (0.2 mm)' };   // laser bed 39″ × 31″
 export const ROUTER = { maxW: 48, maxL: 96, minRadius: 1 / 16 };       // 4′ × 8′; anything bigger is quoted
 
@@ -465,7 +471,11 @@ export function routerPlan(it) {
   let tight;
   if (it.kind === 'file') tight = it.insideRadius != null && it.insideRadius < bit / 2 - 1e-6;
   else tight = HOLE_LAYOUTS[it.holes].count > 0 && parseFloat(it.holeSize) < bit;
-  return { bit, passes, secondBit: tight && bit > small ? small : 0, tabs: Math.max(it.width, it.height) < SHOP.tabsUnder };
+  // The second bit is the biggest one that still fits the tight spot (a 6 mm bit for 1/4″ holes, say), else the smallest.
+  const need = it.kind === 'file' ? 2 * (it.insideRadius || 0) : parseFloat(it.holeSize);
+  const fit = ROUTER_BITS.map(([, b]) => b).filter((b) => b < bit && (it.kind === 'file' ? b <= need + 1e-6 : b < need - 1e-6));
+  const second = fit.length ? Math.max(...fit) : small;
+  return { bit, passes, secondBit: tight && bit > small ? second : 0, tabs: Math.max(it.width, it.height) < SHOP.tabsUnder };
 }
 
 // Material markup for a sheet cost per sq ft: 2.2x up to $5, sliding to 1.5x at $12 and above.

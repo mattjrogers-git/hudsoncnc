@@ -8,7 +8,7 @@
 //   /admin/file/<id>        an uploaded drawing, as the customer sent it
 //
 // Sign-in is one password (the ADMIN_PASSWORD secret), kept in a signed cookie for 30 days.
-import { MATERIALS, SHOP, LASER, describe, fmtFrac, vDepth } from '../shop/pricing.js';
+import { MATERIALS, SHOP, LASER, describe, fmtFrac, fmtBit, vDepth } from '../shop/pricing.js';
 import { itemGeometry, layout, toDxf, partSvg, layoutSvg, sheetFor, LAYERS, zonesUsed, ZONES } from './nest.js';
 
 const COOKIE = 'hv_admin';
@@ -163,7 +163,7 @@ async function orderPage(env, o, site, msg = '') {
         <label class="row" style="color:#0f1316;font-size:14px"><input type="checkbox" name="cut${i}" form="f" ${l.cut ? 'checked' : ''}> Cut</label></div>
       <p style="margin:6px 0">${esc(l.text)}</p>
       <dl class="kv"><dt>Material</dt><dd>${esc(mat.name)}, ${esc(th.label)}${it.color ? `, ${esc(it.color)}` : ''}</dd>
-      <dt>Machine</dt><dd>${it.process === 'laser' ? 'Laser' : `Router${pl ? `: ${fmtFrac(pl.bit)} bit, ${pl.passes} passes${pl.secondBit ? `, then ${fmtFrac(pl.secondBit)} for tight corners` : ''}${pl.tabs ? ', tabs' : ''}` : ''}`}</dd>
+      <dt>Machine</dt><dd>${it.process === 'laser' ? 'Laser' : `Router${pl ? `: ${fmtBit(pl.bit)} bit, ${pl.passes} passes${pl.secondBit ? `, then ${fmtBit(pl.secondBit)} for tight corners` : ''}${pl.tabs ? ', tabs' : ''}` : ''}`}</dd>
       <dt>Size</dt><dd class="mono">${esc(it.width)}″ × ${esc(it.height)}″${it.kind === 'file' ? ` · ${esc(it.cutLength)}″ of cutting · ${esc(it.pierces)} paths${it.insideRadius != null ? ` · tightest inside corner ${esc(it.insideRadius)}″` : ''}` : ''}</dd>
       <dt>Edges</dt><dd>${esc(it.edge)}</dd><dt>Price</dt><dd class="mono">${esc(it.qty)} × ${money(l.unit)} = ${money(l.total)}</dd>
       ${it.note ? `<dt>Customer note</dt><dd><b>${esc(it.note)}</b></dd>` : ''}
@@ -259,7 +259,7 @@ function batchNotes(it, lay, sh, only = 0) {
     `${th.label} ${mat.name}, ${t}" thick. Units: inches.`,
     `Sheet ${lay.W}" (X) x ${lay.H}" (Y). Origin 0,0 at the bottom left corner of the sheet.`,
     sh.laser ? `Laser: drawn true size. Set kerf offset (about ${LASER.kerf.split(' ')[0].replace('″', '"')}) in the laser software.`
-      : `Router: ${inch(sh.plan.bit)} bit, ${sh.plan.passes} pass${sh.plan.passes === 1 ? "" : "es"} through. Parts ${sh.spacing}" (${Math.round(sh.spacing * 25.4)} mm) apart (${inch(SHOP.tabExtra)} around tabbed parts).`,
+      : `Router: ${fmtBit(sh.plan.bit).replace('\u00a0', ' ').replace('″', '"')} bit, ${sh.plan.passes} pass${sh.plan.passes === 1 ? "" : "es"} through. Parts ${sh.spacing}" (${Math.round(sh.spacing * 25.4)} mm) apart (${inch(SHOP.tabExtra)} around tabbed parts).`,
     '',
     `CUT_OUTSIDE: cut through ${t}", outside the line.${tabbed.length ? ` Add tabs to ${tabbed.join(', ')} (under ${SHOP.tabsUnder}").` : ''}`,
   ];
@@ -267,7 +267,7 @@ function batchNotes(it, lay, sh, only = 0) {
   for (const l of [...layers].filter((x) => x.startsWith('POCKET_')).sort()) n.push(`${l}: pocket ${l.slice(7).replace('-', '/').replace('_', ' ').replace('in', '"')} deep.`);
   for (const l of [...layers].filter((x) => x.startsWith('VCARVE_')).sort()) n.push(`${l}: V-carve, no deeper than ${l.slice(11).replace('-', '/').replace('_', ' ').replace('in', '"')}.`);
   if (layers.has('ENGRAVE')) n.push(sh.laser ? 'ENGRAVE: score on the line.' : 'ENGRAVE: engrave on the line, shallow.');
-  const second = [...new Set(sheets.flatMap((s) => s.placed.filter((c) => c.part.second).map((c) => `${c.part.label} (${inch(c.part.second)})`)))];
+  const second = [...new Set(sheets.flatMap((s) => s.placed.filter((c) => c.part.second).map((c) => `${c.part.label} (${fmtBit(c.part.second).replace('″', '"')})`)))];
   if (second.length) n.push(`Second, smaller bit for tight inside corners and small holes: ${second.join(', ')}. Tightest corner the router can cut: 1/16" radius.`);
   const grain = [...new Set(sheets.flatMap((s) => s.placed.filter((c) => c.part.grain).map((c) => c.part.label)))];
   if (grain.length) n.push(`Grain runs along Y. Kept lengthwise with the grain (over 2:1): ${grain.join(', ')}.`);

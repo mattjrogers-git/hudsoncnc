@@ -1,6 +1,6 @@
 // Custom Cut page: reads an uploaded drawing (or builds a simple shape), draws it to scale,
 // prices it live from pricing.js, and keeps the order in this browser until checkout.
-import { SHOP, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, maxSize, maxPocket } from './pricing.js';
+import { SHOP, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, maxSize, maxPocket } from './pricing.js';
 // Reads "3/16", "1 1/2", "2", or "0.25" as inches.
 function inches(v) {
   const t = String(v || '').trim().replace(/["″]|in(ch(es)?)?$/i, '').trim();
@@ -234,8 +234,8 @@ function planText(it, plan) {
     const wood = m.group === 'Wood';
     return `Laser: corners follow your drawing closely, since the cut is only about ${LASER.kerf} wide. ${wood ? 'Edges come out dark brown.' : 'Edges come out glossy.'}`;
   }
-  const bits = [`Router: ${frac(plan.bit)} bit, ${plan.passes} pass${plan.passes > 1 ? 'es' : ''}`];
-  if (plan.secondBit) bits.push(`then a ${frac(plan.secondBit)} bit for the tight corners`);
+  const bits = [`Router: ${fmtBit(plan.bit)} bit, ${plan.passes} pass${plan.passes > 1 ? 'es' : ''}`];
+  if (plan.secondBit) bits.push(`then a ${fmtBit(plan.secondBit)} bit for the tight corners`);
   let out = bits.join(', ') + '.';
   if (plan.tabs) out += ` Held with tabs (parts under ${SHOP.tabsUnder}″ × ${SHOP.tabsUnder}″), which we sand off.`;
   const r = it.kind === 'file' ? it.insideRadius : null;
