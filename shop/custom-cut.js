@@ -546,3 +546,20 @@ document.addEventListener('keydown', (e) => { if (e.key === 'Escape') info.class
 $('proc-tip').querySelector('[data-kerf]').textContent = LASER.kerf;
 
 renderMaterials(); renderThicknesses(); renderStatic(); setMode('file'); update(); renderCart();
+
+// ---------- hand-off from the homepage's instant price tool ----------
+// A dropped drawing arrives once in sessionStorage; a typed request arrives as ?ask=.
+{
+  let h = null;
+  try { h = JSON.parse(sessionStorage.getItem('hvcnc-quote') || 'null'); sessionStorage.removeItem('hvcnc-quote'); } catch { h = null; }
+  const ask = (new URLSearchParams(location.search).get('ask') || '').trim().slice(0, 300);
+  if (h && h.kind === 'file' && typeof h.text === 'string' && typeof h.name === 'string') {
+    setMode('file');
+    loadFile(new File([h.text], h.name));
+  } else if (ask) {
+    setMode('shape');
+    $('ask').value = ask;
+    applyAsk();
+  }
+  if ((h && h.kind === 'file') || ask) requestAnimationFrame(() => $('build').scrollIntoView({ block: 'start' }));
+}

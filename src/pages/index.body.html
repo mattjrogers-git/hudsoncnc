@@ -4,10 +4,22 @@
       <span class="eyebrow">CNC fabrication · New Paltz, New York</span>
       <h1>Precision parts and finished pieces, from file to install.</h1>
       <p class="lede">Industrial CNC routing, laser work, and a full fabrication shop under one roof. One part or ten thousand, raw or ready to hang.</p>
-      <div class="doors">
-        <a class="door" href="#new"><span class="k">New to CNC</span><b>Start with an idea</b><span>A sketch, a photo, or a sample is enough. We design it and price it.</span><i class="go"><svg viewBox="0 0 12 12"><path d="M2 6h8M7 3l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></i></a>
-        <a class="door" href="#pro"><span class="k">Have drawings</span><b>Send your files</b><span>DXF, DWG, SVG, STEP, STL, or PDF, quoted on real cut time.</span><i class="go"><svg viewBox="0 0 12 12"><path d="M2 6h8M7 3l3 3-3 3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg></i></a>
+      <div class="qbox" id="price">
+        <div class="qhead"><b>Instant price tool</b><span>Laser- and router-cut parts, priced in seconds.</span></div>
+        <label class="qdrop" id="qdrop">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          <span><b>Drop an SVG or DXF</b> or choose a file</span>
+          <input id="qfile" type="file" accept=".svg,.dxf,image/svg+xml">
+        </label>
+        <p class="qbad" id="qbad" role="alert" hidden></p>
+        <div class="qor"><span>or describe it</span></div>
+        <form class="qask" id="qask" action="custom-cut.html" method="get">
+          <input id="qtext" name="ask" type="text" autocomplete="off" maxlength="300" placeholder="12″ circle in ¼″ Baltic birch with a 1″ hole" aria-label="Describe your part">
+          <button class="btn" type="submit">Price it <span class="arr">→</span></button>
+        </form>
+        <p class="qfine">Acrylic, Baltic birch, MDF, and PVC up to 4′ × 8′. Quantity breaks, cut weekly, pickup or shipping.</p>
       </div>
+      <p class="qalt">Bigger job, other file types, design help, finishing, or install? <a href="contact.html">Start a project →</a></p>
     </div>
     <div>
       <div class="sheet" data-carve="sheet" aria-label="Interactive sheet of birch plywood you can carve with the cursor">
@@ -65,29 +77,29 @@
 </section>
 
 <section class="sec" id="paths"><div class="wrap">
-  <div class="sec-head rv"><div><span class="eyebrow">Start a project</span><h2>Two ways in, the same shop</h2></div><p class="lede">Whether this is your first custom part or your fiftieth production run, you'll talk to the people who program and cut it.</p></div>
+  <div class="sec-head rv"><div><span class="eyebrow">Two ways to order</span><h2>Price it yourself, or hand us the whole job</h2></div><p class="lede">Simple flat parts check out online in a few minutes. Anything bigger, finished, or installed is quoted by the people who program and cut it.</p></div>
   <div class="paths">
     <div class="path new rv" id="new">
-      <span class="eyebrow">New to CNC</span>
-      <h3 style="font-size:clamp(1.6rem,2.6vw,2.2rem)">Bring an idea. We'll handle the rest.</h3>
+      <span class="eyebrow">Instant price tool</span>
+      <h3 style="font-size:clamp(1.6rem,2.6vw,2.2rem)">Upload or describe a part. Pay. We cut it.</h3>
       <ol>
-        <li><i>01</i><b>Tell us what you need</b><span>A sketch, a photo, a sample, or a description and rough size.</span></li>
-        <li><i>02</i><b>We design and price it</b><span>We draw it up, suggest materials, and send a quote you can approve.</span></li>
-        <li><i>03</i><b>We cut and finish it</b><span>Routed, sanded, painted, or sealed as needed.</span></li>
-        <li><i>04</i><b>Pick up or delivery</b><span>At the shop, or delivered around the Hudson Valley.</span></li>
+        <li><i>01</i><b>Upload a drawing, or type what you need</b><span>An SVG or DXF, or a plain description like “oval sign, 4″ by 12″.” We draw it, and you approve it.</span></li>
+        <li><i>02</i><b>Pick material, thickness, and quantity</b><span>The price updates as you go, with breaks for larger runs.</span></li>
+        <li><i>03</i><b>Check out securely</b><span>Your drawing comes straight to the shop.</span></li>
+        <li><i>04</i><b>Cut in our weekly batch</b><span>Pick up in New Paltz, or have it shipped.</span></li>
       </ol>
-      <div><a class="btn" href="contact.html#new">Describe your project <span class="arr">→</span></a></div>
+      <div><a class="btn" href="custom-cut.html">Open the instant price tool <span class="arr">→</span></a></div>
     </div>
     <div class="path pro rv" id="pro">
-      <span class="eyebrow" style="color:#a8b1b8">Have drawings</span>
-      <h3 style="font-size:clamp(1.6rem,2.6vw,2.2rem)">Send files. Get a quote on real cut time.</h3>
+      <span class="eyebrow" style="color:#a8b1b8">Custom project</span>
+      <h3 style="font-size:clamp(1.6rem,2.6vw,2.2rem)">Signs, displays, panels, and production runs.</h3>
       <ul>
-        <li><i>FILES</i><b>DXF, DWG, SVG, AI, PDF, STL, OBJ</b><span>We check every file by hand before quoting.</span></li>
-        <li><i>SIZE</i><b>Up to 60″ × 120″ × ~12″</b><span>Laser up to 39″ × 31″, 20 mm thick.</span></li>
-        <li><i>MAT</i><b>Wood, plastics, composites, aluminum</b><span>Hardwoods, Baltic birch, MDF, HDPE, acrylic, HPL, ACM, HDU.</span></li>
-        <li><i>QTY</i><b>Prototype to production</b><span>Nested to save material, kitted, and crated for runs.</span></li>
+        <li><i>FILES</i><b>Any file, or no file</b><span>DXF, DWG, STEP, STL, AI, or PDF, or a sketch, a photo, or a sample. We check every file by hand.</span></li>
+        <li><i>SIZE</i><b>Up to 60″ × 120″ × ~12″</b><span>Full sheets, 3D carving, and 4th-axis rotary. Laser up to 39″ × 31″, 20 mm thick.</span></li>
+        <li><i>MAT</i><b>Wood, plastics, composites, aluminum</b><span>Hardwoods, HDPE, HPL, ACM, HDU, and more.</span></li>
+        <li><i>FINISH</i><b>Paint, assembly, and install</b><span>Ready to hang, ship, or put on the sales floor, nested and crated for runs.</span></li>
       </ul>
-      <div><a class="btn inv" href="contact.html#pro">Send your drawings <span class="arr">→</span></a></div>
+      <div><a class="btn inv" href="contact.html">Start a project <span class="arr">→</span></a></div>
     </div>
   </div>
 </div></section>
@@ -147,22 +159,11 @@
   </div>
 </div></section>
 
-<section class="sec" style="padding-top:0"><div class="wrap faq">
-  <div class="rv" style="display:grid;gap:18px;align-content:start"><span class="eyebrow">Questions</span><h2>New to CNC? Start here.</h2><p class="lede">Straight answers to what first-time customers ask us most.</p></div>
-  <div class="faq-list">
-    <details open><summary>What do I need to send you? <i></i></summary><p>Whatever you have. Engineers send DXF, DWG, SVG, PDF, STL, or STEP files. Everyone else sends a sketch with measurements, a photo, or the old part you need to match. We turn it into a cut-ready file.</p></details>
-    <details><summary>What can you cut? <i></i></summary><p>Hardwoods, Baltic birch and other plywood, MDF, bamboo, acrylic, polycarbonate, HDPE and two-color sign HDPE, PVC, HPL, phenolic, solid surface, ACM, aluminum sheet, fiber cement, HDU sign foam, and carbon fiber.</p></details>
-    <details><summary>How big can a part be? <i></i></summary><p>The router takes full 5′ × 10′ sheets with about 12″ of Z clearance, plus a 4th-axis rotary for posts and columns. The laser bed is 39″ × 31″ and cuts up to 20 mm thick.</p></details>
-    <details><summary>Do you finish and assemble? <i></i></summary><p>Yes. Sanding, painting, sealing, hardware, welding, and final assembly happen in-house, so your piece leaves ready to install, ship, or use.</p></details>
-    <details><summary>Can I visit the shop? <i></i></summary><p>Yes, by appointment, at 30 Crispell Lane between New Paltz and Gardiner. Call 845-384-2994 to set a time.</p></details>
-  </div>
-</div></section>
-
 <section class="band" id="quote" data-carve="band">
   <canvas aria-hidden="true"></canvas>
   <span class="hint">Carve the panel</span>
   <div class="wrap">
     <h2>Have drawings, a sketch, or just an idea?</h2>
-    <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center"><a class="btn" href="#paths">Start a project <span class="arr">→</span></a><span class="phone">845-384-2994</span></div>
+    <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center"><a class="btn" href="contact.html">Start a project <span class="arr">→</span></a><a class="btn light" href="custom-cut.html">Instant price tool <span class="arr">→</span></a><span class="phone">845-384-2994</span></div>
   </div>
 </section>
