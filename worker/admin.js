@@ -366,8 +366,7 @@ async function offcutsPage(env, url, msg = '') {
     <td>${esc(o.from || '')}${o.note ? `<div class="muted">${esc(o.note)}</div>` : ''}<div class="muted mono">${esc((o.added || '').slice(0, 10))}</div></td>
     <td>${o.status === 'available' ? 'Available' : `${o.status === 'used' ? 'Used' : 'Discarded'} ${esc((o.usedOn || '').slice(0, 10))}${o.usedFor ? `<div class="muted">${esc(o.usedFor)}</div>` : ''}`}</td>
     <td class="row">${o.status === 'available' ? btn(o, 'used', 'Used') + btn(o, 'discarded', 'Discard') : btn(o, 'available', 'Back in stock')}</td></tr>`).join('');
-  const minText = (k) => { const m = offcutMin(k); return `${m.side}″ wide and ${+(m.area / 144).toFixed(2)} sq ft`; };
-  const mins = [`acrylic ${minText('acrylic-clear')}`, `Baltic birch ${minText('baltic-birch')}`, `other wood ${minText('acx')} (a guess)`, `everything else ${minText('pvc')} (a guess)`];
+  const mins = ['12″ × 12″ in every material'];
   return shell('Offcuts', `${msg ? `<div class="card" style="background:#e3f5e8;border-color:#bfe3c9">${esc(msg)}</div>` : ''}
     ${added.size ? `<div class="card" style="background:#fff7e0;border-color:#f0dca8">The batch left ${added.size} piece${added.size > 1 ? 's' : ''} to keep, highlighted below. Write the id on each piece so the next batch can find it.</div>` : ''}
     <h1>Offcuts</h1><p class="sub">${all ? 'Every offcut, including used and discarded ones.' : 'Pieces in stock.'} The weekly batch cuts router parts from these first, smallest first. Sizes are X × Y with the long side on Y. <a href="/admin/offcuts${all ? '' : '?all=1'}">${all ? 'Show only available' : 'Show used and discarded too'}</a> · <a href="/admin/offcuts.json">JSON</a></p>

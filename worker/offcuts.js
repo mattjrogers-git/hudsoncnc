@@ -11,16 +11,8 @@ import { MATERIALS } from '../shop/pricing.js';
 export const KEY = 'offcuts/inventory.json';
 export const SCHEMA = 'hvcnc-offcuts/1';
 
-// Smallest piece worth keeping (Matt, 2026-12-06): 12 mm plywood at least 2 sq ft and 12" wide; acrylic at
-// least 12" x 12" (smaller needs its own tabs and is hard to hold). Other wood uses the plywood rule and
-// everything else 6" a side: guesses, not yet confirmed by Matt.
-export function offcutMin(material) {
-  const mat = MATERIALS[material];
-  if (!mat) return { side: 12, area: 144, guess: true };
-  if (mat.group === 'Acrylic') return { side: 12, area: 144 };
-  if (mat.group === 'Wood') return { side: 12, area: 288, guess: material !== 'baltic-birch' };
-  return { side: 6, area: 36, guess: true };
-}
+// Smallest piece worth keeping (Matt, 2026-12-06): 12" x 12" in every material, the smallest he'd use on the laser.
+export function offcutMin() { return { side: 12, area: 144 }; }
 export const keeper = (material) => { const m = offcutMin(material); return (w, h) => Math.min(w, h) >= m.side - 1e-6 && w * h >= m.area - 1e-6; };
 
 export async function loadInventory(env) {
