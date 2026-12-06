@@ -227,6 +227,7 @@ export function sheetFor(material, thickness, process) {
   if (process === 'laser') return { W: LASER.maxL, H: LASER.maxW, spacing: 0.125, laser: true };
   const [W, H] = th.sheet || mat.sheet || [48, 96];
   const plan = routerPlan({ material, thickness, kind: 'shape', holes: 'none', width: 10, height: 10 });
-  return { W, H, spacing: plan.bit + 0.25, plan, laser: false };
+  // Room between parts: the bit plus 2 mm (Matt, 2026-12-06: 10 mm for an 8 mm bit, 8 mm for a 6 mm bit).
+  return { W, H, spacing: Math.round((plan.bit + 2 / 25.4) * 1000) / 1000, plan, laser: false };
 }
 export { HOLE_LAYOUTS };

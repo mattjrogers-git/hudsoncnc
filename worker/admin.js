@@ -259,7 +259,7 @@ function batchNotes(it, lay, sh, only = 0) {
     `${th.label} ${mat.name}, ${t}" thick. Units: inches.`,
     `Sheet ${lay.W}" (X) x ${lay.H}" (Y). Origin 0,0 at the bottom left corner of the sheet.`,
     sh.laser ? `Laser: drawn true size. Set kerf offset (about ${LASER.kerf.split(' ')[0].replace('″', '"')}) in the laser software.`
-      : `Router: ${inch(sh.plan.bit)} bit, ${sh.plan.passes} passes through. Parts ${inch(sh.spacing)} apart (${inch(SHOP.tabExtra)} around tabbed parts).`,
+      : `Router: ${inch(sh.plan.bit)} bit, ${sh.plan.passes} pass${sh.plan.passes === 1 ? "" : "es"} through. Parts ${sh.spacing}" (${Math.round(sh.spacing * 25.4)} mm) apart (${inch(SHOP.tabExtra)} around tabbed parts).`,
     '',
     `CUT_OUTSIDE: cut through ${t}", outside the line.${tabbed.length ? ` Add tabs to ${tabbed.join(', ')} (under ${SHOP.tabsUnder}").` : ''}`,
   ];
