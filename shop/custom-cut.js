@@ -1,6 +1,6 @@
 // Custom Cut page: reads an uploaded drawing (or builds a simple shape), draws it to scale,
 // prices it live from pricing.js, and keeps the order in this browser until checkout.
-import { SHOP, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, normalize, priceItem, priceCart, perimeter, fmtIn } from './pricing.js';
+import { SHOP, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, ROUTER, normalize, priceItem, priceCart, perimeter, fmtIn, maxSize } from './pricing.js';
 import { parseDrawing, measure, previewPath, UNIT_CHOICES, autoUnitsLabel } from './drawing.js';
 
 const $ = (id) => document.getElementById(id);
@@ -9,7 +9,9 @@ const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const KEY = 'hvcnc-cart-v2';
 
-const state = { mode: 'file', material: 'baltic-birch', thickness: '0.25', shape: 'rect', file: null };
+const state = { mode: 'file', material: 'baltic-birch', thickness: '0.25', process: 'router', shape: 'rect', file: null };
+const FRAC = { 0.0625: '1/16″', 0.125: '1/8″', 0.1875: '3/16″', 0.25: '1/4″', 0.375: '3/8″', 0.5: '1/2″' };
+const frac = (n) => FRAC[n] || fmtIn(n);
 let cart = [];
 try { cart = JSON.parse(localStorage.getItem(KEY) || '[]').filter((x) => normalize(x).ok); } catch { cart = []; }
 let way = 'pickup';
@@ -25,6 +27,7 @@ function renderThicknesses() {
   const keys = Object.keys(m.thicknesses);
   if (!m.thicknesses[state.thickness]) state.thickness = keys[Math.min(1, keys.length - 1)];
   $('ths').innerHTML = Object.entries(m.thicknesses).map(([k, t]) => radio('th', k, k === state.thickness, `<span>${t.label}</span>`)).join('');
+  renderProcs();
   $('mat-blurb').textContent = m.blurb;
   const prevEdge = $('edge').value;
   $('edge').innerHTML = m.edges.map((k) => `<option value="${k}"${k === prevEdge ? ' selected' : ''}>${EDGES[k].label}${EDGES[k].perIn ? ` (${EDGES[k].note.toLowerCase()})` : ''}</option>`).join('');
@@ -34,6 +37,12 @@ function renderThicknesses() {
     $('color-lab').textContent = m.colorLabel || 'Color';
     $('color').innerHTML = m.colors.map((c) => `<option${c === prev ? ' selected' : ''}>${c}</option>`).join('');
   }
+}
+function renderProcs() {
+  const th = MATERIALS[state.material].thicknesses[state.thickness];
+  if (!th.laser) state.process = 'router';
+  $('procs').innerHTML = [['laser', 'Laser', th.laser], ['router', 'CNC router', true]].map(([k, l, ok]) =>
+    `<label${ok ? '' : ' title="The laser can’t cut this material or thickness"'}><input type="radio" name="proc" value="${k}"${k === state.process ? ' checked' : ''}${ok ? '' : ' disabled'}><span>${l}</span></label>`).join('');
 }
 function renderStatic() {
   $('shapes').innerHTML = Object.entries(SHAPES).map(([k, s]) => radio('shape', k, k === state.shape, `<span>${s.label}</span>`)).join('');
@@ -49,11 +58,11 @@ function setMode(mode) {
 }
 
 function readSpec() {
-  const common = { material: state.material, thickness: state.thickness, edge: $('edge').value, color: $('color').value, qty: $('q').value, note: $('note').value.trim() };
+  const common = { material: state.material, thickness: state.thickness, process: state.process, edge: $('edge').value, color: $('color').value, qty: $('q').value, note: $('note').value.trim() };
   if (state.mode === 'file') {
     const f = state.file;
     if (!f) return null;
-    return { ...common, kind: 'file', fileName: f.name, units: f.units, width: f.m.width, height: f.m.height, cutLength: f.m.cutLength, pierces: f.m.pierces };
+    return { ...common, kind: 'file', fileName: f.name, units: f.units, width: f.m.width, height: f.m.height, cutLength: f.m.cutLength, pierces: f.m.pierces, insideRadius: f.m.insideRadius };
   }
   return { ...common, kind: 'shape', shape: state.shape, width: $('w').value, height: $('h').value, radius: $('r').value, holes: $('holes').value, holeSize: $('hs').value };
 }
@@ -146,7 +155,8 @@ function update() {
   $('w-lab').textContent = state.shape === 'circle' ? 'Diameter' : 'Width';
   $('hs').disabled = $('holes').value === 'none';
   $('hs-fld').style.opacity = $('holes').value === 'none' ? 0.45 : 1;
-  $('size-hint').textContent = `${th.label.split(' ')[0]} ${m.short}: parts up to ${th.maxW}″ × ${th.maxL}″ online.${m.laser === false ? ' Router-cut.' : ''}`;
+  const lim = maxSize(m, th, state.process);
+  $('size-hint').textContent = `${th.label.split(' ')[0]} ${m.short} on the ${state.process === 'laser' ? 'laser' : 'router'}: parts up to ${lim.w}″ × ${lim.l}″ online. Bigger parts are quoted.${th.laser ? '' : ' Router only.'}`;
   $('cc-tag').textContent = `${th.label.split(' ')[0]} ${m.short}`;
   $('t-th').textContent = th.label;
   $('t-4l').textContent = state.mode === 'file' ? 'Cut paths' : 'Weight';
@@ -171,6 +181,7 @@ function update() {
     $('cc-scale').textContent = `1″ = ${s.toFixed(1)} px on screen`;
   } else emptyBoard('Enter a size');
   const p = priceItem(it);
+  $('plan').textContent = it.width > 0 ? planText(it, p.plan) : '';
   $('t-size').textContent = it.kind !== 'file' && it.shape === 'circle' ? `⌀ ${fmtIn(it.width)}` : `${fmtIn(it.width)} × ${fmtIn(it.height)}`;
   $('t-cut').textContent = `${perimeter(it).toFixed(1)}″`;
   $('t-wt').textContent = it.kind === 'file' ? String(it.pierces) : `${(p.weightLb / it.qty).toFixed(2)} lb each`;
@@ -181,6 +192,23 @@ function update() {
     const next = SHOP.breaks.slice().reverse().find(([b]) => it.qty < b);
     $('p-unit').textContent = `${money(p.unit)} each × ${it.qty}` + (p.discount ? ` · ${Math.round(p.discount * 100)}% off` : '') + (next ? ` · ${next[0]}+ saves ${Math.round(next[1] * 100)}%` : '');
   } else $('p-unit').textContent = '';
+}
+
+// How the part will be cut, in plain words.
+function planText(it, plan) {
+  const m = MATERIALS[it.material];
+  if (it.process === 'laser') {
+    const wood = m.group === 'Wood';
+    return `Laser: corners follow your drawing closely, since the cut is only about ${LASER.kerf} wide. ${wood ? 'Edges come out dark brown.' : 'Edges come out glossy.'}`;
+  }
+  const bits = [`Router: ${frac(plan.bit)} bit, ${plan.passes} pass${plan.passes > 1 ? 'es' : ''}`];
+  if (plan.secondBit) bits.push(`then a ${frac(plan.secondBit)} bit for the tight corners`);
+  let out = bits.join(', ') + '.';
+  if (plan.tabs) out += ` Held with tabs (parts under ${SHOP.tabsUnder}″ × ${SHOP.tabsUnder}″), which we sand off.`;
+  const r = it.kind === 'file' ? it.insideRadius : null;
+  const minR = plan.secondBit ? plan.secondBit / 2 : plan.bit / 2;
+  if (r != null && r < minR - 1e-6) out += ` Sharp inside corners come out rounded, about ${frac(Math.max(ROUTER.minRadius, minR))} radius.${it.kind === 'file' && m.thicknesses[it.thickness].laser ? ' Pick the laser for sharper corners.' : ''}`;
+  return out;
 }
 
 // ---------- uploads ----------
@@ -204,7 +232,10 @@ async function loadFile(file) {
   $('units').innerHTML = Object.entries(UNIT_CHOICES).map(([k, l]) => `<option value="${k}">${k === 'auto' ? `${l} (${autoUnitsLabel(drawing)})` : l}</option>`).join('');
   $('f-units-row').hidden = false;
   const warns = drawing.warnings.map((w) => WARN[w]).filter(Boolean);
-  if (m.openPaths) warns.push(`${m.openPaths} line${m.openPaths > 1 ? 's don’t' : ' doesn’t'} close into a shape. We price them as cuts; if they were meant as engraving or guides, tell us in the note.`);
+  if (m.openPaths) warns.push(`${m.openPaths} line${m.openPaths > 1 ? 's don’t' : ' doesn’t'} close into a shape. Gaps like this usually need fixing before we can cut. If they’re meant as engraving or guides, say so in the note.`);
+  if (m.duplicates) warns.push(`${m.duplicates} shape${m.duplicates > 1 ? 's are' : ' is'} drawn twice, one on top of the other. We’d remove the copies before cutting.`);
+  if (m.tiny) warns.push(`${m.tiny} tiny speck${m.tiny > 1 ? 's' : ''} (under 1/32″) won’t be cut. Delete ${m.tiny > 1 ? 'them' : 'it'} if ${m.tiny > 1 ? 'they’re' : 'it’s'} stray points.`);
+  if (warns.length) warns.push('You can still order: we’ll email you before cutting if the file needs fixing.');
   if (warns.length) { $('f-warn').innerHTML = warns.map((w) => `<span>${esc(w)}</span>`).join(''); $('f-warn').hidden = false; }
   $('drop').classList.add('has');
   $('drop-b').innerHTML = `<span class="fname">${esc(file.name)}</span>`;
@@ -247,13 +278,13 @@ function renderCart() {
   $('cart-empty').hidden = c.lines.length > 0;
 
   if (!c.shipping.find((s) => s.id === way)) way = 'pickup';
-  const note = { pickup: 'We email you when it’s ready.', delivery: 'Within about 40 miles of New Paltz. Farther by quote.', ups: `About ${Math.max(1, Math.ceil(c.weightLb))} lb, packed flat.` };
+  const note = { pickup: 'We email you when it’s ready.', ups: `About ${Math.max(1, Math.ceil(c.weightLb))} lb, packed flat.` };
   const ways = c.shipping.slice();
   if (c.upsEnabled && c.lines.length && !c.shipping.find((s) => s.id === 'ups')) ways.push({ id: 'ups', label: 'Shipping', off: true });
-  $('ways').innerHTML = ways.map((s) => `<label class="${s.off ? 'off' : ''}"><input type="radio" name="way" value="${s.id}"${s.id === way ? ' checked' : ''}${s.off ? ' disabled' : ''}><b>${esc(s.label)}</b><em>${s.off ? '–' : s.amount ? money(s.amount) : 'Free'}</em><small>${s.off ? 'Parts over 36″ × 24″ or orders over 50 lb are pickup or delivery only.' : note[s.id] || ''}</small></label>`).join('');
+  $('ways').innerHTML = ways.map((s) => `<label class="${s.off ? 'off' : ''}"><input type="radio" name="way" value="${s.id}"${s.id === way ? ' checked' : ''}${s.off ? ' disabled' : ''}><b>${esc(s.label)}</b><em>${s.off ? '–' : s.amount ? money(s.amount) : 'Free'}</em><small>${s.off ? 'Parts over 36″ × 24″ or orders over 50 lb are pickup only, or ask us for a freight quote.' : note[s.id] || ''}</small></label>`).join('');
   const w = c.shipping.find((s) => s.id === way);
   $('s-sub').textContent = money(c.subtotal);
-  $('s-way-lab').textContent = w.id === 'pickup' ? 'Pickup' : w.id === 'delivery' ? 'Delivery' : 'Shipping';
+  $('s-way-lab').textContent = w.id === 'pickup' ? 'Pickup' : 'Shipping';
   $('s-way').textContent = w.amount ? money(w.amount) : 'Free';
   $('s-tot').textContent = money(c.subtotal + w.amount);
   $('lead-fine').textContent = c.lines.length ? `${SHOP.batch} ${c.lead.text}` : SHOP.batch;
@@ -265,18 +296,19 @@ function orderText(c) {
   const w = c.shipping.find((s) => s.id === way);
   const files = c.lines.filter((l) => l.item.kind === 'file').map((l) => l.item.fileName);
   return ['Custom cut order from hudsoncnc.com', '',
-    ...c.lines.map((l, i) => `${i + 1}. ${l.text}\n   Qty ${l.item.qty} × ${money(l.unit)} = ${money(l.total)}${l.item.kind === 'file' ? `\n   ${l.item.cutLength}″ of cutting, ${l.item.pierces} cut paths, units: ${l.item.units}` : ''}${l.item.note ? `\n   Note: ${l.item.note}` : ''}`),
+    ...c.lines.map((l, i) => `${i + 1}. ${l.text}\n   Qty ${l.item.qty} × ${money(l.unit)} = ${money(l.total)}${l.item.kind === 'file' ? `\n   ${l.item.cutLength}″ of cutting, ${l.item.pierces} cut paths, units: ${l.item.units}${l.item.insideRadius != null ? `, tightest inside corner ${l.item.insideRadius}″` : ''}` : ''}${l.item.note ? `\n   Note: ${l.item.note}` : ''}`),
     '', `Parts: ${money(c.subtotal)}`, `${w.label}: ${w.amount ? money(w.amount) : 'Free'}`, `Total before tax: ${money(c.subtotal + w.amount)}`,
     files.length ? `\nDrawings to attach: ${files.join(', ')}` : '', '',
-    'Name:', 'Phone:', 'Delivery address (if not pickup):'].join('\n');
+    'Name:', 'Phone:', 'Shipping address (if shipping):'].join('\n');
 }
 
 // ---------- events ----------
 document.addEventListener('change', (e) => {
   const t = e.target;
   if (t.name === 'mode') setMode(t.value);
-  else if (t.name === 'mat') { state.material = t.value; renderThicknesses(); }
-  else if (t.name === 'th') state.thickness = t.value;
+  else if (t.name === 'mat') { state.material = t.value; state.process = MATERIALS[t.value].group === 'Acrylic' ? 'laser' : 'router'; renderThicknesses(); }
+  else if (t.name === 'th') { state.thickness = t.value; renderProcs(); }
+  else if (t.name === 'proc') state.process = t.value;
   else if (t.name === 'shape') state.shape = t.value;
   else if (t.name === 'way') { way = t.value; renderCart(); return; }
   else if (t.id === 'file') { loadFile(t.files[0]); t.value = ''; return; }
@@ -319,7 +351,7 @@ $('cart-list').addEventListener('click', (e) => {
   if (ed) {
     const it = cart[+ed.dataset.edit];
     setMode('shape');
-    Object.assign(state, { material: it.material, thickness: it.thickness, shape: it.shape });
+    Object.assign(state, { material: it.material, thickness: it.thickness, shape: it.shape, process: it.process || 'router' });
     renderMaterials(); renderThicknesses(); renderStatic();
     $('w').value = it.width; $('h').value = it.height; $('r').value = it.radius || 0.5;
     $('holes').value = it.holes; $('hs').value = it.holeSize; $('edge').value = it.edge; $('q').value = it.qty; $('note').value = it.note || '';
@@ -351,5 +383,12 @@ $('checkout').addEventListener('click', async () => {
   } catch { showFallback(c); }
   btn.disabled = false; btn.firstChild.textContent = 'Check out securely ';
 });
+
+// The "?" note opens on hover or focus; a tap toggles it on phones.
+const info = $('proc-info');
+info.querySelector('button').addEventListener('click', (e) => { e.stopPropagation(); info.classList.toggle('open'); });
+document.addEventListener('click', (e) => { if (!info.contains(e.target)) info.classList.remove('open'); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') info.classList.remove('open'); });
+$('proc-tip').querySelector('[data-kerf]').textContent = LASER.kerf;
 
 renderMaterials(); renderThicknesses(); renderStatic(); setMode('file'); update(); renderCart();

@@ -63,7 +63,7 @@ async function remeasure(items, env) {
       const obj = await env.FILES.get(`uploads/${raw.fileId}`);
       if (!obj) throw new Error('missing_file');
       const m = measure(parseDrawing(await obj.text(), obj.customMetadata && obj.customMetadata.name || raw.fileName), raw.units || 'auto');
-      out.push({ ...raw, fileName: (obj.customMetadata && obj.customMetadata.name) || raw.fileName, width: m.width, height: m.height, cutLength: m.cutLength, pierces: m.pierces });
+      out.push({ ...raw, fileName: (obj.customMetadata && obj.customMetadata.name) || raw.fileName, width: m.width, height: m.height, cutLength: m.cutLength, pierces: m.pierces, insideRadius: m.insideRadius });
     } else out.push(raw);
   }
   return out;
@@ -81,7 +81,7 @@ async function checkout(request, env, url) {
   if (!cart.lines.length) return json({ error: 'Your order is empty.' }, 400);
   if (cart.belowMinimum) return json({ error: `Online orders start at ${money(SHOP.orderMinimum)}.` }, 400);
   const way = cart.shipping.find((s) => s.id === (body && body.delivery));
-  if (!way) return json({ error: 'Pick pickup or delivery.' }, 400);
+  if (!way) return json({ error: 'Pick pickup or shipping.' }, 400);
 
   const site = (env.SITE_URL || url.origin).replace(/\/$/, '');
   const ref = crypto.randomUUID();
@@ -133,7 +133,7 @@ async function checkout(request, env, url) {
     return json({ error: 'Checkout could not start. Please try again, or send the order as a quote request.' }, 502);
   }
   // Keep the full, re-priced order so the payment webhook can email it with the drawings.
-  if (env.FILES) await env.FILES.put(`orders/pending/${ref}.json`, JSON.stringify({ ref, session: out.id, created: new Date().toISOString(), delivery: way, lead: cart.lead, subtotal: cart.subtotal, lines: cart.lines.map((l) => ({ text: l.text, item: l.item, unit: l.unit, total: l.total, discount: l.discount })) }));
+  if (env.FILES) await env.FILES.put(`orders/pending/${ref}.json`, JSON.stringify({ ref, session: out.id, created: new Date().toISOString(), delivery: way, lead: cart.lead, subtotal: cart.subtotal, weightLb: cart.weightLb, lines: cart.lines.map((l) => ({ text: l.text, item: l.item, unit: l.unit, total: l.total, discount: l.discount, plan: l.plan })) }));
   return json({ url: out.url });
 }
 
@@ -190,11 +190,15 @@ async function orderEmail(order, s, env, site) {
     const it = l.item, mat = MATERIALS[it.material];
     lines.push(`${i ? '\n' : ''}${i + 1}. ${l.text}`);
     lines.push(`   Qty ${it.qty} × ${money(l.unit)} = ${money(l.total)}${l.discount ? ` (${Math.round(l.discount * 100)}% break)` : ''}`);
-    lines.push(`   Material: ${mat.name}, ${mat.thicknesses[it.thickness].label}${it.color ? `, ${it.color}` : ''}; edges ${it.edge}${mat.laser === false ? '; ROUTER ONLY, never laser' : ''}`);
+    const th = mat.thicknesses[it.thickness];
+    lines.push(`   Material: ${mat.name}, ${th.label}${it.color ? `, ${it.color}` : ''}; edges ${it.edge}`);
+    const pl = l.plan;
+    lines.push(it.process === 'laser' ? '   Cut on: LASER'
+      : `   Cut on: ROUTER${it.material === 'pvc' ? ' (PVC: never on the laser)' : ''}${pl ? `, ${pl.bit}″ bit × ${pl.passes} passes${pl.secondBit ? `, then ${pl.secondBit}″ bit for tight corners` : ''}${pl.tabs ? ', tabs' : ''}` : ''}`);
     if (it.kind === 'file') {
       const exp = Math.floor(Date.now() / 1000) + 90 * 86400;
       const sig = env.FILE_LINK_SECRET ? await hmacHex(env.FILE_LINK_SECRET, `${it.fileId}.${exp}`) : '';
-      lines.push(`   Drawing: ${it.fileName}, ${it.width}″ × ${it.height}″, ${it.cutLength}″ of cutting, ${it.pierces} cut paths, units ${it.units}`);
+      lines.push(`   Drawing: ${it.fileName}, ${it.width}″ × ${it.height}″, ${it.cutLength}″ of cutting, ${it.pierces} cut paths, units ${it.units}${it.insideRadius != null ? `, tightest inside corner ${it.insideRadius}″` : ''}`);
       if (sig) lines.push(`   Download: ${site}/api/file/${it.fileId}?exp=${exp}&sig=${sig}`);
       const obj = await env.FILES.get(`uploads/${it.fileId}`);
       if (obj) files.push({ name: `${i + 1}-${it.fileName}`, type: obj.httpMetadata && obj.httpMetadata.contentType || 'application/octet-stream', data: await obj.arrayBuffer() });
@@ -205,7 +209,8 @@ async function orderEmail(order, s, env, site) {
     `New paid order: ${money(s.amount_total / 100)}`,
     '',
     `Customer: ${c.name || ''}`, `Email: ${c.email || ''}`, `Phone: ${c.phone || ''}`,
-    `Delivery: ${order.delivery.label}${order.delivery.amount ? ` (${money(order.delivery.amount)})` : ''}`,
+    order.delivery.id === 'pickup' ? 'PICKUP at the shop' : `SHIP by UPS (customer paid ${money(order.delivery.amount)})`,
+    order.delivery.box ? `Pack in: ${order.delivery.box.name} (${order.delivery.box.l}″ × ${order.delivery.box.w}″), about ${Math.max(1, Math.ceil(order.weightLb || 0))} lb. Buy the UPS label in Pirate Ship and print it on the 4×6 label printer.` : null,
     addr ? `Address:\n${addr}` : null,
     `Lead time promised: ${order.lead.text}`,
     notes ? `Customer notes: ${notes}` : null,

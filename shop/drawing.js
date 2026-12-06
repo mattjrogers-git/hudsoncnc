@@ -3,7 +3,9 @@
 // Custom Cut page and the checkout server run exactly the same measurement.
 //
 // parseDrawing(text, fileName) -> { kind, contours, unitsGuess, warnings }   (coordinates in file units)
-// measure(drawing, units)       -> { width, height, cutLength, pierces, scale, units }  (inches)
+// measure(drawing, units)       -> { width, height, cutLength, pierces, insideRadius, scale, units }  (inches)
+//   insideRadius: the tightest inside corner or hole, in inches (0 = a sharp inside corner, null = none).
+//   A router bit can't cut an inside corner tighter than its own radius, so this decides which bits a part needs.
 
 export const UNIT_CHOICES = {
   auto: 'As saved',
@@ -354,6 +356,53 @@ function bounds(contours) {
 }
 function plen(pts) { let s = 0; for (let i = 1; i < pts.length; i++) s += Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]); return s; }
 
+function area2(pts) { let a = 0; for (let i = 0, n = pts.length; i < n; i++) { const p = pts[i], q = pts[(i + 1) % n]; a += p[0] * q[1] - q[0] * p[1]; } return a; }
+function inside(pt, pts) {
+  let c = false;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    const [xi, yi] = pts[i], [xj, yj] = pts[j];
+    if ((yi > pt[1]) !== (yj > pt[1]) && pt[0] < ((xj - xi) * (pt[1] - yi)) / (yj - yi) + xi) c = !c;
+  }
+  return c;
+}
+// The tightest inside corner (where the cut turns into the material), in drawing units.
+// Each closed shape is either a part outline or a hole/cutout (inside another outline). On an outline,
+// corners that bend inward are inside corners; on a hole, every corner is. A sharp corner (a bend of more
+// than about 30 degrees at one point) counts as 0; a curve counts as its radius.
+function tightestInside(cs, tol) {
+  const shapes = cs.filter((c) => c.closed).map((c) => {
+    const pts = [];
+    for (const p of c.pts) if (!pts.length || Math.hypot(p[0] - pts[pts.length - 1][0], p[1] - pts[pts.length - 1][1]) > tol) pts.push(p);
+    if (pts.length > 2 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) <= tol) pts.pop();
+    return pts;
+  }).filter((p) => p.length > 2).slice(0, 4000);
+  const boxes = shapes.map((p) => bounds([{ pts: p }]));
+  let best = null;
+  shapes.forEach((pts, i) => {
+    const bi = boxes[i];
+    let depth = 0;
+    shapes.forEach((o, j) => {
+      if (j === i) return;
+      const bj = boxes[j];
+      if (bj.w * bj.h <= bi.w * bi.h || bi.x < bj.x || bi.y < bj.y || bi.x + bi.w > bj.x + bj.w || bi.y + bi.h > bj.y + bj.h) return;
+      if (inside(pts[0], o)) depth++;
+    });
+    const hole = depth % 2 === 1;
+    const dir = Math.sign(area2(pts)) * (hole ? -1 : 1);
+    const n = pts.length;
+    for (let k = 0; k < n; k++) {
+      const a = pts[(k - 1 + n) % n], b = pts[k], c = pts[(k + 1) % n];
+      const ux = b[0] - a[0], uy = b[1] - a[1], vx = c[0] - b[0], vy = c[1] - b[1];
+      const turn = Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
+      if (turn * dir >= -0.01) continue;           // straight, or bending away from the material
+      const r = Math.abs(turn) > 0.52 ? 0 : ((Math.hypot(ux, uy) + Math.hypot(vx, vy)) / 2) / Math.abs(turn);
+      if (best === null || r < best) best = r;
+      if (best === 0) return;
+    }
+  });
+  return best;
+}
+
 export function measure(drawing, units) {
   const k = inchesPerUnit(drawing, units);
   let cs = drawing.contours.filter((c) => c.pts.length > 1 && plen(c.pts) > 0);
@@ -361,12 +410,24 @@ export function measure(drawing, units) {
   cs = chain(cs, Math.max(b0.w, b0.h) * 1e-5 + 1e-6);
   const b = bounds(cs);
   let L = 0; for (const c of cs) L += plen(c.pts);
+  const tight = tightestInside(cs, Math.max(b.w, b.h) * 1e-6 + 1e-9);
+  // Common file problems: the same shape drawn twice on top of itself, and specks too small to cut.
+  const seen = new Set(); let duplicates = 0, tiny = 0;
+  const r3 = (n) => Math.round(n * k * 200);
+  for (const c of cs) {
+    const cb = bounds([c]);
+    if (Math.max(cb.w, cb.h) * k < 0.03) { tiny++; continue; }
+    const key = [r3(cb.x), r3(cb.y), r3(cb.w), r3(cb.h), r3(plen(c.pts))].join(',');
+    if (seen.has(key)) duplicates++; else seen.add(key);
+  }
   return {
     width: Math.round(b.w * k * 1000) / 1000,
     height: Math.round(b.h * k * 1000) / 1000,
     cutLength: Math.round(L * k * 10) / 10,
     pierces: cs.length,
     openPaths: cs.filter((c) => !c.closed).length,
+    duplicates, tiny,
+    insideRadius: tight === null ? null : Math.round(tight * k * 1000) / 1000,
     scale: k,
     bounds: b,
     contours: cs,

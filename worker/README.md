@@ -9,7 +9,7 @@ The page works on GitHub Pages today, but without payment: at checkout it offers
 | File | What it does |
 | --- | --- |
 | `shop/pricing.js` | Materials, thicknesses, costs, the price formula, quantity breaks, lead times, and shipping boxes. **Edit prices here.** |
-| `shop/drawing.js` | Reads SVG and DXF files and measures size, cut length, and cut paths. |
+| `shop/drawing.js` | Reads SVG and DXF files and measures size, cut length, cut paths, the tightest inside corner, and problems (open lines, doubled shapes, specks). |
 | `shop/custom-cut.js` | The page's live preview, price, and cart. |
 | `src/pages/custom-cut.html` | The page itself (rebuild with `node src/build.js --repo .`). |
 | `worker/index.js` | Uploads, Stripe Checkout, the payment webhook, and the order email. |
@@ -46,8 +46,9 @@ Every push to `main` then redeploys the site automatically.
 ## Day to day
 
 - **Orders** arrive by email with the drawings attached, plus a download link that works for 90 days. Every payment is also in the Stripe dashboard, and order records are kept in the R2 bucket under `orders/paid/`.
-- **Prices**: change the numbers in `shop/pricing.js` (`SHOP` for fees, markups, and quantity breaks; `MATERIALS` for costs per square foot and cut rates).
-- **Shipping**: `SHIPPING.ups` in `shop/pricing.js`. Set `enabled: false` to offer only pickup and delivery. The four box sizes and their flat prices are estimates; compare them with real labels and adjust.
+- **Prices**: change the numbers in `shop/pricing.js`. `SHOP` holds fees, markups, the machine rate, tab allowance, second-bit charge, and quantity breaks; `MATERIALS` holds each material's cost per square foot and router feed; `ROUTER_BITS` sets which bit each thickness uses. Price is the same on the laser or the router: it's always worked out as a router job (bit size, passes, tabs, and a second bit for tight corners).
+- **Laser or router**: `laser: true` on a thickness lets customers pick the laser. `LASER` and `ROUTER` hold the bed sizes, laser kerf, and minimum router corner radius shown on the page.
+- **Shipping**: `SHIPPING.ups` in `shop/pricing.js`. Set `enabled: false` to offer only pickup. There is no local delivery online; it is quoted with project work. The four box sizes and their flat prices are estimates; compare them with real labels and adjust.
 - **Materials**: copy an entry in `MATERIALS`. Use `lead: 'order'` for materials bought for each job (2–3 weeks) and `laser: false` for anything that must never go on the laser (PVC, ColorCore).
 
 ## Testing on your own computer

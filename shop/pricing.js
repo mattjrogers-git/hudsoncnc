@@ -11,14 +11,24 @@ export const SHOP = {
   currency: 'usd',
   orderMinimum: 20,          // smallest order (parts only), in dollars
   materialMarkup: 2.2,       // material cost is multiplied by this
-  waste: 0.15,               // extra material for kerf, offcuts, and nesting (15%)
-  margin: 0.25,              // inches added around each part's bounding box
+  waste: 0.15,               // extra material for offcuts and nesting (15%)
+  gap: 0.125,                // inches between parts, on top of the bit's width
   setup: 8.0,                // per simple part: nesting and machine setup, spread over the quantity
   fileSetup: 15.0,           // per uploaded drawing: file check and cleanup, spread over the quantity
-  handling: 1.0,             // per piece: unmasking, deburring, sorting, packing
-  pierce: 0.15,              // per separate cut path in an uploaded drawing
+  machineRate: 120,          // dollars per hour of cutting time
+  moveFactor: 1.35,          // extra time for ramps, corners, and moves between cuts (35%)
+  pierceMin: 0.1,            // minutes per separate cut path: plunge, lead-in, and retract
+  handling: 1.0,             // per piece: sorting and packing
+  handlingPerLb: 1.5,        // per pound of material: loading, unloading, and moving heavier sheets
+  cleanup: 0.08,             // per square inch of cut edge (length x thickness): deburring, unmasking, and light sanding
+  // Small router parts are held in the sheet with tabs, so they need extra material around them.
+  tabsUnder: 8,              // parts smaller than 8" x 8" get tabs
+  tabExtra: 1.5,             // inches added to the width and the height of a tabbed part
+  tabRemoval: 0.4,           // per tabbed piece: breaking out and sanding the tabs
+  // When an inside corner or hole is tighter than the main bit can reach, a second, smaller bit finishes it.
+  secondTool: 8.0,           // per part: bit change and setup, spread over the quantity
+  secondToolTime: 0.3,       // the cut takes 30% longer
   minPiece: 1.5,             // no single piece costs less than this
-  holePrice: 0.5,            // per hole on a simple part, plus its cut length
   breaks: [[100, 0.20], [50, 0.15], [25, 0.10], [10, 0.05]],  // [quantity of one part, discount]
   maxQty: 500,
   batch: 'We cut online orders once a week, grouped by material.',
@@ -30,83 +40,98 @@ export const LEAD = {
   order: { label: 'Ordered in', text: 'We order this material in for your job. Usually ready in about 2–3 weeks.', days: [14, 21] },
 };
 
-// Each thickness: label, cost ($ per sq ft we pay), cut ($ per inch of cut path, standing for machine
-// time), maxW x maxL (largest part, inches), and lbPerSqFt (for shipping).
-// laser: false marks materials that must never go on the laser (PVC gives off chlorine gas).
+// Router bits by thickness: [up to this thickness, bit diameter]. Thicker stock needs a bigger bit, which
+// is wider (more waste between parts) and can't reach corners tighter than its radius.
+export const ROUTER_BITS = [[0.26, 0.125], [0.5, 0.25], [1, 0.375]];
+export const LASER = { maxW: 31, maxL: 39, kerf: '0.008″ (0.2 mm)' };   // laser bed 39″ × 31″
+export const ROUTER = { maxW: 48, maxL: 96, minRadius: 1 / 16 };       // 4′ × 8′; anything bigger is quoted
+
+// Each material: router feed (inches per minute) and depth (how deep each pass goes, as a multiple of
+// the bit's diameter). Each thickness: label, cost ($ per sq ft we pay), maxW x maxL (largest part,
+// inches), lbPerSqFt (for shipping and handling), and laser: true where the laser can cut it.
+// Price is the same on the laser or the router; it is always worked out for the router.
 export const MATERIALS = {
   'acrylic-clear': {
     name: 'Clear cast acrylic', short: 'Clear acrylic', group: 'Acrylic', lead: 'stock',
+    router: { ipm: 90, depth: 0.75 },
     blurb: 'Cast, not extruded: clearer, flatter, and it laser-cuts with a glossy edge.',
     edges: ['cut', 'polished'], tones: ['#dff1f6', '#b9dbe6'],
     thicknesses: {
-      '0.118': { label: '1/8″ (3 mm)', cost: 4.0, cut: 0.08, maxW: 30, maxL: 48, lbPerSqFt: 0.75 },
-      '0.236': { label: '1/4″ (6 mm)', cost: 7.0, cut: 0.15, maxW: 30, maxL: 48, lbPerSqFt: 1.5 },
-      '0.354': { label: '3/8″ (9 mm)', cost: 10.5, cut: 0.20, maxW: 48, maxL: 96, lbPerSqFt: 2.25 },
-      '0.472': { label: '1/2″ (12 mm)', cost: 14.0, cut: 0.25, maxW: 48, maxL: 96, lbPerSqFt: 3.0 },
+      '0.118': { label: '1/8″ (3 mm)', cost: 4.0, maxW: 30, maxL: 48, lbPerSqFt: 0.75, laser: true },
+      '0.236': { label: '1/4″ (6 mm)', cost: 7.0, maxW: 30, maxL: 48, lbPerSqFt: 1.5, laser: true },
+      '0.354': { label: '3/8″ (9 mm)', cost: 10.5, maxW: 48, maxL: 96, lbPerSqFt: 2.25, laser: true },
+      '0.472': { label: '1/2″ (12 mm)', cost: 14.0, maxW: 48, maxL: 96, lbPerSqFt: 3.0 },
     },
   },
   'acrylic-black': {
     name: 'Black acrylic', short: 'Black acrylic', group: 'Acrylic', lead: 'stock',
+    router: { ipm: 90, depth: 0.75 },
     blurb: 'Gloss black cast acrylic, opaque. Engraves to a clean frosted line.',
     edges: ['cut', 'polished'], tones: ['#2a2e33', '#111417'],
     thicknesses: {
-      '0.118': { label: '1/8″ (3 mm)', cost: 4.8, cut: 0.08, maxW: 30, maxL: 48, lbPerSqFt: 0.75 },
-      '0.236': { label: '1/4″ (6 mm)', cost: 8.4, cut: 0.15, maxW: 30, maxL: 48, lbPerSqFt: 1.5 },
+      '0.118': { label: '1/8″ (3 mm)', cost: 4.8, maxW: 30, maxL: 48, lbPerSqFt: 0.75, laser: true },
+      '0.236': { label: '1/4″ (6 mm)', cost: 8.4, maxW: 30, maxL: 48, lbPerSqFt: 1.5, laser: true },
     },
   },
   'acrylic-white': {
     name: 'White acrylic', short: 'White acrylic', group: 'Acrylic', lead: 'stock',
+    router: { ipm: 90, depth: 0.75 },
     blurb: 'Opaque white cast acrylic, for signs, letters, and light panels.',
     edges: ['cut', 'polished'], tones: ['#fbfbfa', '#e3e6e4'],
     thicknesses: {
-      '0.118': { label: '1/8″ (3 mm)', cost: 4.8, cut: 0.08, maxW: 30, maxL: 48, lbPerSqFt: 0.75 },
-      '0.236': { label: '1/4″ (6 mm)', cost: 8.4, cut: 0.15, maxW: 30, maxL: 48, lbPerSqFt: 1.5 },
+      '0.118': { label: '1/8″ (3 mm)', cost: 4.8, maxW: 30, maxL: 48, lbPerSqFt: 0.75, laser: true },
+      '0.236': { label: '1/4″ (6 mm)', cost: 8.4, maxW: 30, maxL: 48, lbPerSqFt: 1.5, laser: true },
     },
   },
   'baltic-birch': {
     name: 'Baltic birch plywood', short: 'Baltic birch', group: 'Wood', lead: 'stock',
+    router: { ipm: 160, depth: 0.75 },
     blurb: 'Void-free, many-ply birch. Strong and flat, and it takes engraving and paint well.',
     edges: ['cut', 'sanded'], tones: ['#ecd7b4', '#d9bd8f'],
     thicknesses: {
-      '0.125': { label: '1/8″ (3 mm)', cost: 2.2, cut: 0.04, maxW: 30, maxL: 48, lbPerSqFt: 0.4 },
-      '0.25':  { label: '1/4″ (6 mm)', cost: 2.0, cut: 0.08, maxW: 30, maxL: 60, lbPerSqFt: 0.8 },
-      '0.5':   { label: '1/2″ (12 mm)', cost: 1.85, cut: 0.06, maxW: 48, maxL: 96, lbPerSqFt: 1.6 },
-      '0.75':  { label: '3/4″ (18 mm)', cost: 2.9, cut: 0.07, maxW: 48, maxL: 96, lbPerSqFt: 2.4 },
+      '0.125': { label: '1/8″ (3 mm)', cost: 1.6, maxW: 30, maxL: 48, lbPerSqFt: 0.4, laser: true },
+      '0.25':  { label: '1/4″ (6 mm)', cost: 2.1, maxW: 30, maxL: 60, lbPerSqFt: 0.8, laser: true },
+      '0.5':   { label: '1/2″ (12 mm)', cost: 3.1, maxW: 48, maxL: 96, lbPerSqFt: 1.6 },
+      '0.75':  { label: '3/4″ (18 mm)', cost: 4.2, maxW: 48, maxL: 96, lbPerSqFt: 2.4 },
     },
   },
   'mdf': {
     name: 'MDF', short: 'MDF', group: 'Wood', lead: 'stock',
+    router: { ipm: 200, depth: 0.75 },
     blurb: 'Smooth, stable, and inexpensive. The best base for painted parts and templates.',
     edges: ['cut', 'sanded'], tones: ['#c9a77c', '#b38f64'],
     thicknesses: {
-      '0.25': { label: '1/4″ (6 mm)', cost: 1.0, cut: 0.06, maxW: 48, maxL: 96, lbPerSqFt: 1.0 },
-      '0.5':  { label: '1/2″ (12 mm)', cost: 1.4, cut: 0.06, maxW: 48, maxL: 96, lbPerSqFt: 2.0 },
-      '0.75': { label: '3/4″ (18 mm)', cost: 1.75, cut: 0.07, maxW: 48, maxL: 96, lbPerSqFt: 3.0 },
+      '0.25': { label: '1/4″ (6 mm)', cost: 1.0, maxW: 48, maxL: 96, lbPerSqFt: 1.0, laser: true },
+      '0.5':  { label: '1/2″ (12 mm)', cost: 1.4, maxW: 48, maxL: 96, lbPerSqFt: 2.0 },
+      '0.75': { label: '3/4″ (18 mm)', cost: 1.75, maxW: 48, maxL: 96, lbPerSqFt: 3.0 },
     },
   },
   'pvc': {
-    name: 'White PVC board', short: 'PVC board', group: 'Plastic', lead: 'stock', laser: false,
+    name: 'White PVC board', short: 'PVC board', group: 'Plastic', lead: 'stock',
+    router: { ipm: 220, depth: 1.5 },
     blurb: 'Lightweight expanded PVC that won’t rot. Indoor and outdoor signs, letters, and trim. Router-cut only.',
     edges: ['cut'], tones: ['#ffffff', '#eceeed'],
     colors: ['Smooth', 'Textured'], colorLabel: 'Face',
     thicknesses: {
-      '0.25': { label: '1/4″ (6 mm)', cost: 2.25, cut: 0.05, maxW: 48, maxL: 96, lbPerSqFt: 0.7 },
-      '0.75': { label: '3/4″ (18 mm)', cost: 5.25, cut: 0.07, maxW: 48, maxL: 96, lbPerSqFt: 1.9 },
+      '0.25': { label: '1/4″ (6 mm)', cost: 2.25, maxW: 48, maxL: 96, lbPerSqFt: 0.7 },
+      '0.75': { label: '3/4″ (18 mm)', cost: 5.25, maxW: 48, maxL: 96, lbPerSqFt: 1.9 },
     },
   },
   'colorcore': {
-    name: 'King ColorCore HDPE', short: 'ColorCore', group: 'Plastic', lead: 'order', laser: false,
+    name: 'King ColorCore HDPE', short: 'ColorCore', group: 'Plastic', lead: 'order',
+    router: { ipm: 140, depth: 1.0 },
     blurb: 'Two-color sign plastic, carved through to the core color. UV-stable for outdoor signs. Ordered in for each job.',
     edges: ['cut'], tones: ['#1d3f8f', '#2f5bc4'],
     colors: ['Black / white / black', 'White / black / white', 'Blue / white / blue', 'Green / white / green', 'Red / white / red', 'Brown / tan / brown'], colorLabel: 'Colors (face / core / back)',
     thicknesses: {
-      '0.25': { label: '1/4″ (6 mm)', cost: 14.0, cut: 0.06, maxW: 24, maxL: 48, lbPerSqFt: 1.2 },
-      '0.5':  { label: '1/2″ (12 mm)', cost: 26.0, cut: 0.08, maxW: 24, maxL: 48, lbPerSqFt: 2.4 },
+      '0.25': { label: '1/4″ (6 mm)', cost: 14.0, maxW: 24, maxL: 48, lbPerSqFt: 1.2 },
+      '0.5':  { label: '1/2″ (12 mm)', cost: 26.0, maxW: 24, maxL: 48, lbPerSqFt: 2.4 },
     },
   },
 };
 
 export const EDGES = {
+  // perIn is for 1/4" stock; thicker edges cost more in proportion.
   cut:      { label: 'As cut', note: 'Laser or router edge, cleaned up', perIn: 0 },
   polished: { label: 'Polished', note: 'Flame-polished to a glass-clear edge', perIn: 0.08 },
   sanded:   { label: 'Sanded', note: 'Edges sanded smooth and eased', perIn: 0.05 },
@@ -120,13 +145,12 @@ export const HOLE_LAYOUTS = {
 };
 export const HOLE_SIZES = { '0.125': '1/8″', '0.1875': '3/16″', '0.25': '1/4″', '0.375': '3/8″' };
 
-// Pickup and local delivery are always offered. UPS is offered only when enabled and when every
-// part fits flat in one of the boxes below (the smallest box that fits is used), up to maxLb.
+// Pickup is always offered. Shipping is offered only when enabled and when every part fits flat in
+// one of the boxes below (the smallest box that fits is used), up to maxLb. No local delivery online.
 export const SHIPPING = {
   pickup:   { label: 'Pickup at the shop, 30 Crispell Lane, New Paltz', amount: 0 },
-  delivery: { label: 'Delivery in the Hudson Valley', amount: 65 },
   ups: {
-    enabled: true,           // set to false to offer only pickup and delivery
+    enabled: true,           // set to false to offer only pickup
     label: 'Shipping',
     perLb: 0.6,
     maxLb: 50,
@@ -160,10 +184,14 @@ export function normalize(raw) {
   if (!(qty >= 1)) qty = 1;
   if (qty > SHOP.maxQty) errors.push(`For more than ${SHOP.maxQty} pieces, ask for a quote.`);
   const note = typeof r.note === 'string' ? r.note.slice(0, 200) : '';
-  const base = { kind, material: r.material, thickness: r.thickness, color, edge, qty, note };
+  const process = r.process === 'laser' && th.laser ? 'laser' : 'router';
+  const base = { kind, material: r.material, thickness: r.thickness, process, color, edge, qty, note };
   const fits = (w, h) => {
     const lo = Math.min(w, h), hi = Math.max(w, h);
-    if (lo > th.maxW || hi > th.maxL) errors.push(`${th.label.split(' ')[0]} ${mat.short} goes up to ${th.maxW}″ × ${th.maxL}″ online. For larger parts, ask for a quote.`);
+    const lim = maxSize(mat, th, process);
+    if (lo > lim.w || hi > lim.l) errors.push(process === 'laser' && lo <= Math.min(th.maxW, ROUTER.maxW) && hi <= Math.min(th.maxL, ROUTER.maxL)
+      ? `The laser takes parts up to ${lim.w}″ × ${lim.l}″. Pick the router for this size.`
+      : `${th.label.split(' ')[0]} ${mat.short} goes up to ${lim.w}″ × ${lim.l}″ online. Larger parts are quoted: send us the drawing.`);
     if (lo < 0.25) errors.push('Parts must be at least 1/4″ across.');
   };
 
@@ -175,7 +203,9 @@ export function normalize(raw) {
     const fileName = String(r.fileName || 'drawing').replace(/[^\w.() -]+/g, '_').slice(0, 80);
     const fileId = typeof r.fileId === 'string' && /^[a-z0-9-]{8,64}$/.test(r.fileId) ? r.fileId : '';
     const units = typeof r.units === 'string' ? r.units.slice(0, 8) : 'auto';
-    return { ok: errors.length === 0, errors, item: { ...base, fileId, fileName, units, width, height, cutLength, pierces } };
+    const ir = num(r.insideRadius);
+    const insideRadius = ir >= 0 ? Math.round(ir * 1000) / 1000 : null;
+    return { ok: errors.length === 0, errors, item: { ...base, fileId, fileName, units, width, height, cutLength, pierces, insideRadius } };
   }
 
   const shape = SHAPES[r.shape] ? r.shape : 'rect';
@@ -200,31 +230,57 @@ export function perimeter(it) {
   return it.shape === 'rounded' ? p - it.radius * (8 - 2 * Math.PI) : p;
 }
 
+// Largest part for a material, thickness, and machine.
+export function maxSize(mat, th, process) {
+  const w = Math.min(th.maxW, ROUTER.maxW), l = Math.min(th.maxL, ROUTER.maxL);
+  return process === 'laser' ? { w: Math.min(w, LASER.maxW), l: Math.min(l, LASER.maxL) } : { w, l };
+}
+
+// The router bit for a thickness, how many passes it takes, and whether a second, smaller bit is needed.
+export function routerPlan(it) {
+  const mat = MATERIALS[it.material], t = parseFloat(it.thickness);
+  const bit = (ROUTER_BITS.find(([upTo]) => t <= upTo) || ROUTER_BITS[ROUTER_BITS.length - 1])[1];
+  const passes = Math.max(1, Math.ceil(t / (bit * mat.router.depth) - 1e-9));
+  const small = ROUTER_BITS[0][1];
+  let tight;
+  if (it.kind === 'file') tight = it.insideRadius != null && it.insideRadius < bit / 2 - 1e-6;
+  else tight = HOLE_LAYOUTS[it.holes].count > 0 && parseFloat(it.holeSize) < bit;
+  return { bit, passes, secondBit: tight && bit > small ? small : 0, tabs: Math.max(it.width, it.height) < SHOP.tabsUnder };
+}
+
 export function priceItem(it) {
   const mat = MATERIALS[it.material], th = mat.thicknesses[it.thickness];
-  const m = SHOP.margin;
-  const sqft = ((it.width + m) * (it.height + m)) / 144;
+  const t = parseFloat(it.thickness);
+  const plan = routerPlan(it);
+  // Material: the part plus the space around it (bit width and a gap), plus tab material on small parts.
+  const extra = plan.bit + SHOP.gap + (plan.tabs ? SHOP.tabExtra : 0);
+  const sqft = ((it.width + extra) * (it.height + extra)) / 144;
   const material = sqft * th.cost * (1 + SHOP.waste) * SHOP.materialMarkup;
-  let cutting, setupFee;
-  const edgeLen = perimeter(it);
-  if (it.kind === 'file') {
-    cutting = it.cutLength * th.cut + it.pierces * SHOP.pierce;
-    setupFee = SHOP.fileSetup;
-  } else {
+  // Machine time: every pass around every cut path, slower in hard or thick stock, plus pierces.
+  let cutLen, pierces, setupFee;
+  if (it.kind === 'file') { cutLen = it.cutLength; pierces = it.pierces; setupFee = SHOP.fileSetup; }
+  else {
     const holeCount = HOLE_LAYOUTS[it.holes].count;
-    cutting = (edgeLen + holeCount * Math.PI * parseFloat(it.holeSize)) * th.cut + holeCount * SHOP.holePrice;
-    setupFee = SHOP.setup;
+    cutLen = perimeter(it) + holeCount * Math.PI * parseFloat(it.holeSize);
+    pierces = 1 + holeCount; setupFee = SHOP.setup;
   }
-  const edge = edgeLen * EDGES[it.edge].perIn;
-  const setup = setupFee / it.qty;
-  const base = Math.max(SHOP.minPiece, material + cutting + edge + SHOP.handling + setup);
+  let minutes = (cutLen * plan.passes / mat.router.ipm) * SHOP.moveFactor + pierces * SHOP.pierceMin;
+  if (plan.secondBit) minutes *= 1 + SHOP.secondToolTime;
+  const cutting = minutes * SHOP.machineRate / 60;
+  // Finishing: cleaning up the cut edge grows with how thick it is; tabs have to be broken out and sanded.
+  const cleanup = cutLen * t * SHOP.cleanup + (plan.tabs ? SHOP.tabRemoval : 0);
+  const edge = perimeter(it) * EDGES[it.edge].perIn * Math.max(1, t / 0.25);
+  const partLb = (it.width * it.height / 144) * th.lbPerSqFt;
+  const handling = SHOP.handling + partLb * SHOP.handlingPerLb;
+  const setup = (setupFee + (plan.secondBit ? SHOP.secondTool : 0)) / it.qty;
+  const base = Math.max(SHOP.minPiece, material + cutting + cleanup + edge + handling + setup);
   const brk = SHOP.breaks.find(([q]) => it.qty >= q);
   const discount = brk ? brk[1] : 0;
   const unit = round2(base * (1 - discount));
   return {
     unit, total: round2(unit * it.qty), discount, listUnit: round2(base),
-    weightLb: round2(sqft * th.lbPerSqFt * it.qty),
-    parts: { material: round2(material), cutting: round2(cutting), edge: round2(edge), handling: SHOP.handling, setup: round2(setup) },
+    weightLb: round2(partLb * it.qty), plan,
+    parts: { material: round2(material), cutting: round2(cutting), cleanup: round2(cleanup), edge: round2(edge), handling: round2(handling), setup: round2(setup) },
   };
 }
 
@@ -233,7 +289,7 @@ export function fmtIn(n) { return (Math.round(n * 100) / 100).toString() + '″'
 // One line describing a part, used in the cart, at checkout, and in the order email.
 export function describe(it) {
   const mat = MATERIALS[it.material], th = mat.thicknesses[it.thickness];
-  const bits = [`${th.label.split(' ')[0]} ${mat.short}${it.color ? ` (${it.color.toLowerCase()})` : ''}`];
+  const bits = [`${th.label.split(' ')[0]} ${mat.short}${it.color ? ` (${it.color.toLowerCase()})` : ''}, ${it.process === 'laser' ? 'laser' : 'router'}-cut`];
   if (it.kind === 'file') bits.push(`${it.fileName}, ${fmtIn(it.width)} × ${fmtIn(it.height)}`);
   else {
     bits.push(it.shape === 'circle' ? `${fmtIn(it.width)} circle` : `${fmtIn(it.width)} × ${fmtIn(it.height)}${it.shape === 'rounded' ? `, ${fmtIn(it.radius)} corners` : ''}`);
@@ -252,7 +308,7 @@ export function pickBox(lines) {
   return box ? { ...box, amount: round2(box.price + ups.perLb * Math.ceil(weight)) } : null;
 }
 
-// Price a whole cart: lines, subtotal, weight, lead time, and the delivery choices that apply.
+// Price a whole cart: lines, subtotal, weight, lead time, and the pickup or shipping choices that apply.
 export function priceCart(rawItems) {
   const lines = [], errors = [];
   let subtotal = 0, weight = 0;
@@ -267,9 +323,8 @@ export function priceCart(rawItems) {
   const lead = lines.some((l) => l.lead === 'order') ? LEAD.order : LEAD.stock;
   const shipping = [
     { id: 'pickup', label: SHIPPING.pickup.label, amount: 0, days: lead.days },
-    { id: 'delivery', label: SHIPPING.delivery.label, amount: SHIPPING.delivery.amount, days: [lead.days[0] + 1, lead.days[1] + 3] },
   ];
   const box = SHIPPING.ups.enabled ? pickBox(lines) : null;
-  if (box) shipping.push({ id: 'ups', label: `${SHIPPING.ups.label} (${box.name.toLowerCase()})`, amount: box.amount, days: [lead.days[0] + SHIPPING.ups.days[0], lead.days[1] + SHIPPING.ups.days[1]] });
+  if (box) shipping.push({ id: 'ups', label: `${SHIPPING.ups.label} (${box.name.toLowerCase()})`, amount: box.amount, box: { name: box.name, l: box.l, w: box.w }, days: [lead.days[0] + SHIPPING.ups.days[0], lead.days[1] + SHIPPING.ups.days[1]] });
   return { lines, errors, subtotal, weightLb: round2(weight), lead, shipping, upsEnabled: SHIPPING.ups.enabled, belowMinimum: subtotal < SHOP.orderMinimum };
 }

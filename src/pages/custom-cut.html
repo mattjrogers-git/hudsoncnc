@@ -1,5 +1,5 @@
 <!--title: Order custom-cut parts online: upload a drawing, get a price | Hudson Valley CNC-->
-<!--desc: Upload an SVG or DXF and get an instant price for laser- and router-cut parts in acrylic, Baltic birch, MDF, PVC, and ColorCore from Hudson Valley CNC in New Paltz, NY. Quantity breaks, weekly cutting, and pickup or local delivery.-->
+<!--desc: Upload an SVG or DXF and get an instant price for laser- and router-cut parts in acrylic, Baltic birch, MDF, PVC, and ColorCore from Hudson Valley CNC in New Paltz, NY. Quantity breaks, weekly cutting, and pickup or shipping.-->
 <!--current: shop-->
 
 <!--style-->
@@ -56,6 +56,21 @@
 .fld input:focus, .fld select:focus, .fld textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-2); }
 .fld[hidden] { display: none; }
 .hint { color: var(--ink-3); font-size: .82rem; }
+.proc { display: grid; gap: 8px; position: relative; }
+.proc-head { display: flex; align-items: center; gap: 8px; }
+.proc-head > span:first-child { font: 500 .68rem/1 var(--f-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); }
+.info { display: inline-flex; }
+.info > button { width: 22px; height: 22px; border-radius: 50%; border: 1px solid var(--rule-2); background: #fff; color: var(--ink-2); font: 600 .74rem/1 var(--f-sans); cursor: help; display: grid; place-items: center; padding: 0; }
+.info > button:hover, .info > button:focus-visible, .info.open > button { border-color: var(--accent); color: var(--accent); outline: none; }
+.tip { position: absolute; z-index: 30; left: 0; top: 34px; width: min(440px, 100%); transform: translateY(4px); padding: 16px 18px; border-radius: 14px; background: var(--ink); color: #dfe3e1; font: 400 .86rem/1.5 var(--f-sans); text-transform: none; letter-spacing: 0; box-shadow: 0 18px 40px rgba(15,19,22,.25); opacity: 0; visibility: hidden; transition: opacity .2s, transform .2s, visibility .2s; }
+.info:hover .tip, .info:focus-within .tip, .info.open .tip { opacity: 1; visibility: visible; transform: none; }
+.tip dl { display: grid; gap: 12px; margin: 0; }
+.tip dl > div { display: grid; gap: 2px; }
+.tip dt { font: 600 .95rem/1.2 var(--f-sans); color: #fff; }
+.tip dd { margin: 0; }
+.tip p { margin: 12px 0 0; font: 500 .7rem/1.3 var(--f-mono); letter-spacing: .1em; text-transform: uppercase; color: #9fb4ff; }
+.plan { font: 500 .78rem/1.45 var(--f-mono); color: var(--ink-2); background: #f3f4f2; border-radius: 10px; padding: 10px 12px; }
+.plan:empty { display: none; }
 .qty { display: inline-grid; grid-template-columns: 48px 84px 48px; border: 1px solid var(--rule-2); border-radius: 12px; overflow: hidden; background: #fff; }
 .qty button { border: 0; background: none; font: 500 1.2rem/1 var(--f-mono); cursor: pointer; color: var(--ink); }
 .qty button:hover { background: var(--paper); }
@@ -140,6 +155,13 @@
 .fmsg.bad { background: #fdeceb; color: #8a2b1d; }
 .fmsg[hidden] { display: none; }
 .quote-alt { color: var(--ink-2); font-size: .88rem; }
+.fcheck { border: 1px solid var(--rule-2); border-radius: 12px; background: #fff; font-size: .88rem; line-height: 1.5; color: var(--ink-2); }
+.fcheck summary { cursor: pointer; padding: 12px 14px; font-weight: 600; color: var(--ink); list-style: none; display: flex; justify-content: space-between; gap: 10px; }
+.fcheck summary::-webkit-details-marker { display: none; }
+.fcheck summary::after { content: "+"; font: 500 1rem/1 var(--f-mono); color: var(--ink-3); }
+.fcheck[open] summary::after { content: "–"; }
+.fcheck > div { padding: 0 14px 14px; display: grid; gap: 8px; }
+.fcheck ul { margin: 0; padding-left: 18px; display: grid; gap: 4px; }
 .lead { display: inline-flex; gap: 8px; align-items: center; font: 500 .7rem/1 var(--f-mono); letter-spacing: .08em; text-transform: uppercase; }
 .lead::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #2f9e5b; }
 .lead.lead-order::before { background: #d08a1d; }
@@ -164,7 +186,7 @@
         <div><b>Instant price</b><span>From your SVG or DXF</span></div>
         <div><b>Up to 4′ × 8′</b><span>Router-cut wood, PVC, and thick acrylic</span></div>
         <div><b>Up to 20% off</b><span>Quantity breaks from 10 pieces</span></div>
-        <div><b>Weekly cutting</b><span>Ready in 7–10 days, pickup or delivery</span></div>
+        <div><b>Weekly cutting</b><span>Ready in 7–10 days, pickup or shipping</span></div>
       </div>
     </div>
   </div>
@@ -205,6 +227,19 @@
       <div class="dims" id="f-units-row" hidden>
         <label class="fld" style="grid-column: span 2"><span>Drawing units</span><select id="units"></select></label>
       </div>
+      <details class="fcheck">
+        <summary>We check every file before cutting</summary>
+        <div>
+          <p>The instant price assumes your drawing is ready to cut. Files often need work first, for example:</p>
+          <ul>
+            <li>lines that don't connect, so shapes aren't closed;</li>
+            <li>shapes drawn twice, overlapping, or broken into many small pieces;</li>
+            <li>text that isn't converted to outlines, or traced images with rough, jagged lines;</li>
+            <li>details smaller or tighter than the machine can cut.</li>
+          </ul>
+          <p>If yours needs work, we email you before anything is cut. You can send a fixed file, or we can clean it up or redraw it for you. We quote the drawing time first and only charge it if you say yes. If you'd rather not, we cancel the order and refund it in full.</p>
+        </div>
+      </details>
       <p class="quote-alt">Have a PDF, AI, DWG, or STEP file, or something to engrave? <a class="link" href="contact.html">Send it for a quote →</a></p>
     </fieldset>
 
@@ -229,13 +264,25 @@
     </fieldset>
 
     <fieldset class="cc-step">
-      <legend><i>03</i> Thickness and finish</legend>
+      <legend><i>03</i> Thickness, machine, and finish</legend>
       <div class="seg" id="ths"></div>
+      <div class="proc">
+        <div class="proc-head"><span>Cut on</span>
+          <span class="info" id="proc-info"><button type="button" aria-label="Laser or router: what's the difference?" aria-describedby="proc-tip">?</button>
+            <span class="tip" role="tooltip" id="proc-tip"><dl>
+              <div><dt>Laser</dt><dd>Sharper inside corners and finer detail: the beam cuts a line only about <span data-kerf>0.008″ (0.2 mm)</span> wide, so your drawing is followed almost exactly. Wood and MDF edges come out dark brown from the heat; acrylic edges come out glossy. Thin acrylic, Baltic birch, and MDF, up to 31″ × 39″.</dd></div>
+              <div><dt>CNC router</dt><dd>Clean, natural-color edges, cut with a spinning bit. Inside corners are rounded to at least 1/16″ radius, more on thick stock, which needs a bigger bit. Parts under 8″ × 8″ are held in the sheet with small tabs that we sand off. Every material here, up to 4′ × 8′.</dd></div>
+            </dl><p>Same price either way</p></span>
+          </span>
+        </div>
+        <div class="seg" id="procs"></div>
+      </div>
       <div class="dims">
         <label class="fld" id="color-fld" hidden style="grid-column: span 2"><span id="color-lab">Color</span><select id="color"></select></label>
         <label class="fld"><span>Edges</span><select id="edge"></select></label>
       </div>
       <p class="hint" id="size-hint"></p>
+      <p class="plan" id="plan"></p>
     </fieldset>
 
     <fieldset class="cc-step">
@@ -268,7 +315,7 @@
     </div>
     <aside class="cart-sum">
       <h3>Order summary</h3>
-      <div class="ways" id="ways" role="radiogroup" aria-label="Pickup, delivery, or shipping"></div>
+      <div class="ways" id="ways" role="radiogroup" aria-label="Pickup or shipping"></div>
       <div class="sumrows">
         <div><span>Parts</span><span id="s-sub">$0.00</span></div>
         <div><span id="s-way-lab">Pickup</span><span id="s-way">$0.00</span></div>
@@ -282,6 +329,7 @@
       </div>
       <p class="fine" id="lead-fine"></p>
       <p class="fine">Card payment through Stripe. Sales tax is added at checkout where it applies.</p>
+      <p class="fine">Every file is checked before cutting. If a drawing has unconnected lines or other problems, we email you to fix it, or we redraw it for a quoted fee, before anything is cut.</p>
     </aside>
   </div>
 </div></section>
@@ -289,16 +337,16 @@
 <section class="sec cc-how"><div class="wrap">
   <div class="sec-head">
     <div><span class="eyebrow">How it works</span><h2>From drawing to finished part.</h2></div>
-    <p class="lede">The same machines and people that make our production runs cut your parts. Thin acrylic and wood go on the 100W laser; thick stock, PVC, ColorCore, and large parts go on the 5′ × 10′ router.</p>
+    <p class="lede">The same machines and people that make our production runs cut your parts. Pick the laser for sharp corners and fine detail in thin acrylic and wood, or the 5′ × 10′ router for clean edges, thick stock, PVC, ColorCore, and large parts.</p>
   </div>
   <ol>
     <li><i>01</i><b>Upload and price</b><span>Upload an SVG or DXF, or build a simple shape. Pick the material and quantity, and the price updates as you go.</span></li>
     <li><i>02</i><b>Check out</b><span>Pay by card, Apple Pay, or Google Pay. Your drawing comes straight to the shop with the order.</span></li>
-    <li><i>03</i><b>We check and cut</b><span>We look over every file before cutting, then cut in our weekly batch, grouped by material.</span></li>
-    <li><i>04</i><b>Pick up or delivery</b><span>Stock materials are ready in 7–10 days. ColorCore is ordered in, about 2–3 weeks.</span></li>
+    <li><i>03</i><b>We check and cut</b><span>We look over every file before cutting. If one needs fixing, we email you: send a new file, or we redraw it for a quoted fee. Then it's cut in our weekly batch.</span></li>
+    <li><i>04</i><b>Pick up or ship</b><span>Stock materials are ready in 7–10 days. ColorCore is ordered in, about 2–3 weeks. Parts that fit a box can ship by UPS.</span></li>
   </ol>
   <div class="cc-more">
-    <p>Need engraving, a material that isn't listed, parts bigger than 4′ × 8′, or more than 500 pieces? Send your file and we'll quote it.</p>
+    <p>Need engraving, a material that isn't listed, parts bigger than 4′ × 8′, local delivery, or more than 500 pieces? Send your file and we'll quote it.</p>
     <a class="btn light" href="contact.html">Send a drawing <span class="arr">→</span></a>
   </div>
 </div></section>
