@@ -36,6 +36,10 @@ export default {
   },
 };
 
+// Links in emails and Stripe pages point at SITE_URL, except while testing on the *.workers.dev address,
+// where they point back at that address.
+const siteUrl = (env, url) => (url.hostname.endsWith('.workers.dev') || !env.SITE_URL ? url.origin : env.SITE_URL).replace(/\/$/, '');
+
 // ---------- uploads ----------
 async function upload(request, env) {
   if (!env.FILES) return json({ error: 'not_configured' }, 503);
@@ -89,7 +93,7 @@ async function checkout(request, env, url) {
   const way = cart.shipping.find((s) => s.id === (body && body.delivery));
   if (!way) return json({ error: 'Pick pickup or shipping.' }, 400);
 
-  const site = (env.SITE_URL || url.origin).replace(/\/$/, '');
+  const site = siteUrl(env, url);
   const ref = crypto.randomUUID();
   const f = new URLSearchParams();
   f.append('mode', 'payment');
@@ -172,7 +176,7 @@ async function webhook(request, env, url) {
   }
   if (!order) { console.log('order not found', ref); return json({ ok: true }); }
   if (order.emailed) return json({ ok: true });
-  const site = (env.SITE_URL || url.origin).replace(/\/$/, '');
+  const site = siteUrl(env, url);
   const mail = await orderEmail(order, s, env, site);
   if (env.MAILER && env.ORDER_TO && env.ORDER_FROM) {
     await env.MAILER.send(new EmailMessage(env.ORDER_FROM, env.ORDER_TO, mail));
