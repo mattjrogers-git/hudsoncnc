@@ -136,6 +136,16 @@ export const EDGES = {
   polished: { label: 'Polished', note: 'Flame-polished to a glass-clear edge', perIn: 0.08 },
   sanded:   { label: 'Sanded', note: 'Edges sanded smooth and eased', perIn: 0.05 },
 };
+// What a customer can do with each feature (hole, cutout, or loose line) in an uploaded drawing.
+// In an item, ops[i] goes with groups[i]: 't' cut through, 'e' engrave a line, or a number: pocket that deep (inches).
+export const FEATURE_OPS = {
+  t: { label: 'Cut through' },
+  p: { label: 'Pocket', router: true },
+  e: { label: 'Engrave line', laserLabel: 'Score line' },
+};
+export const POCKET = { min: 1 / 32, leave: 1 / 16, stepover: 0.45, depths: [0.0625, 0.125, 0.1875, 0.25, 0.375, 0.5] };
+export function maxPocket(thickness) { return Math.round((parseFloat(thickness) - POCKET.leave) * 1000) / 1000; }
+
 export const SHAPES = { rect: { label: 'Rectangle' }, rounded: { label: 'Rounded corners' }, circle: { label: 'Circle' } };
 export const HOLE_LAYOUTS = {
   none:    { label: 'No holes', count: 0, desc: '' },
@@ -205,7 +215,27 @@ export function normalize(raw) {
     const units = typeof r.units === 'string' ? r.units.slice(0, 8) : 'auto';
     const ir = num(r.insideRadius);
     const insideRadius = ir >= 0 ? Math.round(ir * 1000) / 1000 : null;
-    return { ok: errors.length === 0, errors, item: { ...base, fileId, fileName, units, width, height, cutLength, pierces, insideRadius } };
+    const groups = (Array.isArray(r.groups) ? r.groups : []).slice(0, 150).map((g) => ({
+      closed: !!(g && g.closed), n: Math.max(1, Math.floor(num(g && g.n)) || 1),
+      w: Math.max(0, num(g && g.w) || 0), h: Math.max(0, num(g && g.h) || 0), len: Math.max(0, num(g && g.len) || 0), area: Math.max(0, num(g && g.area) || 0),
+    }));
+    const deep = maxPocket(r.thickness);
+    let badDepth = false, laserPocket = false;
+    const ops = groups.map((g, i) => {
+      const o = Array.isArray(r.ops) ? r.ops[i] : 't';
+      if (o === 'e') return 'e';
+      if (typeof o === 'number' || (typeof o === 'string' && /^[0-9.]+$/.test(o))) {
+        const d = Math.round(num(o) * 1000) / 1000;
+        if (!g.closed) return 'e';
+        if (process === 'laser') { laserPocket = true; return 't'; }
+        if (!(d >= POCKET.min) || d > deep) { badDepth = true; return Math.min(Math.max(d || POCKET.min, POCKET.min), deep); }
+        return d;
+      }
+      return 't';
+    });
+    if (badDepth) errors.push(`Pockets in ${th.label.split(' ')[0]} stock can be ${fmtFrac(POCKET.min)} to ${fmtFrac(deep)} deep.`);
+    if (laserPocket) errors.push('Pockets are cut on the router. Pick the router, or set those features to cut through.');
+    return { ok: errors.length === 0, errors, item: { ...base, fileId, fileName, units, width, height, cutLength, pierces, insideRadius, groups, ops } };
   }
 
   const shape = SHAPES[r.shape] ? r.shape : 'rect';
@@ -258,7 +288,23 @@ export function priceItem(it) {
   const material = sqft * th.cost * (1 + SHOP.waste) * SHOP.materialMarkup;
   // Machine time: every pass around every cut path, slower in hard or thick stock, plus pierces.
   let cutLen, pierces, setupFee;
-  if (it.kind === 'file') { cutLen = it.cutLength; pierces = it.pierces; setupFee = SHOP.fileSetup; }
+  let featureMin = 0;
+  if (it.kind === 'file') {
+    cutLen = it.cutLength; pierces = it.pierces; setupFee = SHOP.fileSetup;
+    // Features set to pocket or engrave are not cut through: take them out of the through-cut, then add their own time.
+    (it.groups || []).forEach((g, i) => {
+      const o = (it.ops || [])[i];
+      if (o === undefined || o === 't') return;
+      cutLen -= g.len * g.n;
+      if (o === 'e') featureMin += g.n * g.len / mat.router.ipm * SHOP.moveFactor;
+      else {
+        const pb = g.h >= 0.4 ? Math.min(0.25, plan.bit) : ROUTER_BITS[0][1];
+        const passes = Math.max(1, Math.ceil(o / (pb * mat.router.depth) - 1e-9));
+        featureMin += g.n * ((g.area / (pb * POCKET.stepover) + g.len) * passes / mat.router.ipm) * SHOP.moveFactor;
+      }
+    });
+    cutLen = Math.max(cutLen, 0);
+  }
   else {
     const holeCount = HOLE_LAYOUTS[it.holes].count;
     cutLen = perimeter(it) + holeCount * Math.PI * parseFloat(it.holeSize);
@@ -266,6 +312,7 @@ export function priceItem(it) {
   }
   let minutes = (cutLen * plan.passes / mat.router.ipm) * SHOP.moveFactor + pierces * SHOP.pierceMin;
   if (plan.secondBit) minutes *= 1 + SHOP.secondToolTime;
+  minutes += featureMin;
   const cutting = minutes * SHOP.machineRate / 60;
   // Finishing: cleaning up the cut edge grows with how thick it is; tabs have to be broken out and sanded.
   const cleanup = cutLen * t * SHOP.cleanup + (plan.tabs ? SHOP.tabRemoval : 0);
@@ -284,13 +331,27 @@ export function priceItem(it) {
   };
 }
 
+// 0.125 -> 1/8″, 1.5 -> 1 1/2″; anything that isn't a 64th falls back to decimals.
+export function fmtFrac(n) {
+  const t = Math.round(n * 64);
+  if (Math.abs(t / 64 - n) > 1e-4 || n <= 0) return fmtIn(n);
+  const whole = Math.floor(t / 64); let num = t % 64, den = 64;
+  while (num && num % 2 === 0) { num /= 2; den /= 2; }
+  return (whole ? whole + (num ? ' ' : '') : '') + (num ? `${num}/${den}` : '') + '″';
+}
 export function fmtIn(n) { return (Math.round(n * 100) / 100).toString() + '″'; }
 
 // One line describing a part, used in the cart, at checkout, and in the order email.
 export function describe(it) {
   const mat = MATERIALS[it.material], th = mat.thicknesses[it.thickness];
   const bits = [`${th.label.split(' ')[0]} ${mat.short}${it.color ? ` (${it.color.toLowerCase()})` : ''}, ${it.process === 'laser' ? 'laser' : 'router'}-cut`];
-  if (it.kind === 'file') bits.push(`${it.fileName}, ${fmtIn(it.width)} × ${fmtIn(it.height)}`);
+  if (it.kind === 'file') {
+    bits.push(`${it.fileName}, ${fmtIn(it.width)} × ${fmtIn(it.height)}`);
+    const pk = {}, eng = [0];
+    (it.groups || []).forEach((g, i) => { const o = (it.ops || [])[i]; if (o === 'e') eng[0] += g.n; else if (typeof o === 'number') pk[o] = (pk[o] || 0) + g.n; });
+    for (const [d, n] of Object.entries(pk)) bits.push(`${n} pocket${n > 1 ? 's' : ''} ${fmtFrac(+d)} deep`);
+    if (eng[0]) bits.push(`${eng[0]} engraved line${eng[0] > 1 ? 's' : ''}`);
+  }
   else {
     bits.push(it.shape === 'circle' ? `${fmtIn(it.width)} circle` : `${fmtIn(it.width)} × ${fmtIn(it.height)}${it.shape === 'rounded' ? `, ${fmtIn(it.radius)} corners` : ''}`);
     if (it.holes !== 'none') bits.push(`${HOLE_LAYOUTS[it.holes].desc} (${HOLE_SIZES[it.holeSize]})`);

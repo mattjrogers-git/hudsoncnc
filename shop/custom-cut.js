@@ -1,7 +1,8 @@
 // Custom Cut page: reads an uploaded drawing (or builds a simple shape), draws it to scale,
 // prices it live from pricing.js, and keeps the order in this browser until checkout.
-import { SHOP, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, ROUTER, normalize, priceItem, priceCart, perimeter, fmtIn, maxSize } from './pricing.js';
-import { parseDrawing, measure, previewPath, UNIT_CHOICES, autoUnitsLabel } from './drawing.js';
+import { SHOP, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, ROUTER, POCKET, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, maxSize, maxPocket } from './pricing.js';
+import { parseDrawing, measure, previewPath, previewParts, UNIT_CHOICES, autoUnitsLabel } from './drawing.js';
+import { parseRequest } from './describe.js';
 
 const $ = (id) => document.getElementById(id);
 const money = (n) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -62,7 +63,7 @@ function readSpec() {
   if (state.mode === 'file') {
     const f = state.file;
     if (!f) return null;
-    return { ...common, kind: 'file', fileName: f.name, units: f.units, width: f.m.width, height: f.m.height, cutLength: f.m.cutLength, pierces: f.m.pierces, insideRadius: f.m.insideRadius };
+    return { ...common, kind: 'file', fileName: f.name, units: f.units, width: f.m.width, height: f.m.height, cutLength: f.m.cutLength, pierces: f.m.pierces, insideRadius: f.m.insideRadius, groups: f.m.groups, ops: f.ops };
   }
   return { ...common, kind: 'shape', shape: state.shape, width: $('w').value, height: $('h').value, radius: $('r').value, holes: $('holes').value, holeSize: $('hs').value };
 }
@@ -102,6 +103,13 @@ function drawSvg(svg, o) {
   const g = `transform="translate(${ox} ${oy}) scale(${s})"`;
   if (!mini) out += `<g transform="translate(${ox + 6} ${oy + 8}) scale(${s})"><path d="${o.d}" fill="rgba(15,19,22,.10)" fill-rule="evenodd"/></g>`;
   out += `<g ${g}><path d="${o.d}" fill="url(#${id})" fill-rule="evenodd" stroke="${line}" stroke-width="${sw}" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
+  if (o.layers) {
+    const L = o.layers;
+    for (const p of L.pockets) out += `<path d="${p.d}" fill="rgba(15,19,22,.30)" fill-rule="evenodd" stroke="${line}" stroke-width="1" stroke-dasharray="3 2" vector-effect="non-scaling-stroke"/>`;
+    for (const p of L.lines) out += `<path d="${p.d}" fill="none" stroke="#6b3a12" stroke-width="1.6" stroke-dasharray="5 3" vector-effect="non-scaling-stroke"/>`;
+    if (L.sel) out += `<path d="${L.sel}" fill="rgba(29,79,208,.12)" fill-rule="evenodd" stroke="#1d4fd0" stroke-width="3.5" vector-effect="non-scaling-stroke" class="selpath"/>`;
+    for (const h of L.hits) out += `<path class="hit" data-g="${h.g}" d="${h.d}" fill="${h.closed ? 'rgba(0,0,0,0)' : 'none'}" stroke="rgba(0,0,0,0)" stroke-width="14" vector-effect="non-scaling-stroke" pointer-events="all"/>`;
+  }
   for (const [x, y] of o.holes || []) out += `<circle cx="${x}" cy="${y}" r="${Math.max(o.holeR, (mini ? 1.2 : 2.5) / s)}" fill="#f7f8f6" stroke="${line}" stroke-width="${sw}" vector-effect="non-scaling-stroke"/>`;
   out += '</g>';
   if (!mini) {
@@ -117,7 +125,33 @@ function drawSvg(svg, o) {
   svg.innerHTML = out;
   return s;
 }
+// The live drawing split by what happens to each shape: cut through (filled as material with holes),
+// pocketed (shaded), or engraved (dashed line). hits let the customer click a feature to find it in the list.
+function fileLayers(f) {
+  if (!f.parts) f.parts = previewParts(f.m, 30000);
+  const { role, groupOf, groups } = f.m;
+  const cut = [], pk = {}, ln = {}, hit = {};
+  f.m.contours.forEach((c, i) => {
+    const d = f.parts[i], g = groupOf[i];
+    if (role[i] === 'outline' || g < 0) { cut.push(d); return; }
+    const op = f.ops[g];
+    if (role[i] === 'feature') (hit[g] = hit[g] || []).push(d);
+    if (typeof op === 'number') (pk[g] = pk[g] || []).push(d);
+    else if (op === 'e' && role[i] === 'feature') (ln[g] = ln[g] || []).push(d);
+    else if (op !== 'e') cut.push(d);
+  });
+  return {
+    d: cut.join(''),
+    layers: {
+      pockets: Object.entries(pk).map(([g, a]) => ({ g, d: a.join('') })),
+      lines: Object.entries(ln).map(([g, a]) => ({ g, d: a.join('') })),
+      hits: Object.entries(hit).map(([g, a]) => ({ g, d: a.join(''), closed: groups[g].closed })),
+      sel: state.sel >= 0 && hit[state.sel] ? hit[state.sel].join('') : '',
+    },
+  };
+}
 function drawOpts(it, preview) {
+  if (it.kind === 'file' && !preview && state.file) { const fl = fileLayers(state.file); return { d: fl.d || `M0,0H${it.width}V${it.height}H0Z`, layers: fl.layers, width: it.width, height: it.height, material: it.material }; }
   if (it.kind === 'file') return { d: preview || `M0,0H${it.width}V${it.height}H0Z`, width: it.width, height: it.height, material: it.material };
   return { d: shapePath(it), width: it.width, height: it.height, material: it.material, circle: it.shape === 'circle', holes: holeSpots(it), holeR: parseFloat(it.holeSize) / 2 };
 }
@@ -141,12 +175,6 @@ function emptyBoard(msg) {
   ['t-size', 't-cut', 't-wt'].forEach((id) => { $(id).textContent = '–'; });
 }
 
-let previewCache = { key: null, d: '' };
-function filePreview() {
-  const key = state.file && state.file.name + state.file.units;
-  if (previewCache.key !== key) previewCache = { key, d: state.file ? previewPath(state.file.m, 20000) : '' };
-  return previewCache.d;
-}
 
 function update() {
   const m = MATERIALS[state.material], th = m.thicknesses[state.thickness];
@@ -177,7 +205,7 @@ function update() {
   }
   const n = normalize(spec), it = n.item;
   if (it.width > 0 && it.height > 0) {
-    const s = drawSvg($('cc-svg'), drawOpts(it, filePreview()));
+    const s = drawSvg($('cc-svg'), drawOpts(it, null));
     $('cc-scale').textContent = `1″ = ${s.toFixed(1)} px on screen`;
   } else emptyBoard('Enter a size');
   const p = priceItem(it);
@@ -211,6 +239,67 @@ function planText(it, plan) {
   return out;
 }
 
+// ---------- features: holes, cutouts, and lines in an uploaded drawing ----------
+function featIcon(g) {
+  if (!g.closed) return '<svg viewBox="0 0 20 20"><path d="M3 14C7 4 13 16 17 6" fill="none" stroke="#545c63" stroke-width="1.6"/></svg>';
+  const round = Math.abs(g.len - Math.PI * g.w) < g.w * 0.08 && Math.abs(g.w - g.h) < g.w * 0.05;
+  const r = 7, a = g.h / g.w;
+  return round ? '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="7" fill="#fff" stroke="#545c63" stroke-width="1.6"/></svg>'
+    : `<svg viewBox="0 0 20 20"><rect x="3" y="${10 - r * a}" width="14" height="${2 * r * a}" rx="1" fill="#fff" stroke="#545c63" stroke-width="1.6"/></svg>`;
+}
+function featName(g) {
+  if (!g.closed) return `${g.n > 1 ? g.n + ' lines' : 'Line'}`;
+  const round = Math.abs(g.len - Math.PI * g.w) < g.w * 0.08 && Math.abs(g.w - g.h) < g.w * 0.05;
+  return `${g.n > 1 ? g.n + ' × ' : ''}${round ? 'round hole' : 'cutout'}`;
+}
+function depthOptions(cur) {
+  const max = maxPocket(state.thickness);
+  const ds = POCKET.depths.filter((d) => d <= max + 1e-9);
+  if (!ds.includes(max)) ds.push(max);
+  if (typeof cur === 'number' && !ds.includes(cur)) ds.push(cur);
+  return ds.sort((a, b) => a - b).map((d) => `<option value="${d}"${d === cur ? ' selected' : ''}${d > max + 1e-9 ? ' disabled' : ''}>${fmtFrac(d)} deep</option>`).join('');
+}
+function renderFeatures() {
+  const f = state.mode === 'file' && state.file;
+  const groups = f ? f.m.groups : [];
+  $('feats').hidden = !groups.length;
+  if (!groups.length) { $('feat-list').innerHTML = ''; return; }
+  const laser = state.process === 'laser';
+  $('feat-list').innerHTML = groups.map((g, i) => {
+    const op = f.ops[i], pocket = typeof op === 'number';
+    const size = g.closed ? `${fmtIn(g.w)} × ${fmtIn(g.h)}` : `${fmtIn(g.len)} long`;
+    return `<li data-g="${i}" class="${i === state.sel ? 'sel' : ''}">
+      <span class="fsw">${featIcon(g)}</span>
+      <span class="fd">${featName(g)}<small>${size}</small></span>
+      <select data-op aria-label="What to do with ${esc(featName(g))}, ${esc(size)}">
+        <option value="t"${op === 't' ? ' selected' : ''}>Cut through</option>
+        ${g.closed ? `<option value="p"${pocket ? ' selected' : ''}${laser ? ' disabled' : ''}>Pocket${laser ? ' (router only)' : ''}</option>` : ''}
+        <option value="e"${op === 'e' ? ' selected' : ''}>${laser ? 'Score line' : 'Engrave line'}</option>
+      </select>
+      <select data-depth aria-label="Pocket depth"${pocket ? '' : ' hidden'}>${pocket ? depthOptions(op) : ''}</select>
+    </li>`;
+  }).join('');
+}
+function selectFeature(g, scroll) {
+  state.sel = g;
+  document.querySelectorAll('#feat-list li').forEach((li) => li.classList.toggle('sel', +li.dataset.g === g));
+  const li = document.querySelector(`#feat-list li[data-g="${g}"]`);
+  if (li && scroll) {
+    const list = $('feat-list');
+    list.scrollTop = li.offsetTop - list.offsetTop - list.clientHeight / 2 + li.clientHeight / 2;
+    li.querySelector('select').focus({ preventScroll: true });
+    const r = $('feats').getBoundingClientRect();
+    if (r.top < 0 || r.bottom > innerHeight) $('feats').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'nearest' });
+  }
+  update();
+}
+// Pockets can't go deeper than the stock allows; switching to the laser turns pockets back into through cuts.
+function fixOps() {
+  if (!state.file) return;
+  const max = maxPocket(state.thickness);
+  state.file.ops = state.file.ops.map((o) => (typeof o === 'number' ? (state.process === 'laser' ? 't' : Math.min(o, max)) : o));
+}
+
 // ---------- uploads ----------
 const WARN = {
   text: 'This file has text that isn’t converted to outlines, so we left it out. Convert text to paths (outlines) and upload again if it should be cut.',
@@ -228,7 +317,8 @@ async function loadFile(file) {
   try { drawing = parseDrawing(text, file.name); } catch { return fileError('We couldn’t read this file. Save it as SVG or DXF and try again.'); }
   const m = measure(drawing, 'auto');
   if (!m.contours.length) return fileError('We couldn’t find any cut lines in this file. Make sure the shapes are lines or paths, not text or an image.');
-  state.file = { name: file.name, text, drawing, m, units: 'auto' };
+  state.file = { name: file.name, text, drawing, m, units: 'auto', ops: m.groups.map(() => 't'), parts: null };
+  state.sel = -1;
   $('units').innerHTML = Object.entries(UNIT_CHOICES).map(([k, l]) => `<option value="${k}">${k === 'auto' ? `${l} (${autoUnitsLabel(drawing)})` : l}</option>`).join('');
   $('f-units-row').hidden = false;
   const warns = drawing.warnings.map((w) => WARN[w]).filter(Boolean);
@@ -237,16 +327,21 @@ async function loadFile(file) {
   if (m.tiny) warns.push(`${m.tiny} tiny speck${m.tiny > 1 ? 's' : ''} (under 1/32″) won’t be cut. Delete ${m.tiny > 1 ? 'them' : 'it'} if ${m.tiny > 1 ? 'they’re' : 'it’s'} stray points.`);
   if (warns.length) warns.push('You can still order: we’ll email you before cutting if the file needs fixing.');
   if (warns.length) { $('f-warn').innerHTML = warns.map((w) => `<span>${esc(w)}</span>`).join(''); $('f-warn').hidden = false; }
+  renderFeatures();
   $('drop').classList.add('has');
   $('drop-b').innerHTML = `<span class="fname">${esc(file.name)}</span>`;
   $('drop-s').innerHTML = '<span class="swap">Replace</span>';
   update();
 }
-function fileError(msg) { $('f-bad').textContent = msg; $('f-bad').hidden = false; state.file = null; $('f-units-row').hidden = true; update(); }
+function fileError(msg) { $('f-bad').textContent = msg; $('f-bad').hidden = false; state.file = null; $('f-units-row').hidden = true; renderFeatures(); update(); }
 function remeasure() {
   if (!state.file) return;
   state.file.units = $('units').value;
+  const before = state.file.ops;
   state.file.m = measure(state.file.drawing, state.file.units);
+  state.file.parts = null;
+  state.file.ops = state.file.m.groups.length === before.length ? before : state.file.m.groups.map(() => 't');
+  renderFeatures();
   update();
 }
 async function uploadFile(f) {
@@ -305,10 +400,16 @@ function orderText(c) {
 // ---------- events ----------
 document.addEventListener('change', (e) => {
   const t = e.target;
-  if (t.name === 'mode') setMode(t.value);
-  else if (t.name === 'mat') { state.material = t.value; state.process = MATERIALS[t.value].group === 'Acrylic' ? 'laser' : 'router'; renderThicknesses(); }
-  else if (t.name === 'th') { state.thickness = t.value; renderProcs(); }
-  else if (t.name === 'proc') state.process = t.value;
+  if (t.name === 'mode') { setMode(t.value); renderFeatures(); }
+  else if (t.name === 'mat') { state.material = t.value; state.process = MATERIALS[t.value].group === 'Acrylic' ? 'laser' : 'router'; renderThicknesses(); fixOps(); renderFeatures(); }
+  else if (t.name === 'th') { state.thickness = t.value; renderProcs(); fixOps(); renderFeatures(); }
+  else if (t.name === 'proc') { state.process = t.value; fixOps(); renderFeatures(); }
+  else if (t.closest && t.closest('#feat-list')) {
+    const li = t.closest('li'), g = +li.dataset.g, f = state.file;
+    if (t.matches('[data-op]')) f.ops[g] = t.value === 'p' ? Math.min(0.125, maxPocket(state.thickness)) : t.value;
+    else if (t.matches('[data-depth]')) f.ops[g] = parseFloat(t.value);
+    state.sel = g; renderFeatures(); update(); return;
+  }
   else if (t.name === 'shape') state.shape = t.value;
   else if (t.name === 'way') { way = t.value; renderCart(); return; }
   else if (t.id === 'file') { loadFile(t.files[0]); t.value = ''; return; }
@@ -319,6 +420,36 @@ document.addEventListener('change', (e) => {
 ['holes', 'hs', 'edge', 'color'].forEach((id) => $(id).addEventListener('change', update));
 $('q-dn').addEventListener('click', () => { $('q').value = Math.max(1, (parseInt($('q').value, 10) || 1) - 1); update(); });
 $('q-up').addEventListener('click', () => { $('q').value = Math.min(SHOP.maxQty, (parseInt($('q').value, 10) || 0) + 1); update(); });
+$('cc-svg').addEventListener('click', (e) => { const h = e.target.closest('[data-g]'); if (h) selectFeature(+h.dataset.g, true); });
+$('feat-list').addEventListener('focusin', (e) => { const li = e.target.closest('li'); if (li && +li.dataset.g !== state.sel) selectFeature(+li.dataset.g, false); });
+
+// ---------- "describe what you need" ----------
+let askT = 0;
+$('ask').addEventListener('input', () => { clearTimeout(askT); askT = setTimeout(applyAsk, 350); });
+function applyAsk() {
+  const text = $('ask').value.trim();
+  if (!text) { $('ask-out').innerHTML = ''; return; }
+  const { found, said, missing } = parseRequest(text, MATERIALS);
+  if (found.material && found.material !== state.material) {
+    state.material = found.material;
+    state.process = MATERIALS[found.material].group === 'Acrylic' ? 'laser' : 'router';
+    renderMaterials(); renderThicknesses();
+  }
+  if (found.thickness) { state.thickness = found.thickness; renderThicknesses(); }
+  if (found.process) { state.process = found.process; renderProcs(); }
+  if (found.shape) state.shape = found.shape;
+  if (found.width) $('w').value = +found.width.toFixed(3);
+  if (found.height) $('h').value = +found.height.toFixed(3);
+  if (found.radius) $('r').value = found.radius;
+  if (found.holes) $('holes').value = found.holes;
+  if (found.holeSize) $('hs').value = found.holeSize;
+  if (found.qty) $('q').value = Math.min(found.qty, SHOP.maxQty);
+  document.querySelectorAll('input[name=shape]').forEach((r) => { r.checked = r.value === state.shape; });
+  renderProcs();
+  $('ask-out').innerHTML = (said.length ? `<b>Got it:</b> ${esc(said.join(', '))}. ` : '') + (missing.length ? `<em>Still need ${esc(missing.join('; '))}.</em>` : said.length ? 'Check the details below.' : '<em>We couldn’t read a size from that. Try something like “10 rectangles 3 x 6 in 1/4 birch”.</em>');
+  update();
+}
+
 const drop = $('drop');
 ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
 ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, () => drop.classList.remove('over')));

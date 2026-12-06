@@ -10,7 +10,10 @@ The page works on GitHub Pages today, but without payment: at checkout it offers
 | --- | --- |
 | `shop/pricing.js` | Materials, thicknesses, costs, the price formula, quantity breaks, lead times, and shipping boxes. **Edit prices here.** |
 | `shop/drawing.js` | Reads SVG and DXF files and measures size, cut length, cut paths, the tightest inside corner, and problems (open lines, doubled shapes, specks). |
-| `shop/custom-cut.js` | The page's live preview, price, and cart. |
+| `shop/custom-cut.js` | The page's live preview, price, and cart, and the feature list (cut through, pocket, engrave). |
+| `shop/describe.js` | Reads a typed request ("10 rectangles 3 x 6 in 1/4 birch") into the simple-shape form. |
+| `worker/admin.js` | The private order pages and weekly batch at `/admin`. |
+| `worker/nest.js` | Builds cut files: layers by cut type and pocket depth, sheet layouts, DXF, and part pictures. |
 | `src/pages/custom-cut.html` | The page itself (rebuild with `node src/build.js --repo .`). |
 | `worker/index.js` | Uploads, Stripe Checkout, the payment webhook, and the order email. |
 | `wrangler.jsonc` | Cloudflare settings: the storage bucket, email, and non-secret settings. |
@@ -33,15 +36,32 @@ The server recalculates every price from `shop/pricing.js` and re-measures every
 2. **R2**: create a bucket named `hudsoncnc-orders` (uploads and order records; the free tier covers 10 GB).
 3. **Email Routing** for hudsoncnc.com: turn it on, and add and verify `hudsonvalleycnc@gmail.com` as a destination address. The order emails come from `orders@hudsoncnc.com`.
 4. **Workers & Pages > Create > Import a repository**: pick `mattjrogers-git/hudsoncnc`. The build command is empty, and the deploy command is `npx wrangler deploy`.
-5. In the new Worker's **Settings > Variables and secrets**, add three secrets:
+5. In the new Worker's **Settings > Variables and secrets**, add four secrets:
    - `STRIPE_SECRET_KEY`: the key from Stripe step 2
    - `STRIPE_WEBHOOK_SECRET`: the signing secret from Stripe step 3
    - `FILE_LINK_SECRET`: any long random string (it signs the drawing download links in order emails)
+   - `ADMIN_PASSWORD`: the password for the shop's order pages at `/admin` (use a long one)
 6. Check the site on the Worker's `*.workers.dev` address. Place a test order with card `4242 4242 4242 4242`, any future date, and any CVC, and confirm the order email arrives with the drawing attached.
 7. **Settings > Domains & Routes**: add `hudsoncnc.com` and `www.hudsoncnc.com` as custom domains. The site is now served by Cloudflare. GitHub Pages can stay on as a backup, or be turned off in the repo settings.
 8. Switch Stripe to live mode: replace `STRIPE_SECRET_KEY` with the live key and add a live-mode webhook (step 3 again) with its own signing secret.
 
 Every push to `main` then redeploys the site automatically.
+
+## Running orders: /admin
+
+Sign in at `https://hudsoncnc.com/admin` with `ADMIN_PASSWORD`.
+
+- **Open orders**: every paid order that isn't finished, newest first. Each order email links straight to its page.
+- **Order page**: the customer, pickup or shipping (box, weight, address, tracking), what they paid, and each part with a picture showing what is cut through, pocketed (with depth), and engraved. Download the original drawing, tick parts as cut, change the status, keep private shop notes, and open a ready-written email to the customer (ready for pickup, shipped, file needs fixing, material ordered). **Print job sheet** prints the page without the buttons.
+- **Statuses**: Paid, waiting to cut → (On hold: waiting on the customer, for files that need fixing) → Cut, ready to ship / Ready for pickup → Shipped → Picked up or delivered. Cancelled or refunded for orders you refund in Stripe. When every part of an order is ticked as cut, it moves to the next status by itself.
+- **Weekly batch**: every part not yet cut, from orders that are paid and not on hold, grouped by material, thickness, and machine. Each group shows a sheet layout, a table of whose part is which, and a **Download DXF** button. After cutting, **Mark all cut** ticks every part in that group.
+- **The batch DXF** is in inches, with every copy laid out in rows on the material's sheet size, and these layers (the colors also suit LightBurn):
+  - `CUT_OUTSIDE` (red): part outlines, profile outside.
+  - `CUT_INSIDE` (magenta): holes and cutouts, profile inside.
+  - `POCKET_1-8in`, `POCKET_1-4in`, and so on (green): one layer per pocket depth.
+  - `ENGRAVE` (blue): lines to engrave or score.
+  - `SHEET` and `LABELS` (gray): the sheet outline and part labels such as `792C-1` (end of the order number, then the part number). Don't cut these.
+  Small router parts get extra room between them for tabs. Re-nest in VCarve if you want a tighter layout.
 
 ## Day to day
 
@@ -63,5 +83,6 @@ Put test secrets in a `.dev.vars` file (it is ignored by git):
 STRIPE_SECRET_KEY=sk_test_...
 STRIPE_WEBHOOK_SECRET=whsec_...
 FILE_LINK_SECRET=anything
+ADMIN_PASSWORD=anything
 SITE_URL=http://localhost:8787
 ```

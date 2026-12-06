@@ -1,0 +1,316 @@
+// The shop's private pages: every paid order on its own page, and the weekly batch that groups open
+// orders by material and hands back one cut file per material.
+//
+//   /admin                  open orders (add ?all=1 for every order)
+//   /admin/order/<ref>      one order: customer, parts, drawings, notes, status, and email templates
+//   /admin/batch            open parts grouped by material, thickness, and machine, with sheet layouts
+//   /admin/batch/dxf?g=...  one DXF for a group: every copy laid out, layers by cut type and pocket depth
+//   /admin/file/<id>        an uploaded drawing, as the customer sent it
+//
+// Sign-in is one password (the ADMIN_PASSWORD secret), kept in a signed cookie for 30 days.
+import { MATERIALS, describe, fmtFrac } from '../shop/pricing.js';
+import { itemGeometry, layout, toDxf, partSvg, layoutSvg, sheetFor, LAYERS } from './nest.js';
+
+const COOKIE = 'hv_admin';
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const money = (n) => '$' + (+n || 0).toFixed(2);
+const html = (body, status = 200, headers = {}) => new Response(body, { status, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-robots-tag': 'noindex', ...headers } });
+const redirect = (to, headers = {}) => new Response(null, { status: 303, headers: { location: to, ...headers } });
+
+export const STATUS = {
+  new: 'Paid, waiting to cut',
+  hold: 'On hold: waiting on the customer',
+  cut: 'Cut, ready to ship',
+  ready: 'Ready for pickup',
+  shipped: 'Shipped',
+  done: 'Picked up or delivered',
+  cancelled: 'Cancelled or refunded',
+};
+const OPEN = ['new', 'hold', 'cut', 'ready'];
+
+// ---------- sign-in ----------
+async function hmac(key, msg) {
+  const k = await crypto.subtle.importKey('raw', new TextEncoder().encode(key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  return [...new Uint8Array(await crypto.subtle.sign('HMAC', k, new TextEncoder().encode(msg)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+function cookieOf(request) {
+  const m = (request.headers.get('cookie') || '').match(new RegExp(`(?:^|; )${COOKIE}=([^;]+)`));
+  return m ? decodeURIComponent(m[1]) : '';
+}
+async function signedIn(request, env) {
+  const [exp, sig] = cookieOf(request).split('.');
+  if (!exp || !sig || +exp < Date.now() / 1000) return false;
+  const want = await hmac(env.ADMIN_PASSWORD, `admin.${exp}`);
+  return want.length === sig.length && [...want].every((c, i) => c === sig[i]);
+}
+async function login(request, env, url) {
+  const form = await request.formData();
+  const pw = String(form.get('password') || '');
+  const want = env.ADMIN_PASSWORD;
+  await new Promise((r) => setTimeout(r, 400));   // slows down guessing
+  if (!want || pw.length !== want.length || ![...pw].every((c, i) => c === want[i])) return html(loginPage('That password didn’t work.'), 401);
+  const exp = Math.floor(Date.now() / 1000) + 30 * 86400;
+  const val = `${exp}.${await hmac(want, `admin.${exp}`)}`;
+  const next = String(form.get('next') || '/admin');
+  return redirect(next.startsWith('/admin') ? next : '/admin', { 'set-cookie': `${COOKIE}=${encodeURIComponent(val)}; Path=/admin; Max-Age=${30 * 86400}; HttpOnly; Secure; SameSite=Strict` });
+}
+
+// ---------- storage ----------
+async function listOrders(env) {
+  const out = [];
+  let cursor;
+  do {
+    const page = await env.FILES.list({ prefix: 'orders/paid/', cursor, limit: 1000 });
+    for (const o of page.objects) out.push(o.key);
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor && out.length < 3000);
+  const orders = await Promise.all(out.slice(-1000).map(async (k) => { const o = await env.FILES.get(k); return o ? o.json() : null; }));
+  return orders.filter(Boolean).map(fill).sort((a, b) => (b.created || '').localeCompare(a.created || ''));
+}
+async function getOrder(env, ref) {
+  if (!/^[a-f0-9-]{36}$/.test(ref)) return null;
+  const o = await env.FILES.get(`orders/paid/${ref}.json`);
+  return o ? fill(await o.json()) : null;
+}
+const saveOrder = (env, o) => env.FILES.put(`orders/paid/${o.ref}.json`, JSON.stringify(o));
+function fill(o) {
+  o.status = o.status || 'new';
+  o.number = o.number || `HV-${(o.created || '').slice(2, 10).replace(/-/g, '')}-${o.ref.slice(0, 4).toUpperCase()}`;
+  o.log = o.log || [];
+  return o;
+}
+const fileText = (env) => async (id) => { if (!id) return null; const f = await env.FILES.get(`uploads/${id}`); return f ? f.text() : null; };
+const customer = (o) => (o.paid && o.paid.customer) || {};
+const shipping = (o) => o.delivery && o.delivery.id !== 'pickup';
+
+// After parts are marked cut, move the order along.
+function advance(o) {
+  if (['new', 'hold'].includes(o.status) && o.lines.length && o.lines.every((l) => l.cut)) {
+    o.status = shipping(o) ? 'cut' : 'ready';
+    o.log.push({ at: new Date().toISOString(), text: `All parts cut: ${STATUS[o.status]}` });
+  }
+}
+
+// ---------- pages ----------
+const CSS = `
+*{box-sizing:border-box}body{margin:0;font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif;color:#0f1316;background:#f4f4f1}
+a{color:#1d4fd0}header{display:flex;gap:18px;align-items:center;padding:14px 24px;background:#0f1316;color:#fff;flex-wrap:wrap}
+header b{font-size:16px;margin-right:auto}header a{color:#fff;text-decoration:none;opacity:.8}header a.on,header a:hover{opacity:1;text-decoration:underline}
+main{max-width:1180px;margin:0 auto;padding:24px}h1{font-size:26px;margin:0 0 4px;letter-spacing:-.02em}h2{font-size:18px;margin:28px 0 10px}
+.sub{color:#545c63;margin:0 0 18px}.card{background:#fff;border:1px solid #e1e3df;border-radius:14px;padding:18px;margin:0 0 16px}
+table{width:100%;border-collapse:collapse;background:#fff;border:1px solid #e1e3df;border-radius:12px;overflow:hidden}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid #eceeea;vertical-align:top}
+th{font:600 11px/1 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;color:#6b737a;background:#fafaf8}tr:last-child td{border-bottom:0}
+.pill{display:inline-block;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600;background:#eef1f6;color:#2a3a5a;white-space:nowrap}
+.s-new{background:#e8f0ff;color:#1d4fd0}.s-hold{background:#fff1dc;color:#8a5a12}.s-cut,.s-ready{background:#e3f5e8;color:#1f7a3d}.s-shipped,.s-done{background:#eceeea;color:#545c63}.s-cancelled{background:#fdeceb;color:#8a2b1d}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}.muted{color:#6b737a}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
+.part{display:grid;grid-template-columns:230px 1fr;gap:18px;align-items:start}.part svg{background:#fafaf8;border:1px solid #eceeea;border-radius:10px;max-width:100%;height:auto}
+@media(max-width:700px){.part{grid-template-columns:1fr}main{padding:14px}}
+button,.btn{display:inline-flex;align-items:center;gap:6px;padding:9px 14px;border-radius:999px;border:1px solid #0f1316;background:#0f1316;color:#fff;font:600 14px/1 inherit;cursor:pointer;text-decoration:none}
+.btn.light,button.light{background:#fff;color:#0f1316}select,input[type=text],input[type=password],textarea{font:inherit;padding:8px 10px;border:1px solid #cfd3cf;border-radius:9px;background:#fff;width:100%}
+textarea{min-height:70px}label{display:grid;gap:4px;font-size:13px;color:#545c63}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.legend span{display:inline-flex;align-items:center;gap:6px;margin-right:14px;font-size:13px}.legend i{width:18px;height:0;border-top:2px solid}
+.kv{display:grid;grid-template-columns:140px 1fr;gap:4px 12px}.kv dt{color:#6b737a}.kv dd{margin:0}
+@media print{header,form,.noprint{display:none!important}body{background:#fff}.card{border:0;padding:0}}`;
+
+function shell(title, body, on = '') {
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} · HVCNC orders</title><style>${CSS}</style></head><body>
+<header><b>Hudson Valley CNC · Orders</b><a href="/admin" class="${on === 'orders' ? 'on' : ''}">Open orders</a><a href="/admin?all=1" class="${on === 'all' ? 'on' : ''}">All orders</a><a href="/admin/batch" class="${on === 'batch' ? 'on' : ''}">Weekly batch</a><a href="/admin/logout">Sign out</a></header>
+<main>${body}</main></body></html>`;
+}
+function loginPage(msg = '', next = '/admin') {
+  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Sign in · HVCNC orders</title><style>${CSS}</style></head><body>
+<main style="max-width:380px;padding-top:12vh"><div class="card"><h1>Shop orders</h1><p class="sub">Hudson Valley CNC</p>
+${msg ? `<p style="color:#8a2b1d">${esc(msg)}</p>` : ''}
+<form method="post" action="/admin/login" style="display:grid;gap:12px"><input type="hidden" name="next" value="${esc(next)}"><label>Password<input type="password" name="password" autofocus autocomplete="current-password"></label><button>Sign in</button></form></div></main></body></html>`;
+}
+
+const pill = (s) => `<span class="pill s-${esc(s)}">${esc(STATUS[s] || s)}</span>`;
+const ago = (iso) => { const d = Math.floor((Date.now() - Date.parse(iso)) / 86400000); return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`; };
+const leadOf = (o) => (o.lead && o.lead.label === 'Ordered in' ? '<span class="pill s-hold">Order material</span>' : '');
+
+async function ordersPage(env, all) {
+  const orders = (await listOrders(env)).filter((o) => all || OPEN.includes(o.status));
+  const rows = orders.map((o) => {
+    const c = customer(o);
+    return `<tr><td><a href="/admin/order/${o.ref}"><b>${esc(o.number)}</b></a><div class="muted mono">${esc((o.created || '').slice(0, 10))} · ${ago(o.created)}</div></td>
+      <td>${esc(c.name || '')}<div class="muted">${esc(c.email || '')}</div></td>
+      <td>${o.lines.map((l) => `<div>${l.cut ? '✓ ' : ''}${esc(l.item.qty)} × ${esc(l.text)}</div>`).join('')}</td>
+      <td>${shipping(o) ? 'Ship' : 'Pickup'}</td><td class="mono">${money(o.paid ? o.paid.amount : o.subtotal)}</td><td>${pill(o.status)} ${leadOf(o)}</td></tr>`;
+  }).join('');
+  return shell(all ? 'All orders' : 'Open orders', `<h1>${all ? 'All orders' : 'Open orders'}</h1><p class="sub">${orders.length} order${orders.length === 1 ? '' : 's'}. Newest first.</p>
+    ${orders.length ? `<table><tr><th>Order</th><th>Customer</th><th>Parts</th><th>Getting it</th><th>Paid</th><th>Status</th></tr>${rows}</table>` : '<div class="card">No orders here yet.</div>'}`, all ? 'all' : 'orders');
+}
+
+function opsSummary(it) {
+  if (it.kind !== 'file' || !it.groups || !it.groups.length) return '';
+  const rows = it.groups.map((g, i) => {
+    const op = (it.ops || [])[i];
+    const what = typeof op === 'number' ? `Pocket ${fmtFrac(op)} deep` : op === 'e' ? 'Engrave line' : 'Cut through';
+    return `<tr><td>${g.n} × ${g.closed ? 'shape' : 'line'}</td><td class="mono">${g.closed ? `${g.w}″ × ${g.h}″` : `${g.len}″ long`}</td><td>${what}</td></tr>`;
+  }).join('');
+  return `<table style="margin-top:8px"><tr><th>Features</th><th>Size</th><th>Do</th></tr>${rows}</table>`;
+}
+
+async function orderPage(env, o, site, msg = '') {
+  const c = customer(o);
+  const parts = await Promise.all(o.lines.map(async (l, i) => {
+    const it = l.item, mat = MATERIALS[it.material], th = mat.thicknesses[it.thickness];
+    let pic = '<div class="muted">Drawing missing</div>';
+    try { const g = await itemGeometry(it, fileText(env)); if (g) pic = partSvg(g, 230); } catch (e) { pic = `<div class="muted">Couldn't draw this part: ${esc(e.message)}</div>`; }
+    const pl = l.plan;
+    return `<div class="card part"><div>${pic}</div><div>
+      <div class="row" style="justify-content:space-between"><h2 style="margin:0">Part ${i + 1}: ${esc(it.qty)} × ${esc(it.kind === 'file' ? it.fileName : 'simple shape')}</h2>
+        <label class="row" style="color:#0f1316;font-size:14px"><input type="checkbox" name="cut${i}" form="f" ${l.cut ? 'checked' : ''}> Cut</label></div>
+      <p style="margin:6px 0">${esc(l.text)}</p>
+      <dl class="kv"><dt>Material</dt><dd>${esc(mat.name)}, ${esc(th.label)}${it.color ? `, ${esc(it.color)}` : ''}</dd>
+      <dt>Machine</dt><dd>${it.process === 'laser' ? 'Laser' : `Router${pl ? `: ${fmtFrac(pl.bit)} bit, ${pl.passes} passes${pl.secondBit ? `, then ${fmtFrac(pl.secondBit)} for tight corners` : ''}${pl.tabs ? ', tabs' : ''}` : ''}`}</dd>
+      <dt>Size</dt><dd class="mono">${esc(it.width)}″ × ${esc(it.height)}″${it.kind === 'file' ? ` · ${esc(it.cutLength)}″ of cutting · ${esc(it.pierces)} paths${it.insideRadius != null ? ` · tightest inside corner ${esc(it.insideRadius)}″` : ''}` : ''}</dd>
+      <dt>Edges</dt><dd>${esc(it.edge)}</dd><dt>Price</dt><dd class="mono">${esc(it.qty)} × ${money(l.unit)} = ${money(l.total)}</dd>
+      ${it.note ? `<dt>Customer note</dt><dd><b>${esc(it.note)}</b></dd>` : ''}
+      ${it.kind === 'file' && it.fileId ? `<dt>Drawing</dt><dd><a href="/admin/file/${esc(it.fileId)}">Download ${esc(it.fileName)}</a> (units: ${esc(it.units)})</dd>` : ''}</dl>
+      ${opsSummary(it)}</div></div>`;
+  }));
+  const addr = o.ship ? o.ship : '';
+  const first = (c.name || '').split(' ')[0] || 'there';
+  const mail = (subject, body) => `mailto:${encodeURIComponent(c.email || '')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+  const sig = '\n\nThanks,\nHudson Valley CNC\n30 Crispell Lane, New Paltz, NY';
+  const templates = [
+    ['Ready for pickup', mail(`Your order ${o.number} is ready for pickup`, `Hi ${first},\n\nYour parts are cut and ready for pickup at 30 Crispell Lane, New Paltz. Let us know when you'd like to come by.${sig}`)],
+    ['Shipped', mail(`Your order ${o.number} has shipped`, `Hi ${first},\n\nYour parts are on the way by UPS. Tracking: ${o.tracking || '(add tracking number)'}${sig}`)],
+    ['File needs fixing', mail(`A question about your drawing for ${o.number}`, `Hi ${first},\n\nWe checked your drawing before cutting and found something that needs fixing:\n\n(describe the problem)\n\nYou can reply with a fixed file, or we can redraw it for you for $__. If you'd rather not go ahead, we'll cancel the order and refund it in full.${sig}`)],
+    ['Material ordered', mail(`Your order ${o.number}: material on order`, `Hi ${first},\n\nWe've ordered the material for your parts. We'll cut them as soon as it arrives, usually within 2–3 weeks of your order, and email you when they're ready.${sig}`)],
+  ];
+  return shell(o.number, `${msg ? `<div class="card" style="background:#e3f5e8;border-color:#bfe3c9">${esc(msg)}</div>` : ''}
+    <div class="row" style="justify-content:space-between"><div><h1>${esc(o.number)}</h1><p class="sub">Paid ${esc((o.created || '').slice(0, 10))} (${ago(o.created)}) · ${pill(o.status)} ${leadOf(o)}</p></div>
+      <div class="row noprint"><button class="light" onclick="print()">Print job sheet</button></div></div>
+    <div class="grid">
+      <div class="card"><h2 style="margin-top:0">Customer</h2><dl class="kv"><dt>Name</dt><dd>${esc(c.name || '')}</dd><dt>Email</dt><dd><a href="mailto:${esc(c.email || '')}">${esc(c.email || '')}</a></dd><dt>Phone</dt><dd>${esc(c.phone || '')}</dd>${o.notes ? `<dt>Order notes</dt><dd><b>${esc(o.notes)}</b></dd>` : ''}</dl></div>
+      <div class="card"><h2 style="margin-top:0">${shipping(o) ? 'Shipping' : 'Pickup'}</h2><dl class="kv">
+        ${shipping(o) ? `<dt>Box</dt><dd>${o.delivery.box ? `${esc(o.delivery.box.name)} (${o.delivery.box.l}″ × ${o.delivery.box.w}″)` : esc(o.delivery.label)}</dd><dt>Weight</dt><dd>About ${Math.max(1, Math.ceil(o.weightLb || 0))} lb</dd><dt>Paid for shipping</dt><dd>${money(o.delivery.amount)}</dd><dt>Address</dt><dd style="white-space:pre-line">${esc(addr)}</dd><dt>Tracking</dt><dd>${esc(o.tracking || '–')}</dd>`
+        : '<dt>Where</dt><dd>30 Crispell Lane, New Paltz</dd>'}
+        <dt>Promised</dt><dd>${esc(o.lead ? o.lead.text : '')}</dd></dl></div>
+      <div class="card"><h2 style="margin-top:0">Money</h2><dl class="kv"><dt>Parts</dt><dd class="mono">${money(o.subtotal)}</dd><dt>Paid in total</dt><dd class="mono">${money(o.paid ? o.paid.amount : 0)}</dd>${o.paid && o.paid.payment_intent ? `<dt>Stripe</dt><dd><a href="https://dashboard.stripe.com/payments/${esc(o.paid.payment_intent)}">Payment and refunds</a></dd>` : ''}</dl></div>
+    </div>
+    <h2>Parts</h2>${parts.join('')}
+    <form id="f" method="post" class="card"><h2 style="margin-top:0">Update</h2><div class="grid">
+      <label>Status<select name="status">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}"${k === o.status ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
+      ${shipping(o) ? `<label>Tracking number<input type="text" name="tracking" value="${esc(o.tracking || '')}"></label>` : ''}
+      <label style="grid-column:1/-1">Shop notes (only you see these)<textarea name="shopnote">${esc(o.shopnote || '')}</textarea></label></div>
+      <div class="row" style="margin-top:12px"><button>Save</button><span class="muted">Tick "Cut" on each part above, then save. When every part is cut, the status moves on by itself.</span></div></form>
+    <div class="card noprint"><h2 style="margin-top:0">Email the customer</h2><p class="sub">Opens a ready-written email in your mail app. Edit it before sending.</p><div class="row">${templates.map(([l, h]) => `<a class="btn light" href="${esc(h)}">${esc(l)}</a>`).join('')}</div></div>
+    ${o.log.length ? `<div class="card"><h2 style="margin-top:0">History</h2>${o.log.slice().reverse().map((x) => `<div class="mono muted">${esc(x.at.slice(0, 16).replace('T', ' '))} UTC · ${esc(x.text)}</div>`).join('')}</div>` : ''}`, 'orders');
+}
+
+async function saveOrderForm(request, env, o) {
+  const form = await request.formData();
+  const before = o.status;
+  o.lines.forEach((l, i) => {
+    const want = form.get(`cut${i}`) === 'on';
+    if (want && !l.cut) { l.cut = new Date().toISOString(); o.log.push({ at: l.cut, text: `Part ${i + 1} marked cut` }); }
+    if (!want && l.cut) { delete l.cut; o.log.push({ at: new Date().toISOString(), text: `Part ${i + 1} marked not cut` }); }
+  });
+  const st = String(form.get('status') || o.status);
+  if (STATUS[st] && st !== before) { o.status = st; o.log.push({ at: new Date().toISOString(), text: `Status: ${STATUS[st]}` }); }
+  else advance(o);
+  if (form.has('tracking')) { const t = String(form.get('tracking')).trim().slice(0, 80); if (t !== (o.tracking || '')) { o.tracking = t; if (t) o.log.push({ at: new Date().toISOString(), text: `Tracking: ${t}` }); } }
+  o.shopnote = String(form.get('shopnote') || '').slice(0, 4000);
+  await saveOrder(env, o);
+}
+
+// ---------- weekly batch ----------
+const groupKey = (it) => `${it.material}~${it.thickness}~${it.process || 'router'}`;
+async function openGroups(env) {
+  const orders = (await listOrders(env)).filter((o) => o.status === 'new');
+  const groups = new Map();
+  for (const o of orders) o.lines.forEach((l, i) => {
+    if (l.cut) return;
+    const k = groupKey(l.item);
+    if (!groups.has(k)) groups.set(k, { key: k, item: l.item, entries: [] });
+    groups.get(k).entries.push({ o, l, i, label: `${o.number.slice(-4)}-${i + 1}` });
+  });
+  return [...groups.values()].sort((a, b) => a.key.localeCompare(b.key));
+}
+async function groupLayout(env, g) {
+  const sh = sheetFor(g.item.material, g.item.thickness, g.item.process || 'router');
+  const parts = [], missing = [];
+  for (const e of g.entries) {
+    const geo = await itemGeometry(e.l.item, fileText(env)).catch(() => null);
+    if (!geo) { missing.push(e.label); continue; }
+    const small = (g.item.process || 'router') === 'router' && Math.max(geo.w, geo.h) < 8;
+    parts.push({ label: e.label, w: geo.w, h: geo.h, contours: geo.contours, qty: e.l.item.qty, gap: small ? 0.75 : 0 });
+  }
+  return { lay: layout(parts, sh.sheetL, sh.sheetW, sh.spacing), missing, sh };
+}
+function groupTitle(it) {
+  const mat = MATERIALS[it.material], th = mat.thicknesses[it.thickness];
+  return `${th.label.split(' ')[0]} ${mat.name}${(it.process || 'router') === 'laser' ? ' · laser' : ' · router'}`;
+}
+async function batchPage(env) {
+  const groups = await openGroups(env);
+  const legend = `<div class="legend card"><b>Layers in each DXF:</b><br><span><i style="border-color:#c0392b"></i>CUT_OUTSIDE (red)</span><span><i style="border-color:#8e44ad"></i>CUT_INSIDE (magenta)</span><span><i style="border-color:#27ae60"></i>POCKET_… one layer per depth (green)</span><span><i style="border-color:#1d4fd0;border-top-style:dashed"></i>ENGRAVE (blue)</span><span><i style="border-color:#9aa1a6"></i>SHEET and LABELS (gray, don't cut)</span>
+    <p class="muted" style="margin:8px 0 0">Parts are laid out in simple rows so you can see the job. In VCarve you can re-nest them; labels like 1A2F-1 are the last four of the order number and the part number.</p></div>`;
+  const blocks = await Promise.all(groups.map(async (g) => {
+    const { lay, missing } = await groupLayout(env, g);
+    const pieces = g.entries.reduce((s, e) => s + e.l.item.qty, 0);
+    const ordered = MATERIALS[g.item.material].lead === 'order';
+    return `<div class="card"><div class="row" style="justify-content:space-between"><div><h2 style="margin:0">${esc(groupTitle(g.item))}</h2>
+        <p class="sub" style="margin:4px 0 0">${pieces} piece${pieces > 1 ? 's' : ''} from ${new Set(g.entries.map((e) => e.o.ref)).size} order${g.entries.length > 1 ? 's' : ''} · ${lay.sheets.length} sheet${lay.sheets.length > 1 ? 's' : ''} of ${lay.sheetL}″ × ${lay.sheetW}″${ordered ? ' · <b>ordered-in material: check it has arrived</b>' : ''}</p></div>
+        <div class="row"><a class="btn" href="/admin/batch/dxf?g=${encodeURIComponent(g.key)}">Download DXF</a>
+        <form method="post" action="/admin/batch/cut" onsubmit="return confirm('Mark every part in this group as cut?')"><input type="hidden" name="g" value="${esc(g.key)}"><button class="light">Mark all cut</button></form></div></div>
+      ${missing.length ? `<p style="color:#8a2b1d">Drawings missing for ${esc(missing.join(', '))}.</p>` : ''}
+      <div style="margin:12px 0">${layoutSvg(lay)}</div>
+      <table><tr><th>Label</th><th>Order</th><th>Part</th><th>Qty</th><th>Notes</th></tr>${g.entries.map((e) => `<tr><td class="mono"><b>${esc(e.label)}</b></td><td><a href="/admin/order/${e.o.ref}">${esc(e.o.number)}</a><div class="muted">${esc(customer(e.o).name || '')} · ${shipping(e.o) ? 'ship' : 'pickup'} · ${ago(e.o.created)}</div></td><td>${esc(e.l.text)}</td><td class="mono">${esc(e.l.item.qty)}</td><td>${esc(e.l.item.note || '')}</td></tr>`).join('')}</table></div>`;
+  }));
+  return shell('Weekly batch', `<h1>Weekly batch</h1><p class="sub">Every paid part not yet cut, grouped by material, thickness, and machine. Orders on hold are left out.</p>
+    ${groups.length ? legend + blocks.join('') : '<div class="card">Nothing waiting to be cut.</div>'}`, 'batch');
+}
+async function batchDxf(env, key) {
+  const g = (await openGroups(env)).find((x) => x.key === key);
+  if (!g) return html(shell('Not found', '<div class="card">That group has nothing left to cut.</div>', 'batch'), 404);
+  const { lay } = await groupLayout(env, g);
+  const it = g.item, name = `batch-${new Date().toISOString().slice(0, 10)}-${it.material}-${it.thickness}in-${it.process || 'router'}.dxf`;
+  return new Response(toDxf(lay, groupTitle(it)), { headers: { 'content-type': 'application/dxf', 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'no-store' } });
+}
+async function batchCut(request, env) {
+  const form = await request.formData();
+  const key = String(form.get('g') || '');
+  const g = (await openGroups(env)).find((x) => x.key === key);
+  if (g) {
+    const touched = new Map();
+    for (const e of g.entries) { e.l.cut = new Date().toISOString(); e.o.log.push({ at: e.l.cut, text: `Part ${e.i + 1} cut in batch (${groupTitle(e.l.item)})` }); touched.set(e.o.ref, e.o); }
+    for (const o of touched.values()) { advance(o); await saveOrder(env, o); }
+  }
+  return redirect('/admin/batch');
+}
+
+async function adminFile(env, id) {
+  if (!/^[a-z0-9-]{8,64}$/.test(id)) return new Response('Not found', { status: 404 });
+  const f = await env.FILES.get(`uploads/${id}`);
+  if (!f) return new Response('Not found', { status: 404 });
+  const name = (f.customMetadata && f.customMetadata.name) || `${id}.dxf`;
+  return new Response(f.body, { headers: { 'content-type': (f.httpMetadata && f.httpMetadata.contentType) || 'application/octet-stream', 'content-disposition': `attachment; filename="${name.replace(/"/g, '')}"`, 'cache-control': 'no-store' } });
+}
+
+// ---------- router ----------
+export async function admin(request, env, url) {
+  const p = url.pathname.replace(/\/+$/, '') || '/admin';
+  if (!env.ADMIN_PASSWORD || !env.FILES) return html(shell('Not set up', '<div class="card">Add the ADMIN_PASSWORD secret and the R2 bucket to use these pages. See worker/README.md.</div>'), 503);
+  if (p === '/admin/login' && request.method === 'POST') return login(request, env, url);
+  if (p === '/admin/logout') return redirect('/admin', { 'set-cookie': `${COOKIE}=; Path=/admin; Max-Age=0; HttpOnly; Secure; SameSite=Strict` });
+  if (!(await signedIn(request, env))) return html(loginPage('', url.pathname + url.search), 401);
+  const site = (env.SITE_URL || url.origin).replace(/\/$/, '');
+  if (p === '/admin') return html(await ordersPage(env, url.searchParams.has('all')));
+  if (p === '/admin/batch') return html(await batchPage(env));
+  if (p === '/admin/batch/dxf') return batchDxf(env, url.searchParams.get('g') || '');
+  if (p === '/admin/batch/cut' && request.method === 'POST') return batchCut(request, env);
+  if (p.startsWith('/admin/file/')) return adminFile(env, p.slice('/admin/file/'.length));
+  const m = p.match(/^\/admin\/order\/([a-f0-9-]{36})$/);
+  if (m) {
+    const o = await getOrder(env, m[1]);
+    if (!o) return html(shell('Not found', '<div class="card">No order with that number.</div>'), 404);
+    if (request.method === 'POST') { await saveOrderForm(request, env, o); return redirect(`/admin/order/${o.ref}?saved=1`); }
+    return html(await orderPage(env, o, site, url.searchParams.has('saved') ? 'Saved.' : ''));
+  }
+  return html(shell('Not found', '<div class="card">Page not found.</div>'), 404);
+}
+export { LAYERS, describe };

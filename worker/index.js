@@ -5,11 +5,13 @@
 //   POST /api/checkout        re-price the order from shop/pricing.js and open a Stripe Checkout page
 //   POST /api/stripe-webhook  when a payment completes, email the shop the order and its drawings
 //   GET  /api/file/:id        a signed download link for an uploaded drawing (used in the order email)
+//   /admin/...                the shop's private order pages and weekly batch files (worker/admin.js)
 //
 // Setup is in worker/README.md.
 import { EmailMessage } from 'cloudflare:email';
 import { priceCart, SHOP, MATERIALS, LEAD } from '../shop/pricing.js';
 import { parseDrawing, measure } from '../shop/drawing.js';
+import { admin } from './admin.js';
 
 const MAX_UPLOAD = 5 * 1024 * 1024;
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
@@ -25,6 +27,7 @@ export default {
       if (p === '/api/stripe-webhook' && request.method === 'POST') return await webhook(request, env, url);
       if (p.startsWith('/api/file/') && request.method === 'GET') return await download(env, url);
       if (p.startsWith('/api/')) return json({ error: 'Not found.' }, 404);
+      if (p === '/admin' || p.startsWith('/admin/')) return await admin(request, env, url);
     } catch (e) {
       console.log('error', p, e && e.stack || e);
       return json({ error: 'Something went wrong. Please try again, or send the order as a quote request.' }, 500);
@@ -63,11 +66,14 @@ async function remeasure(items, env) {
       const obj = await env.FILES.get(`uploads/${raw.fileId}`);
       if (!obj) throw new Error('missing_file');
       const m = measure(parseDrawing(await obj.text(), obj.customMetadata && obj.customMetadata.name || raw.fileName), raw.units || 'auto');
-      out.push({ ...raw, fileName: (obj.customMetadata && obj.customMetadata.name) || raw.fileName, width: m.width, height: m.height, cutLength: m.cutLength, pierces: m.pierces, insideRadius: m.insideRadius });
+      out.push({ ...raw, fileName: (obj.customMetadata && obj.customMetadata.name) || raw.fileName, width: m.width, height: m.height, cutLength: m.cutLength, pierces: m.pierces, insideRadius: m.insideRadius, groups: m.groups });
     } else out.push(raw);
   }
   return out;
 }
+
+// A short order number for people: HV-261205-1A2F (date and the start of the order's id).
+const orderNumber = (ref) => `HV-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${ref.slice(0, 4).toUpperCase()}`;
 
 // ---------- checkout ----------
 async function checkout(request, env, url) {
@@ -133,7 +139,7 @@ async function checkout(request, env, url) {
     return json({ error: 'Checkout could not start. Please try again, or send the order as a quote request.' }, 502);
   }
   // Keep the full, re-priced order so the payment webhook can email it with the drawings.
-  if (env.FILES) await env.FILES.put(`orders/pending/${ref}.json`, JSON.stringify({ ref, session: out.id, created: new Date().toISOString(), delivery: way, lead: cart.lead, subtotal: cart.subtotal, weightLb: cart.weightLb, lines: cart.lines.map((l) => ({ text: l.text, item: l.item, unit: l.unit, total: l.total, discount: l.discount, plan: l.plan })) }));
+  if (env.FILES) await env.FILES.put(`orders/pending/${ref}.json`, JSON.stringify({ ref, number: orderNumber(ref), session: out.id, created: new Date().toISOString(), delivery: way, lead: cart.lead, subtotal: cart.subtotal, weightLb: cart.weightLb, lines: cart.lines.map((l) => ({ text: l.text, item: l.item, unit: l.unit, total: l.total, discount: l.discount, plan: l.plan })) }));
   return json({ url: out.url });
 }
 
@@ -173,16 +179,23 @@ async function webhook(request, env, url) {
   }
   order.emailed = new Date().toISOString();
   order.paid = { amount: s.amount_total / 100, payment_intent: s.payment_intent, customer: s.customer_details || null };
+  order.ship = shipAddress(s);
+  order.notes = (s.custom_fields || []).map((f) => f.text && f.text.value).filter(Boolean).join(' ');
+  order.status = 'new';
+  order.log = [{ at: order.emailed, text: `Paid ${money(s.amount_total / 100)}` }];
   await env.FILES.put(`orders/paid/${ref}.json`, JSON.stringify(order));
   await env.FILES.delete(`orders/pending/${ref}.json`);
   return json({ ok: true });
 }
 
 // A plain-text order email with the drawings attached and signed download links.
+function shipAddress(s) {
+  const ship = (s.collected_information && s.collected_information.shipping_details) || s.shipping_details || null;
+  return ship && ship.address ? [ship.name, ship.address.line1, ship.address.line2, `${ship.address.city}, ${ship.address.state} ${ship.address.postal_code}`].filter(Boolean).join('\n') : '';
+}
 async function orderEmail(order, s, env, site) {
   const c = s.customer_details || {};
-  const ship = (s.collected_information && s.collected_information.shipping_details) || s.shipping_details || null;
-  const addr = ship && ship.address ? [ship.name, ship.address.line1, ship.address.line2, `${ship.address.city}, ${ship.address.state} ${ship.address.postal_code}`].filter(Boolean).join('\n') : '';
+  const addr = shipAddress(s);
   const notes = (s.custom_fields || []).map((f) => f.text && f.text.value).filter(Boolean).join(' ');
   const files = [];
   const lines = [];
@@ -206,7 +219,8 @@ async function orderEmail(order, s, env, site) {
     if (it.note) lines.push(`   Part note: ${it.note}`);
   }
   const text = [
-    `New paid order: ${money(s.amount_total / 100)}`,
+    `New paid order ${order.number || ''}: ${money(s.amount_total / 100)}`,
+    `Order page: ${site}/admin/order/${order.ref}`,
     '',
     `Customer: ${c.name || ''}`, `Email: ${c.email || ''}`, `Phone: ${c.phone || ''}`,
     order.delivery.id === 'pickup' ? 'PICKUP at the shop' : `SHIP by UPS (customer paid ${money(order.delivery.amount)})`,
@@ -221,7 +235,7 @@ async function orderEmail(order, s, env, site) {
     `Paid: ${money(s.amount_total / 100)}`,
     s.payment_intent ? `Stripe: https://dashboard.stripe.com/payments/${s.payment_intent}` : null,
   ].filter((x) => x !== null).join('\n');
-  return mime(env.ORDER_FROM, env.ORDER_TO, `Order ${money(s.amount_total / 100)}: ${order.lines.length} part${order.lines.length > 1 ? 's' : ''}, ${c.name || 'online customer'}`, text, files, c.email);
+  return mime(env.ORDER_FROM, env.ORDER_TO, `Order ${order.number ? order.number + ' ' : ''}${money(s.amount_total / 100)}: ${order.lines.length} part${order.lines.length > 1 ? 's' : ''}, ${c.name || 'online customer'}`, text, files, c.email);
 }
 
 function b64(buf) {

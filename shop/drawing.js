@@ -365,42 +365,54 @@ function inside(pt, pts) {
   }
   return c;
 }
-// The tightest inside corner (where the cut turns into the material), in drawing units.
-// Each closed shape is either a part outline or a hole/cutout (inside another outline). On an outline,
-// corners that bend inward are inside corners; on a hole, every corner is. A sharp corner (a bend of more
-// than about 30 degrees at one point) counts as 0; a curve counts as its radius.
-function tightestInside(cs, tol) {
-  const shapes = cs.filter((c) => c.closed).map((c) => {
+// Which shapes are part outlines and which are holes, and the tightest inside corner.
+// Each closed shape is either a part outline or a hole/cutout (inside another outline): depth counts how
+// many shapes contain it (even = outline, odd = hole). parent is the smallest shape around it.
+// On an outline, corners that bend inward are inside corners; on a hole, every corner is. A sharp corner
+// (a bend of more than about 30 degrees at one point) counts as 0; a curve counts as its radius.
+function structure(cs, tol) {
+  const clean = cs.map((c) => {
+    if (!c.closed) return null;
     const pts = [];
     for (const p of c.pts) if (!pts.length || Math.hypot(p[0] - pts[pts.length - 1][0], p[1] - pts[pts.length - 1][1]) > tol) pts.push(p);
     if (pts.length > 2 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) <= tol) pts.pop();
-    return pts;
-  }).filter((p) => p.length > 2).slice(0, 4000);
-  const boxes = shapes.map((p) => bounds([{ pts: p }]));
+    return pts.length > 2 ? pts : null;
+  });
+  const n = cs.length, limit = 4000;
+  const boxes = cs.map((c) => bounds([c]));
+  const area = clean.map((p) => (p ? Math.abs(area2(p)) / 2 : 0));
+  const depth = new Array(n).fill(-1), parent = new Array(n).fill(-1);
   let best = null;
-  shapes.forEach((pts, i) => {
-    const bi = boxes[i];
-    let depth = 0;
-    shapes.forEach((o, j) => {
-      if (j === i) return;
+  const closedIdx = clean.map((p, i) => (p ? i : -1)).filter((i) => i >= 0).slice(0, limit);
+  for (const i of closedIdx) {
+    const pts = clean[i], bi = boxes[i];
+    let d = 0, par = -1;
+    const counted = new Set();   // a shape drawn twice on top of itself counts once
+    for (const j of closedIdx) {
+      if (j === i) continue;
       const bj = boxes[j];
-      if (bj.w * bj.h <= bi.w * bi.h || bi.x < bj.x || bi.y < bj.y || bi.x + bi.w > bj.x + bj.w || bi.y + bi.h > bj.y + bj.h) return;
-      if (inside(pts[0], o)) depth++;
-    });
-    const hole = depth % 2 === 1;
-    const dir = Math.sign(area2(pts)) * (hole ? -1 : 1);
-    const n = pts.length;
-    for (let k = 0; k < n; k++) {
-      const a = pts[(k - 1 + n) % n], b = pts[k], c = pts[(k + 1) % n];
+      if (area[j] <= area[i] || bi.x < bj.x || bi.y < bj.y || bi.x + bi.w > bj.x + bj.w || bi.y + bi.h > bj.y + bj.h) continue;
+      if (inside(pts[0], clean[j])) {
+        const key = `${bj.x.toPrecision(6)},${bj.y.toPrecision(6)},${bj.w.toPrecision(6)},${bj.h.toPrecision(6)}`;
+        if (counted.has(key)) continue;
+        counted.add(key); d++; if (par < 0 || area[j] < area[par]) par = j;
+      }
+    }
+    depth[i] = d; parent[i] = par;
+    if (best === 0) continue;
+    const dir = Math.sign(area2(pts)) * (d % 2 === 1 ? -1 : 1);
+    const m = pts.length;
+    for (let k = 0; k < m; k++) {
+      const a = pts[(k - 1 + m) % m], b = pts[k], c = pts[(k + 1) % m];
       const ux = b[0] - a[0], uy = b[1] - a[1], vx = c[0] - b[0], vy = c[1] - b[1];
       const turn = Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy);
       if (turn * dir >= -0.01) continue;           // straight, or bending away from the material
       const r = Math.abs(turn) > 0.52 ? 0 : ((Math.hypot(ux, uy) + Math.hypot(vx, vy)) / 2) / Math.abs(turn);
       if (best === null || r < best) best = r;
-      if (best === 0) return;
+      if (best === 0) break;
     }
-  });
-  return best;
+  }
+  return { best, depth, parent, area };
 }
 
 export function measure(drawing, units) {
@@ -410,7 +422,8 @@ export function measure(drawing, units) {
   cs = chain(cs, Math.max(b0.w, b0.h) * 1e-5 + 1e-6);
   const b = bounds(cs);
   let L = 0; for (const c of cs) L += plen(c.pts);
-  const tight = tightestInside(cs, Math.max(b.w, b.h) * 1e-6 + 1e-9);
+  const st = structure(cs, Math.max(b.w, b.h) * 1e-6 + 1e-9);
+  const tight = st.best;
   // Common file problems: the same shape drawn twice on top of itself, and specks too small to cut.
   const seen = new Set(); let duplicates = 0, tiny = 0;
   const r3 = (n) => Math.round(n * k * 200);
@@ -428,10 +441,38 @@ export function measure(drawing, units) {
     openPaths: cs.filter((c) => !c.closed).length,
     duplicates, tiny,
     insideRadius: tight === null ? null : Math.round(tight * k * 1000) / 1000,
+    ...featureGroups(cs, st, k),
     scale: k,
     bounds: b,
     contours: cs,
   };
+}
+
+// Features a customer can set: holes and cutouts (closed shapes inside an outline) and loose lines,
+// grouped when they are the same size so twenty identical holes are set once.
+// role per contour: 'outline' (always cut out), 'feature' (in groups), or 'island' (a shape inside a hole;
+// cut out with the hole, or left standing if that hole is pocketed).
+export const MAX_GROUPS = 150;
+function featureGroups(cs, st, k) {
+  const role = cs.map((c, i) => (!c.closed || st.depth[i] < 0 ? 'feature' : st.depth[i] % 2 === 1 ? 'feature' : st.depth[i] === 0 ? 'outline' : 'island'));
+  const groups = [], byKey = new Map(), groupOf = new Array(cs.length).fill(-1);
+  const q = (n, step) => Math.round((n * k) / step) * step;
+  cs.forEach((c, i) => {
+    if (role[i] !== 'feature') return;
+    const b = bounds([c]);
+    const w = q(Math.max(b.w, b.h), 0.01), h = q(Math.min(b.w, b.h), 0.01), len = q(plen(c.pts), 0.05);
+    const key = `${c.closed ? 'c' : 'o'}:${w.toFixed(2)}:${h.toFixed(2)}:${len.toFixed(2)}`;
+    let g = byKey.get(key);
+    if (g === undefined) {
+      if (groups.length >= MAX_GROUPS) { role[i] = 'outline'; return; }
+      g = groups.length; byKey.set(key, g);
+      groups.push({ closed: !!c.closed, w: +w.toFixed(3), h: +h.toFixed(3), len: +(plen(c.pts) * k).toFixed(2), area: +(st.area[i] * k * k).toFixed(3), n: 0 });
+    }
+    groups[g].n++; groupOf[i] = g;
+  });
+  // An island takes the group of the hole around it.
+  cs.forEach((c, i) => { if (role[i] === 'island') { let p = st.parent[i]; while (p >= 0 && role[p] === 'island') p = st.parent[p]; groupOf[i] = p >= 0 ? groupOf[p] : -1; if (groupOf[i] < 0) role[i] = 'outline'; } });
+  return { groups, role, groupOf };
 }
 
 // An SVG path string of the drawing, scaled to inches and moved to the origin, for previews.
@@ -444,4 +485,16 @@ export function previewPath(m, maxPoints = 40000) {
     const pts = c.pts.filter((_, i) => i % stride === 0 || i === c.pts.length - 1);
     return 'M' + pts.map(([x, y]) => `${f((x - b.x) * k)},${f((y - b.y) * k)}`).join('L') + (c.closed ? 'Z' : '');
   }).join('');
+}
+
+// One SVG path string per contour (same scale and origin as previewPath), for drawing features separately.
+export function previewParts(m, maxPoints = 30000) {
+  const k = m.scale, b = m.bounds;
+  let total = 0; for (const c of m.contours) total += c.pts.length;
+  const stride = Math.max(1, Math.ceil(total / maxPoints));
+  const f = (n) => (Math.round(n * 1000) / 1000).toString();
+  return m.contours.map((c) => {
+    const pts = c.pts.filter((_, i) => i % stride === 0 || i === c.pts.length - 1);
+    return 'M' + pts.map(([x, y]) => `${f((x - b.x) * k)},${f((y - b.y) * k)}`).join('L') + (c.closed ? 'Z' : '');
+  });
 }

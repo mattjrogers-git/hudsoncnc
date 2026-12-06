@@ -1,5 +1,6 @@
 // Cloudflare Workers config for hudsoncnc.com. The site's pages are served as static files from this
-// folder; worker/index.js answers only /api/* (uploads, Stripe checkout, the payment webhook).
+// folder; worker/index.js answers /api/* (uploads, Stripe checkout, the payment webhook) and /admin/*
+// (the shop's private order pages and weekly batch files).
 // Setup steps: worker/README.md
 {
   "name": "hudsoncnc",
@@ -8,7 +9,7 @@
   "assets": {
     "directory": ".",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*"],
+    "run_worker_first": ["/api/*", "/admin", "/admin/*"],
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "none"
   },
