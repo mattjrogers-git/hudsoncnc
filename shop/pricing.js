@@ -71,8 +71,8 @@ export const MATERIALS = {
       // ordering 10 sheets at a time), 1″ $885. Cost is the sheet price divided by 32 sq ft.
       '0.118': { label: '1/8″ (3 mm)', cost: 3.13, maxW: 30, maxL: 48, lbPerSqFt: 0.75, laser: true },
       '0.217': { label: '1/4″ (5.5 mm)', cost: 5.84, maxW: 30, maxL: 48, lbPerSqFt: 1.5, laser: true },
-      '0.472': { label: '1/2″ (12 mm)', cost: 12.84, maxW: 48, maxL: 96, lbPerSqFt: 3.0 },
-      '0.945': { label: '1″ (24 mm)', cost: 27.66, maxW: 48, maxL: 96, lbPerSqFt: 6.2 },
+      '0.472': { pf: 1.15, label: '1/2″ (12 mm)', cost: 12.84, maxW: 48, maxL: 96, lbPerSqFt: 3.0 },
+      '0.945': { pf: 1.05, label: '1″ (24 mm)', cost: 27.66, maxW: 48, maxL: 96, lbPerSqFt: 6.2 },
     },
   },
   'acrylic-black': {
@@ -105,12 +105,12 @@ export const MATERIALS = {
     thicknesses: {
       // True metric sizes (Matt, 2026-12-05), mostly 4x8 sheets. 24 mm: $215 a sheet from Atlantic,
       // / 32 sq ft. 6.35, 12, and 18 mm are Matt-approved estimates; 9 mm is between them.
-      '0.118': { label: '3\u00a0mm (1/8″)', cost: 1.6, maxW: 48, maxL: 96, lbPerSqFt: 0.4, laser: true },   // Matt 2026-12-06: add to stock. Cost is Claude's estimate (~$51 per 4x8), unconfirmed.
-      '0.25':  { label: '6.35\u00a0mm (1/4″)', cost: 2.1, maxW: 48, maxL: 96, lbPerSqFt: 0.85, laser: true },
-      '0.354': { label: '9\u00a0mm (3/8″)', cost: 2.6, maxW: 48, maxL: 96, lbPerSqFt: 1.2 },
-      '0.472': { label: '12\u00a0mm (1/2″)', cost: 3.1, maxW: 48, maxL: 96, lbPerSqFt: 1.6 },
-      '0.709': { label: '18\u00a0mm (3/4″)', cost: 4.2, maxW: 48, maxL: 96, lbPerSqFt: 2.4 },
-      '0.945': { label: '24\u00a0mm (1″)', cost: 6.72, maxW: 48, maxL: 96, lbPerSqFt: 3.2 },
+      '0.118': { pf: 1.15, label: '3\u00a0mm (1/8″)', cost: 1.6, maxW: 48, maxL: 96, lbPerSqFt: 0.4, laser: true },   // Matt 2026-12-06: add to stock. Cost is Claude's estimate (~$51 per 4x8), unconfirmed.
+      '0.25':  { pf: 1.4, label: '6.35\u00a0mm (1/4″)', cost: 2.1, maxW: 48, maxL: 96, lbPerSqFt: 0.85, laser: true },
+      '0.354': { pf: 1.4, label: '9\u00a0mm (3/8″)', cost: 2.6, maxW: 48, maxL: 96, lbPerSqFt: 1.2 },
+      '0.472': { pf: 1.4, label: '12\u00a0mm (1/2″)', cost: 3.1, maxW: 48, maxL: 96, lbPerSqFt: 1.6 },
+      '0.709': { pf: 1.4, label: '18\u00a0mm (3/4″)', cost: 4.2, maxW: 48, maxL: 96, lbPerSqFt: 2.4 },
+      '0.945': { pf: 1.4, label: '24\u00a0mm (1″)', cost: 6.72, maxW: 48, maxL: 96, lbPerSqFt: 3.2 },
     },
   },
   'acx': {
@@ -120,7 +120,7 @@ export const MATERIALS = {
     edges: ['cut', 'sanded'], tones: ['#e8cf9f', '#cfae74'],
     thicknesses: {
       // Home Depot 4x8 sheet, actual 23/32″ (0.703″). $60 a sheet is Claude's estimate (2026-12-05): check the receipt.
-      '0.703': { label: '3/4″ (23/32″)', cost: 1.88, maxW: 48, maxL: 96, lbPerSqFt: 2.2 },
+      '0.703': { pf: 1.4, label: '3/4″ (23/32″)', cost: 1.88, maxW: 48, maxL: 96, lbPerSqFt: 2.2 },
     },
   },
   'poplar-ply': {
@@ -130,7 +130,7 @@ export const MATERIALS = {
     edges: ['cut', 'sanded'], tones: ['#f1e3c6', '#dcc89f'],
     thicknesses: {
       // 5x5 sheets, so parts up to 48″ × 60″. Priced at 80% of 12 mm Baltic birch (Matt, 2026-12-05).
-      '0.472': { label: '12\u00a0mm (1/2″)', cost: 2.48, maxW: 48, maxL: 60, lbPerSqFt: 1.1 },
+      '0.472': { pf: 1.4, label: '12\u00a0mm (1/2″)', cost: 2.48, maxW: 48, maxL: 60, lbPerSqFt: 1.1 },
     },
   },
   'mdf': {
@@ -139,8 +139,8 @@ export const MATERIALS = {
     blurb: 'Smooth, stable, and inexpensive. The best base for painted parts and templates.',
     edges: ['cut', 'sanded'], tones: ['#c9a77c', '#b38f64'],
     thicknesses: {
-      '0.25': { label: '1/4″ (6 mm)', cost: 1.0, maxW: 48, maxL: 96, lbPerSqFt: 1.0, laser: true },
-      '0.5':  { label: '1/2″ (12 mm)', cost: 1.4, maxW: 48, maxL: 96, lbPerSqFt: 2.0 },
+      '0.25': { pf: 1.5, label: '1/4″ (6 mm)', cost: 1.0, maxW: 48, maxL: 96, lbPerSqFt: 1.0, laser: true },
+      '0.5':  { pf: 1.2, label: '1/2″ (12 mm)', cost: 1.4, maxW: 48, maxL: 96, lbPerSqFt: 2.0 },
       '0.75': { label: '3/4″ (18 mm)', cost: 1.75, maxW: 48, maxL: 96, lbPerSqFt: 3.0 },
     },
   },
@@ -153,9 +153,9 @@ export const MATERIALS = {
     thicknesses: {
       // 4x8 sheets (Matt, 2026-12-05): Sintra 6 mm $95 and 12.7 mm $133 (better board, but not made
       // thicker than 1/2"); Palight 19 mm $245. Cost is the sheet price divided by 32 sq ft.
-      '0.25': { label: '1/4″ (6 mm) Sintra', cost: 2.97, maxW: 48, maxL: 96, lbPerSqFt: 0.7 },
-      '0.5':  { label: '1/2″ (12.7 mm) Sintra', cost: 4.16, maxW: 48, maxL: 96, lbPerSqFt: 1.4 },
-      '0.75': { label: '3/4″ (19 mm) Palight', cost: 7.66, maxW: 48, maxL: 96, lbPerSqFt: 1.9 },
+      '0.25': { pf: 1.25, label: '1/4″ (6 mm) Sintra', cost: 2.97, maxW: 48, maxL: 96, lbPerSqFt: 0.7 },
+      '0.5':  { pf: 1.25, label: '1/2″ (12.7 mm) Sintra', cost: 4.16, maxW: 48, maxL: 96, lbPerSqFt: 1.4 },
+      '0.75': { pf: 1.25, label: '3/4″ (19 mm) Palight', cost: 7.66, maxW: 48, maxL: 96, lbPerSqFt: 1.9 },
     },
   },
 };
@@ -526,7 +526,7 @@ export function priceItem(it, floor = true) {
   const partLb = (it.width * it.height / 144) * th.lbPerSqFt;
   const handling = SHOP.handling + partLb * SHOP.handlingPerLb;
   const setup = (setupFee + (plan.secondBit ? SHOP.secondTool : 0)) / it.qty;
-  let base = Math.max(SHOP.minPiece, material + cutting + cleanup + edge + handling + setup) * (mat.priceFactor || 1);
+  let base = Math.max(SHOP.minPiece, material + cutting + cleanup + edge + handling + setup) * (mat.priceFactor || 1) * (th.pf || 1);   // pf: per-thickness price adjustment (Matt 2026-12-06, after the competitor study)
   // Small router parts get tabs and cost more, so a part just over the tab size could cost less than one just under it.
   // Keep prices from dropping as a part grows: a narrow part never costs less than the same part shortened to just
   // under the tab size (a 1 1/4" x 8" strip costs at least what a 1 1/4" x 7.99" strip does, an 8" x 8" at least a 7.99" x 7.99").
