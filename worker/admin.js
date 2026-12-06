@@ -9,7 +9,7 @@
 //
 // Sign-in is one password (the ADMIN_PASSWORD secret), kept in a signed cookie for 30 days.
 import { MATERIALS, SHOP, LASER, describe, fmtFrac, vDepth } from '../shop/pricing.js';
-import { itemGeometry, layout, toDxf, partSvg, layoutSvg, sheetFor, LAYERS } from './nest.js';
+import { itemGeometry, layout, toDxf, partSvg, layoutSvg, sheetFor, LAYERS, zonesUsed, ZONES } from './nest.js';
 
 const COOKIE = 'hv_admin';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -243,7 +243,9 @@ async function groupLayout(env, g) {
     const grain = /plywood/i.test(MATERIALS[g.item.material].name) && Math.max(geo.w, geo.h) > 2 * Math.min(geo.w, geo.h);
     parts.push({ label: e.label, w: geo.w, h: geo.h, contours: geo.contours, qty: e.l.item.qty, gap: tabs ? SHOP.tabExtra : 0, tabs, second, grain });
   }
-  return { lay: layout(parts, sh.W, sh.H, sh.spacing, 0.5), missing, sh };
+  const lay = layout(parts, sh.W, sh.H, sh.spacing, 0.5);
+  lay.zones = !sh.laser;
+  return { lay, missing, sh };
 }
 // What each layer means, written beside the sheet in the DXF.
 const inch = (n) => fmtFrac(n).replace('″', '"');
@@ -269,6 +271,7 @@ function batchNotes(it, lay, sh, only = 0) {
   if (second.length) n.push(`Second, smaller bit for tight inside corners and small holes: ${second.join(', ')}. Tightest corner the router can cut: 1/16" radius.`);
   const grain = [...new Set(sheets.flatMap((s) => s.placed.filter((c) => c.part.grain).map((c) => c.part.label)))];
   if (grain.length) n.push(`Grain runs along Y. Kept lengthwise with the grain (over 2:1): ${grain.join(', ')}.`);
+  if (!sh.laser) n.push(`Vacuum: ${(only ? [only] : lay.sheets.map((_, i) => i + 1)).map((k) => `sheet ${k} uses zones 1-${zonesUsed(lay.sheets[k - 1])}`).join(', ')} (of ${ZONES.count}, zone 1 at the origin).`);
   n.push('LABELS, SHEET, and NOTES: for reference only. Do not cut.');
   return n;
 }

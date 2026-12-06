@@ -68,6 +68,13 @@ export async function itemGeometry(it, getText) {
 // Each part may turn 90 degrees to fit better; later, smaller parts fill gaps on earlier sheets.
 // Returns { sheets: [{ placed: [...] }], W, H, spacing, warnings }.
 export const FILL = 'y';
+// The router's vacuum table: 5 zones stacked along Y over a 4' x 8' sheet (Matt, 2026-12-06), zone 1 at the origin.
+export const ZONES = { count: 5, length: 96 };
+// Zones a router sheet needs, counted from the origin: the highest part edge decides.
+export function zonesUsed(sheet) {
+  const top = Math.max(0, ...sheet.placed.map((c) => c.y + c.h));
+  return Math.min(ZONES.count, Math.max(1, Math.ceil(top / (ZONES.length / ZONES.count) - 1e-9)));
+}
 export function layout(parts, W, H, spacing, margin = 0.5, fill = FILL) {
   const copies = [];
   for (const p of parts) for (let c = 0; c < p.qty; c++) copies.push({ part: p, copy: c + 1, sp: Math.max(spacing, p.gap || 0) });
@@ -199,7 +206,7 @@ export function layoutSvg(lay, width = 900, height = 620) {
   let out = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${total.toFixed(0)} ${(lay.H * s + 24).toFixed(0)}" width="100%" style="max-width:${total.toFixed(0)}px">`;
   lay.sheets.forEach((sh, si) => {
     const ox = 1 + si * (sw + gap), oy = 22;
-    out += `<text x="${ox - 1}" y="${oy - 7}" font-family="monospace" font-size="12" fill="#545c63">Sheet ${si + 1} of ${lay.sheets.length}</text>`;
+    out += `<text x="${ox - 1}" y="${oy - 7}" font-family="monospace" font-size="12" fill="#545c63">Sheet ${si + 1} of ${lay.sheets.length}${lay.zones ? ` · vacuum zones 1–${zonesUsed(sh)}` : ''}</text>`;
     out += `<rect x="${ox}" y="${oy}" width="${sw}" height="${lay.H * s}" fill="#f7f6f2" stroke="#9aa1a6"/>`;
     for (const c of sh.placed) {
       const tx = (p) => { const [x, y] = place(p, c); return [ox + x * s, oy + (lay.H - y) * s]; };
