@@ -59,10 +59,8 @@ export const MATERIALS = {
     thicknesses: {
       // Grimco 4x8 cast sheets (Matt, 2026-12-05): 1/8″ $100, 1/4″ $187, 1/2″ $411 (drops to $275 when
       // ordering 10 sheets at a time), 1″ $885. Cost is the sheet price divided by 32 sq ft.
-      // 3/8″ is still an estimate.
       '0.118': { label: '1/8″ (3 mm)', cost: 3.13, maxW: 30, maxL: 48, lbPerSqFt: 0.75, laser: true },
       '0.236': { label: '1/4″ (6 mm)', cost: 5.84, maxW: 30, maxL: 48, lbPerSqFt: 1.5, laser: true },
-      '0.354': { label: '3/8″ (9 mm)', cost: 10.5, maxW: 48, maxL: 96, lbPerSqFt: 2.25, laser: true },
       '0.472': { label: '1/2″ (12 mm)', cost: 12.84, maxW: 48, maxL: 96, lbPerSqFt: 3.0 },
       '1.0':   { label: '1″ (25 mm)', cost: 27.66, maxW: 48, maxL: 96, lbPerSqFt: 6.2 },
     },
