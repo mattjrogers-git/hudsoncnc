@@ -91,14 +91,13 @@ export const MATERIALS = {
     blurb: 'Void-free, many-ply birch. Strong and flat, and it takes engraving and paint well.',
     edges: ['cut', 'sanded'], tones: ['#ecd7b4', '#d9bd8f'],
     thicknesses: {
-      // True metric sizes (Matt, 2026-12-05). Baltic birch comes in 5x5 sheets, so no part over 48″ × 60″.
-      // 24 mm: $215 a sheet from Atlantic, / 25 sq ft. 6.35, 12, and 18 mm are Matt-approved estimates;
-      // 9 mm is between them.
-      '0.25':  { label: '6.35\u00a0mm (1/4″)', cost: 2.1, maxW: 30, maxL: 60, lbPerSqFt: 0.85, laser: true },
-      '0.354': { label: '9\u00a0mm (3/8″)', cost: 2.6, maxW: 48, maxL: 60, lbPerSqFt: 1.2 },
-      '0.472': { label: '12\u00a0mm (1/2″)', cost: 3.1, maxW: 48, maxL: 60, lbPerSqFt: 1.6 },
-      '0.709': { label: '18\u00a0mm (3/4″)', cost: 4.2, maxW: 48, maxL: 60, lbPerSqFt: 2.4 },
-      '0.945': { label: '24\u00a0mm (1″)', cost: 8.6, maxW: 48, maxL: 60, lbPerSqFt: 3.2 },
+      // True metric sizes (Matt, 2026-12-05), mostly 4x8 sheets. 24 mm: $215 a sheet from Atlantic,
+      // / 32 sq ft. 6.35, 12, and 18 mm are Matt-approved estimates; 9 mm is between them.
+      '0.25':  { label: '6.35\u00a0mm (1/4″)', cost: 2.1, maxW: 48, maxL: 96, lbPerSqFt: 0.85, laser: true },
+      '0.354': { label: '9\u00a0mm (3/8″)', cost: 2.6, maxW: 48, maxL: 96, lbPerSqFt: 1.2 },
+      '0.472': { label: '12\u00a0mm (1/2″)', cost: 3.1, maxW: 48, maxL: 96, lbPerSqFt: 1.6 },
+      '0.709': { label: '18\u00a0mm (3/4″)', cost: 4.2, maxW: 48, maxL: 96, lbPerSqFt: 2.4 },
+      '0.945': { label: '24\u00a0mm (1″)', cost: 6.72, maxW: 48, maxL: 96, lbPerSqFt: 3.2 },
     },
   },
   'mdf': {
