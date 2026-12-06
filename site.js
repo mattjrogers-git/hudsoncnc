@@ -17,7 +17,7 @@
     mb.addEventListener('click', function () { setMenu(!head.classList.contains('open')); });
     document.querySelectorAll('.nav a').forEach(function (a) { a.addEventListener('click', function () { setMenu(false); if (document.activeElement) document.activeElement.blur(); }); });
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && head.classList.contains('open')) { setMenu(false); mb.focus(); } });
-    addEventListener('resize', function () { if (head.classList.contains('open')) { if (innerWidth > 940) setMenu(false); else setMenu(true); } });
+    addEventListener('resize', function () { if (head.classList.contains('open')) { if (innerWidth > 1080) setMenu(false); else setMenu(true); } });
   }
 
   /* ---------- reveal: only things below the fold get a pre-state, so the first frame is complete ---------- */

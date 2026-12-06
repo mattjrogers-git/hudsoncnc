@@ -1,0 +1,355 @@
+// Custom Cut page: reads an uploaded drawing (or builds a simple shape), draws it to scale,
+// prices it live from pricing.js, and keeps the order in this browser until checkout.
+import { SHOP, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, normalize, priceItem, priceCart, perimeter, fmtIn } from './pricing.js';
+import { parseDrawing, measure, previewPath, UNIT_CHOICES, autoUnitsLabel } from './drawing.js';
+
+const $ = (id) => document.getElementById(id);
+const money = (n) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const KEY = 'hvcnc-cart-v2';
+
+const state = { mode: 'file', material: 'baltic-birch', thickness: '0.25', shape: 'rect', file: null };
+let cart = [];
+try { cart = JSON.parse(localStorage.getItem(KEY) || '[]').filter((x) => normalize(x).ok); } catch { cart = []; }
+let way = 'pickup';
+
+// ---------- controls ----------
+const radio = (name, value, checked, inner, cls = '') => `<label class="${cls}"><input type="radio" name="${name}" value="${value}"${checked ? ' checked' : ''}>${inner}</label>`;
+function renderMaterials() {
+  $('mats').innerHTML = Object.entries(MATERIALS).map(([k, m]) => radio('mat', k, k === state.material,
+    `<i class="sw" style="background:linear-gradient(135deg,${m.tones[0]},${m.tones[1]})"></i><small>${m.group}</small><b>${m.name}</b><span class="lead lead-${m.lead}">${m.lead === 'order' ? '2–3 weeks' : 'In stock'}</span>`, 'cc-mat')).join('');
+}
+function renderThicknesses() {
+  const m = MATERIALS[state.material];
+  const keys = Object.keys(m.thicknesses);
+  if (!m.thicknesses[state.thickness]) state.thickness = keys[Math.min(1, keys.length - 1)];
+  $('ths').innerHTML = Object.entries(m.thicknesses).map(([k, t]) => radio('th', k, k === state.thickness, `<span>${t.label}</span>`)).join('');
+  $('mat-blurb').textContent = m.blurb;
+  const prevEdge = $('edge').value;
+  $('edge').innerHTML = m.edges.map((k) => `<option value="${k}"${k === prevEdge ? ' selected' : ''}>${EDGES[k].label}${EDGES[k].perIn ? ` (${EDGES[k].note.toLowerCase()})` : ''}</option>`).join('');
+  $('color-fld').hidden = !m.colors;
+  if (m.colors) {
+    const prev = $('color').value;
+    $('color-lab').textContent = m.colorLabel || 'Color';
+    $('color').innerHTML = m.colors.map((c) => `<option${c === prev ? ' selected' : ''}>${c}</option>`).join('');
+  }
+}
+function renderStatic() {
+  $('shapes').innerHTML = Object.entries(SHAPES).map(([k, s]) => radio('shape', k, k === state.shape, `<span>${s.label}</span>`)).join('');
+  $('holes').innerHTML = Object.entries(HOLE_LAYOUTS).map(([k, h]) => `<option value="${k}">${h.label}</option>`).join('');
+  $('hs').innerHTML = Object.entries(HOLE_SIZES).map(([k, l]) => `<option value="${k}"${k === '0.1875' ? ' selected' : ''}>${l}</option>`).join('');
+  $('breaks').innerHTML = SHOP.breaks.slice().reverse().map(([q, d]) => `<span data-q="${q}">${q}+ · ${Math.round(d * 100)}% off</span>`).join('');
+}
+function setMode(mode) {
+  state.mode = mode;
+  $('cc-form').classList.toggle('mode-file', mode === 'file');
+  $('cc-form').classList.toggle('mode-shape', mode === 'shape');
+  document.querySelectorAll('input[name=mode]').forEach((r) => { r.checked = r.value === mode; });
+}
+
+function readSpec() {
+  const common = { material: state.material, thickness: state.thickness, edge: $('edge').value, color: $('color').value, qty: $('q').value, note: $('note').value.trim() };
+  if (state.mode === 'file') {
+    const f = state.file;
+    if (!f) return null;
+    return { ...common, kind: 'file', fileName: f.name, units: f.units, width: f.m.width, height: f.m.height, cutLength: f.m.cutLength, pierces: f.m.pierces };
+  }
+  return { ...common, kind: 'shape', shape: state.shape, width: $('w').value, height: $('h').value, radius: $('r').value, holes: $('holes').value, holeSize: $('hs').value };
+}
+
+// ---------- drawing the part ----------
+function shapePath(it) {
+  const w = it.width, h = it.height;
+  if (it.shape === 'circle') { const r = w / 2; return `M0,${r}A${r},${r} 0 1,0 ${w},${r}A${r},${r} 0 1,0 0,${r}Z`; }
+  if (it.shape === 'rounded') {
+    const r = Math.min(it.radius, w / 2, h / 2);
+    return `M${r},0H${w - r}A${r},${r} 0 0 1 ${w},${r}V${h - r}A${r},${r} 0 0 1 ${w - r},${h}H${r}A${r},${r} 0 0 1 0,${h - r}V${r}A${r},${r} 0 0 1 ${r},0Z`;
+  }
+  return `M0,0H${w}V${h}H0Z`;
+}
+function holeSpots(it) {
+  const w = it.width, h = it.height, inset = Math.max(0.5, Math.min(1, Math.min(w, h) * 0.08));
+  switch (it.holes) {
+    case 'center': return [[w / 2, h / 2]];
+    case 'top2': return it.shape === 'circle' ? [[w * 0.3, h * 0.25], [w * 0.7, h * 0.25]] : [[inset, inset], [w - inset, inset]];
+    case 'corners': return it.shape === 'circle'
+      ? [45, 135, 225, 315].map((a) => [w / 2 + Math.cos(a * Math.PI / 180) * w * 0.34, h / 2 + Math.sin(a * Math.PI / 180) * h * 0.34])
+      : [[inset, inset], [w - inset, inset], [inset, h - inset], [w - inset, h - inset]];
+    default: return [];
+  }
+}
+// o.d is an SVG path in inches with the part's corner at 0,0.
+function drawSvg(svg, o) {
+  const W = o.w || 500, H = o.h || 400, pad = o.pad ?? 70, mini = !!o.mini;
+  const s = Math.min((W - pad * 2) / o.width, (H - pad * 2) / o.height);
+  const pw = o.width * s, ph = o.height * s, ox = (W - pw) / 2, oy = (H - ph) / 2;
+  const m = MATERIALS[o.material] || MATERIALS['baltic-birch'];
+  const clear = o.material === 'acrylic-clear';
+  const id = 'g' + Math.random().toString(36).slice(2, 8);
+  const line = mini ? '#545c63' : '#1d4fd0';
+  const sw = mini ? 1 : 1.4;
+  let out = `<defs><linearGradient id="${id}" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${m.tones[0]}" stop-opacity="${clear ? 0.75 : 1}"/><stop offset="1" stop-color="${m.tones[1]}" stop-opacity="${clear ? 0.92 : 1}"/></linearGradient></defs>`;
+  const g = `transform="translate(${ox} ${oy}) scale(${s})"`;
+  if (!mini) out += `<g transform="translate(${ox + 6} ${oy + 8}) scale(${s})"><path d="${o.d}" fill="rgba(15,19,22,.10)" fill-rule="evenodd"/></g>`;
+  out += `<g ${g}><path d="${o.d}" fill="url(#${id})" fill-rule="evenodd" stroke="${line}" stroke-width="${sw}" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
+  for (const [x, y] of o.holes || []) out += `<circle cx="${x}" cy="${y}" r="${Math.max(o.holeR, (mini ? 1.2 : 2.5) / s)}" fill="#f7f8f6" stroke="${line}" stroke-width="${sw}" vector-effect="non-scaling-stroke"/>`;
+  out += '</g>';
+  if (!mini) {
+    const c = '#1d4fd0', y1 = oy + ph + 28, x1 = ox + pw + 28, t = 6;
+    const lab = (x, y, txt, rot) => `<g transform="translate(${x} ${y})${rot ? ' rotate(-90)' : ''}"><rect x="${-txt.length * 4.1 - 8}" y="-11" width="${txt.length * 8.2 + 16}" height="22" rx="6" fill="#fff"/><text text-anchor="middle" dy="4.5" font-family="IBM Plex Mono, monospace" font-size="13" font-weight="500" fill="${c}">${txt}</text></g>`;
+    out += `<g stroke="${c}" stroke-width="1" fill="none"><path d="M${ox},${oy + ph + 10}V${y1 + t}M${ox + pw},${oy + ph + 10}V${y1 + t}M${ox},${y1}H${ox + pw}M${ox},${y1 - t}L${ox},${y1 + t}M${ox + pw},${y1 - t}L${ox + pw},${y1 + t}"/></g>`;
+    out += lab(ox + pw / 2, y1, fmtIn(o.width));
+    if (!o.circle) {
+      out += `<g stroke="${c}" stroke-width="1" fill="none"><path d="M${ox + pw + 10},${oy}H${x1 + t}M${ox + pw + 10},${oy + ph}H${x1 + t}M${x1},${oy}V${oy + ph}M${x1 - t},${oy}L${x1 + t},${oy}M${x1 - t},${oy + ph}L${x1 + t},${oy + ph}"/></g>`;
+      out += lab(x1, oy + ph / 2, fmtIn(o.height), true);
+    }
+  }
+  svg.innerHTML = out;
+  return s;
+}
+function drawOpts(it, preview) {
+  if (it.kind === 'file') return { d: preview || `M0,0H${it.width}V${it.height}H0Z`, width: it.width, height: it.height, material: it.material };
+  return { d: shapePath(it), width: it.width, height: it.height, material: it.material, circle: it.shape === 'circle', holes: holeSpots(it), holeR: parseFloat(it.holeSize) / 2 };
+}
+
+// ---------- live price ----------
+let shown = 0, raf = 0;
+function tick(el, to) {
+  cancelAnimationFrame(raf);
+  const from = shown, t0 = performance.now(), dur = reduce ? 0 : 380;
+  shown = to;
+  const step = (t) => {
+    const k = dur ? Math.min(1, (t - t0) / dur) : 1;
+    el.textContent = money(from + (to - from) * (1 - Math.pow(1 - k, 3)));
+    if (k < 1) raf = requestAnimationFrame(step);
+  };
+  raf = requestAnimationFrame(step);
+}
+function emptyBoard(msg) {
+  $('cc-svg').innerHTML = `<text x="250" y="205" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="13" fill="#8a9299">${msg}</text>`;
+  $('cc-scale').textContent = '';
+  ['t-size', 't-cut', 't-wt'].forEach((id) => { $(id).textContent = '–'; });
+}
+
+let previewCache = { key: null, d: '' };
+function filePreview() {
+  const key = state.file && state.file.name + state.file.units;
+  if (previewCache.key !== key) previewCache = { key, d: state.file ? previewPath(state.file.m, 20000) : '' };
+  return previewCache.d;
+}
+
+function update() {
+  const m = MATERIALS[state.material], th = m.thicknesses[state.thickness];
+  $('h-fld').hidden = state.shape === 'circle';
+  $('r-fld').hidden = state.shape !== 'rounded';
+  $('w-lab').textContent = state.shape === 'circle' ? 'Diameter' : 'Width';
+  $('hs').disabled = $('holes').value === 'none';
+  $('hs-fld').style.opacity = $('holes').value === 'none' ? 0.45 : 1;
+  $('size-hint').textContent = `${th.label.split(' ')[0]} ${m.short}: parts up to ${th.maxW}″ × ${th.maxL}″ online.${m.laser === false ? ' Router-cut.' : ''}`;
+  $('cc-tag').textContent = `${th.label.split(' ')[0]} ${m.short}`;
+  $('t-th').textContent = th.label;
+  $('t-4l').textContent = state.mode === 'file' ? 'Cut paths' : 'Weight';
+  $('p-lead').className = `lead lead-${m.lead}`;
+  $('p-lead').textContent = m.lead === 'order' ? 'Ordered in · about 2–3 weeks' : 'In stock · next weekly batch';
+
+  const q = Math.max(1, Math.floor(parseFloat($('q').value)) || 1);
+  const active = SHOP.breaks.find(([b]) => q >= b);
+  document.querySelectorAll('#breaks span').forEach((s) => s.classList.toggle('on', !!active && +s.dataset.q === active[0]));
+
+  const spec = readSpec();
+  if (!spec) {
+    emptyBoard('Your drawing appears here');
+    $('p-err').textContent = '';
+    $('p-unit').textContent = 'Upload a drawing to see the price.';
+    $('add').disabled = true; tick($('p-total'), 0);
+    return;
+  }
+  const n = normalize(spec), it = n.item;
+  if (it.width > 0 && it.height > 0) {
+    const s = drawSvg($('cc-svg'), drawOpts(it, filePreview()));
+    $('cc-scale').textContent = `1″ = ${s.toFixed(1)} px on screen`;
+  } else emptyBoard('Enter a size');
+  const p = priceItem(it);
+  $('t-size').textContent = it.kind !== 'file' && it.shape === 'circle' ? `⌀ ${fmtIn(it.width)}` : `${fmtIn(it.width)} × ${fmtIn(it.height)}`;
+  $('t-cut').textContent = `${perimeter(it).toFixed(1)}″`;
+  $('t-wt').textContent = it.kind === 'file' ? String(it.pierces) : `${(p.weightLb / it.qty).toFixed(2)} lb each`;
+  $('p-err').textContent = n.ok ? '' : n.errors.join(' ');
+  $('add').disabled = !n.ok;
+  if (n.ok) {
+    tick($('p-total'), p.total);
+    const next = SHOP.breaks.slice().reverse().find(([b]) => it.qty < b);
+    $('p-unit').textContent = `${money(p.unit)} each × ${it.qty}` + (p.discount ? ` · ${Math.round(p.discount * 100)}% off` : '') + (next ? ` · ${next[0]}+ saves ${Math.round(next[1] * 100)}%` : '');
+  } else $('p-unit').textContent = '';
+}
+
+// ---------- uploads ----------
+const WARN = {
+  text: 'This file has text that isn’t converted to outlines, so we left it out. Convert text to paths (outlines) and upload again if it should be cut.',
+  image: 'This file has a picture in it, which we can’t cut. Only lines are priced.',
+  use: 'This file uses linked copies (symbols or clones), which we skip. Unlink or expand them and upload again.',
+  block: 'This DXF uses blocks, which we skip. Explode the blocks and upload again.',
+};
+async function loadFile(file) {
+  $('f-bad').hidden = true; $('f-warn').hidden = true;
+  if (!file) return;
+  if (file.size > 5 * 1024 * 1024) return fileError('That file is over 5 MB. Simplify it, or send it for a quote.');
+  if (!/\.(svg|dxf)$/i.test(file.name)) return fileError('Upload an SVG or DXF. For PDF, AI, DWG, or STEP files, send them for a quote.');
+  const text = await file.text();
+  let drawing;
+  try { drawing = parseDrawing(text, file.name); } catch { return fileError('We couldn’t read this file. Save it as SVG or DXF and try again.'); }
+  const m = measure(drawing, 'auto');
+  if (!m.contours.length) return fileError('We couldn’t find any cut lines in this file. Make sure the shapes are lines or paths, not text or an image.');
+  state.file = { name: file.name, text, drawing, m, units: 'auto' };
+  $('units').innerHTML = Object.entries(UNIT_CHOICES).map(([k, l]) => `<option value="${k}">${k === 'auto' ? `${l} (${autoUnitsLabel(drawing)})` : l}</option>`).join('');
+  $('f-units-row').hidden = false;
+  const warns = drawing.warnings.map((w) => WARN[w]).filter(Boolean);
+  if (m.openPaths) warns.push(`${m.openPaths} line${m.openPaths > 1 ? 's don’t' : ' doesn’t'} close into a shape. We price them as cuts; if they were meant as engraving or guides, tell us in the note.`);
+  if (warns.length) { $('f-warn').innerHTML = warns.map((w) => `<span>${esc(w)}</span>`).join(''); $('f-warn').hidden = false; }
+  $('drop').classList.add('has');
+  $('drop-b').innerHTML = `<span class="fname">${esc(file.name)}</span>`;
+  $('drop-s').innerHTML = '<span class="swap">Replace</span>';
+  update();
+}
+function fileError(msg) { $('f-bad').textContent = msg; $('f-bad').hidden = false; state.file = null; $('f-units-row').hidden = true; update(); }
+function remeasure() {
+  if (!state.file) return;
+  state.file.units = $('units').value;
+  state.file.m = measure(state.file.drawing, state.file.units);
+  update();
+}
+async function uploadFile(f) {
+  try {
+    const res = await fetch('api/upload', { method: 'POST', headers: { 'x-file-name': encodeURIComponent(f.name), 'content-type': 'application/octet-stream' }, body: f.text });
+    const out = await res.json().catch(() => ({}));
+    if (res.ok && out.id) return { id: out.id };
+    if (res.status === 400 || res.status === 413) return { error: out.error || 'This file could not be uploaded.' };
+  } catch { /* no server here: fall through */ }
+  return { offline: true };
+}
+
+// ---------- cart ----------
+function save() { try { localStorage.setItem(KEY, JSON.stringify(cart)); } catch {} }
+function renderCart() {
+  const c = priceCart(cart);
+  const list = $('cart-list');
+  list.innerHTML = c.lines.map((l, i) => `<li>
+      <span class="thumb"><svg viewBox="0 0 60 60" data-i="${i}"></svg></span>
+      <b>${esc(l.text)}</b>
+      <span class="amt">${money(l.total)}</span>
+      <span class="meta">${l.item.qty} × ${money(l.unit)}${l.discount ? ` · ${Math.round(l.discount * 100)}% off` : ''} · ${MATERIALS[l.item.material].lead === 'order' ? '2–3 weeks' : 'weekly batch'}${l.item.note ? ` · “${esc(l.item.note)}”` : ''}</span>
+      <span class="acts">${l.item.kind === 'shape' ? `<button type="button" data-edit="${i}">Edit</button>` : ''}<button type="button" data-del="${i}">Remove</button></span>
+    </li>`).join('');
+  list.querySelectorAll('svg[data-i]').forEach((svg) => {
+    const i = +svg.dataset.i, it = c.lines[i].item;
+    drawSvg(svg, { ...drawOpts(it, cart[i] && cart[i].preview), w: 60, h: 60, pad: 6, mini: true });
+  });
+  $('cart-empty').hidden = c.lines.length > 0;
+
+  if (!c.shipping.find((s) => s.id === way)) way = 'pickup';
+  const note = { pickup: 'We email you when it’s ready.', delivery: 'Within about 40 miles of New Paltz. Farther by quote.', ups: `About ${Math.max(1, Math.ceil(c.weightLb))} lb, packed flat.` };
+  const ways = c.shipping.slice();
+  if (c.upsEnabled && c.lines.length && !c.shipping.find((s) => s.id === 'ups')) ways.push({ id: 'ups', label: 'Shipping', off: true });
+  $('ways').innerHTML = ways.map((s) => `<label class="${s.off ? 'off' : ''}"><input type="radio" name="way" value="${s.id}"${s.id === way ? ' checked' : ''}${s.off ? ' disabled' : ''}><b>${esc(s.label)}</b><em>${s.off ? '–' : s.amount ? money(s.amount) : 'Free'}</em><small>${s.off ? 'Parts over 36″ × 24″ or orders over 50 lb are pickup or delivery only.' : note[s.id] || ''}</small></label>`).join('');
+  const w = c.shipping.find((s) => s.id === way);
+  $('s-sub').textContent = money(c.subtotal);
+  $('s-way-lab').textContent = w.id === 'pickup' ? 'Pickup' : w.id === 'delivery' ? 'Delivery' : 'Shipping';
+  $('s-way').textContent = w.amount ? money(w.amount) : 'Free';
+  $('s-tot').textContent = money(c.subtotal + w.amount);
+  $('lead-fine').textContent = c.lines.length ? `${SHOP.batch} ${c.lead.text}` : SHOP.batch;
+  $('checkout').disabled = !c.lines.length || c.belowMinimum;
+  $('c-err').textContent = c.lines.length && c.belowMinimum ? `Online orders start at ${money(SHOP.orderMinimum)} in parts. Add a few more pieces, or send a drawing for a quote.` : '';
+  return c;
+}
+function orderText(c) {
+  const w = c.shipping.find((s) => s.id === way);
+  const files = c.lines.filter((l) => l.item.kind === 'file').map((l) => l.item.fileName);
+  return ['Custom cut order from hudsoncnc.com', '',
+    ...c.lines.map((l, i) => `${i + 1}. ${l.text}\n   Qty ${l.item.qty} × ${money(l.unit)} = ${money(l.total)}${l.item.kind === 'file' ? `\n   ${l.item.cutLength}″ of cutting, ${l.item.pierces} cut paths, units: ${l.item.units}` : ''}${l.item.note ? `\n   Note: ${l.item.note}` : ''}`),
+    '', `Parts: ${money(c.subtotal)}`, `${w.label}: ${w.amount ? money(w.amount) : 'Free'}`, `Total before tax: ${money(c.subtotal + w.amount)}`,
+    files.length ? `\nDrawings to attach: ${files.join(', ')}` : '', '',
+    'Name:', 'Phone:', 'Delivery address (if not pickup):'].join('\n');
+}
+
+// ---------- events ----------
+document.addEventListener('change', (e) => {
+  const t = e.target;
+  if (t.name === 'mode') setMode(t.value);
+  else if (t.name === 'mat') { state.material = t.value; renderThicknesses(); }
+  else if (t.name === 'th') state.thickness = t.value;
+  else if (t.name === 'shape') state.shape = t.value;
+  else if (t.name === 'way') { way = t.value; renderCart(); return; }
+  else if (t.id === 'file') { loadFile(t.files[0]); t.value = ''; return; }
+  else if (t.id === 'units') { remeasure(); return; }
+  update();
+});
+['w', 'h', 'r', 'note', 'q'].forEach((id) => $(id).addEventListener('input', update));
+['holes', 'hs', 'edge', 'color'].forEach((id) => $(id).addEventListener('change', update));
+$('q-dn').addEventListener('click', () => { $('q').value = Math.max(1, (parseInt($('q').value, 10) || 1) - 1); update(); });
+$('q-up').addEventListener('click', () => { $('q').value = Math.min(SHOP.maxQty, (parseInt($('q').value, 10) || 0) + 1); update(); });
+const drop = $('drop');
+['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, () => drop.classList.remove('over')));
+drop.addEventListener('drop', (e) => { e.preventDefault(); loadFile(e.dataTransfer.files[0]); });
+
+$('cc-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const spec = readSpec();
+  if (!spec) return;
+  const n = normalize(spec);
+  if (!n.ok) { $('p-err').textContent = n.errors.join(' '); return; }
+  const btn = $('add');
+  const item = { ...n.item };
+  if (item.kind === 'file') {
+    btn.disabled = true; btn.firstChild.textContent = 'Uploading… ';
+    const up = await uploadFile(state.file);
+    btn.disabled = false; btn.firstChild.textContent = 'Add to order ';
+    if (up.error) { $('p-err').textContent = up.error; return; }
+    if (up.id) item.fileId = up.id;
+    item.preview = previewPath(state.file.m, 600);
+  }
+  cart.push(item); save(); renderCart();
+  btn.firstChild.textContent = 'Added '; setTimeout(() => { btn.firstChild.textContent = 'Add to order '; }, 1400);
+  $('cart').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' });
+});
+
+$('cart-list').addEventListener('click', (e) => {
+  const del = e.target.closest('[data-del]'), ed = e.target.closest('[data-edit]');
+  if (del) { cart.splice(+del.dataset.del, 1); save(); renderCart(); }
+  if (ed) {
+    const it = cart[+ed.dataset.edit];
+    setMode('shape');
+    Object.assign(state, { material: it.material, thickness: it.thickness, shape: it.shape });
+    renderMaterials(); renderThicknesses(); renderStatic();
+    $('w').value = it.width; $('h').value = it.height; $('r').value = it.radius || 0.5;
+    $('holes').value = it.holes; $('hs').value = it.holeSize; $('edge').value = it.edge; $('q').value = it.qty; $('note').value = it.note || '';
+    if (it.color) $('color').value = it.color;
+    cart.splice(+ed.dataset.edit, 1); save(); renderCart(); update();
+    $('build').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' });
+  }
+});
+
+function showFallback(c) {
+  $('fallback').hidden = false;
+  const files = c.lines.filter((l) => l.item.kind === 'file');
+  $('fb-attach').textContent = files.length ? ` with your drawing${files.length > 1 ? 's' : ''} attached` : '';
+  const body = orderText(c);
+  $('mail-order').href = `mailto:hudsonvalleycnc@gmail.com?subject=${encodeURIComponent('Custom cut order')}&body=${encodeURIComponent(body)}`;
+  $('copy-order').onclick = async () => { try { await navigator.clipboard.writeText(body); $('copy-order').textContent = 'Copied'; } catch { $('copy-order').textContent = 'Copy failed'; } };
+}
+$('checkout').addEventListener('click', async () => {
+  const c = renderCart();
+  const btn = $('checkout');
+  btn.disabled = true; btn.firstChild.textContent = 'Opening checkout… ';
+  $('c-err').textContent = '';
+  try {
+    const res = await fetch('api/checkout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items: cart.map(({ preview, ...x }) => x), delivery: way }) });
+    const out = await res.json().catch(() => ({}));
+    if (res.ok && out.url) { location.href = out.url; return; }
+    if (res.status === 400 && out.error) $('c-err').textContent = out.error;
+    else showFallback(c);
+  } catch { showFallback(c); }
+  btn.disabled = false; btn.firstChild.textContent = 'Check out securely ';
+});
+
+renderMaterials(); renderThicknesses(); renderStatic(); setMode('file'); update(); renderCart();

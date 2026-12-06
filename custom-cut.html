@@ -1,0 +1,376 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Order custom-cut parts online: upload a drawing, get a price | Hudson Valley CNC</title>
+<meta name="description" content="Upload an SVG or DXF and get an instant price for laser- and router-cut parts in acrylic, Baltic birch, MDF, PVC, and ColorCore from Hudson Valley CNC in New Paltz, NY. Quantity breaks, weekly cutting, and pickup or local delivery.">
+<link rel="icon" href="badge.svg">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..800&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="site.css">
+<style>
+.cc-hero h1 { max-width: 14ch; }
+.cc-hero .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--rule-2); }
+.cc-hero .facts div { padding: 14px 0; border-bottom: 1px solid var(--rule); display: grid; gap: 4px; }
+.cc-hero .facts b { font: 600 1.35rem/1 var(--f-sans); letter-spacing: -0.03em; }
+.cc-hero .facts span { font-size: .86rem; color: var(--ink-2); }
+
+.cc { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: clamp(20px, 3vw, 40px); align-items: start; }
+.cc-stage { position: sticky; top: calc(var(--head-h) + 20px); display: grid; gap: 14px; }
+.cc-board { position: relative; border-radius: 22px; overflow: hidden; background: #f7f8f6; border: 1px solid var(--rule); aspect-ratio: 5 / 4;
+  background-image: linear-gradient(var(--rule) 1px, transparent 1px), linear-gradient(90deg, var(--rule) 1px, transparent 1px); background-size: 24px 24px; background-position: -1px -1px; }
+.cc-board svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.cc-board .part { transition: d .45s var(--ease); }
+.cc-board .tag { position: absolute; left: 14px; top: 14px; font: 500 .7rem/1 var(--f-mono); letter-spacing: .12em; text-transform: uppercase; padding: 8px 10px; border-radius: 8px; background: rgba(255,255,255,.92); color: var(--ink-2); }
+.cc-board .scale { position: absolute; right: 14px; bottom: 14px; font: 500 .7rem/1 var(--f-mono); color: var(--ink-3); }
+.cc-ticket { border: 1px solid var(--rule-2); border-radius: 18px; background: #fff; padding: 18px 20px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px 16px; }
+.cc-ticket div { display: grid; gap: 6px; min-width: 0; }
+.cc-ticket dt { font: 500 .66rem/1 var(--f-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--ink-3); }
+.cc-ticket dd { margin: 0; font: 500 .92rem/1.25 var(--f-mono); overflow-wrap: anywhere; }
+
+.cc-form { display: grid; gap: 26px; }
+.cc-step { display: grid; gap: 12px; border: 0; margin: 0; padding: 0; min-width: 0; }
+.cc-step legend, .cc-step > .lab { padding: 0; margin-bottom: 12px; display: flex; gap: 10px; align-items: baseline; font: 600 1.05rem/1.2 var(--f-sans); letter-spacing: -0.01em; }
+.cc-step legend i, .cc-step > .lab i { font: 500 .7rem/1 var(--f-mono); font-style: normal; letter-spacing: .12em; color: var(--accent); }
+.cc-mats { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.cc-mat { position: relative; display: grid; gap: 6px; padding: 14px; border: 1px solid var(--rule-2); border-radius: 14px; background: #fff; cursor: pointer; transition: border-color .25s, box-shadow .25s, transform .35s var(--ease); }
+.cc-mat:hover { transform: translateY(-2px); border-color: var(--ink-3); }
+.cc-mat input { position: absolute; opacity: 0; pointer-events: none; }
+.cc-mat .sw { display: block; width: 100%; height: 34px; border-radius: 8px; border: 1px solid rgba(15,19,22,.08); }
+.cc-mat b { font-weight: 600; font-size: .95rem; line-height: 1.2; }
+.cc-mat small { color: var(--ink-3); font: 500 .66rem/1 var(--f-mono); letter-spacing: .1em; text-transform: uppercase; }
+.cc-mat:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.cc-mat:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cc-blurb { color: var(--ink-2); font-size: .9rem; }
+.seg { display: flex; flex-wrap: wrap; gap: 8px; }
+.seg label { position: relative; cursor: pointer; }
+.seg input { position: absolute; opacity: 0; pointer-events: none; }
+.seg span { display: inline-flex; align-items: center; gap: 8px; min-height: 42px; padding: 0 16px; border: 1px solid var(--rule-2); border-radius: 999px; background: #fff; font: 500 .9rem/1 var(--f-sans); transition: background .2s, color .2s, border-color .2s; }
+.seg label:hover span { border-color: var(--ink-3); }
+.seg input:checked + span { background: var(--ink); color: #fff; border-color: var(--ink); }
+.seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.seg input:disabled + span { opacity: .4; cursor: not-allowed; }
+.dims { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.fld { display: grid; gap: 6px; min-width: 0; }
+.fld > span { font: 500 .68rem/1 var(--f-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); }
+.fld .in { position: relative; }
+.fld input, .fld select, .fld textarea { width: 100%; min-height: 48px; padding: 0 14px; border: 1px solid var(--rule-2); border-radius: 12px; background: #fff; color: var(--ink); font: 500 1rem/1.2 var(--f-mono); transition: border-color .2s, box-shadow .2s; }
+.fld textarea { padding: 12px 14px; min-height: 76px; resize: vertical; font: 400 .95rem/1.45 var(--f-sans); }
+.fld select { appearance: none; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 10'%3E%3Cpath d='M1 3l4 4 4-4' fill='none' stroke='%230f1316' stroke-width='1.4'/%3E%3C/svg%3E") no-repeat right 14px center / 10px; font-family: var(--f-sans); }
+.fld .in input { padding-right: 36px; }
+.fld .in em { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font: 500 .9rem/1 var(--f-mono); font-style: normal; color: var(--ink-3); pointer-events: none; }
+.fld input:focus, .fld select:focus, .fld textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-2); }
+.fld[hidden] { display: none; }
+.hint { color: var(--ink-3); font-size: .82rem; }
+.qty { display: inline-grid; grid-template-columns: 48px 84px 48px; border: 1px solid var(--rule-2); border-radius: 12px; overflow: hidden; background: #fff; }
+.qty button { border: 0; background: none; font: 500 1.2rem/1 var(--f-mono); cursor: pointer; color: var(--ink); }
+.qty button:hover { background: var(--paper); }
+.qty input { border: 0; border-inline: 1px solid var(--rule-2); border-radius: 0; text-align: center; min-height: 48px; font: 500 1rem/1 var(--f-mono); width: 100%; }
+.qty input:focus { outline: none; background: var(--accent-2); }
+.breaks { display: flex; flex-wrap: wrap; gap: 6px; }
+.breaks span { font: 500 .72rem/1 var(--f-mono); padding: 7px 9px; border-radius: 999px; border: 1px solid var(--rule-2); color: var(--ink-2); transition: background .25s, color .25s, border-color .25s; }
+.breaks span.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+.cc-price { position: sticky; bottom: 12px; z-index: 5; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px 20px; align-items: center; padding: 18px 20px; border-radius: 20px; background: var(--ink); color: #fff; box-shadow: 0 24px 50px -28px rgba(15,19,22,.6); }
+.cc-price .amt { display: grid; gap: 6px; min-width: 0; }
+.cc-price .amt small { font: 500 .66rem/1 var(--f-mono); letter-spacing: .14em; text-transform: uppercase; color: #8a9299; }
+.cc-price .amt b { font: 600 clamp(1.8rem, 3vw, 2.4rem)/1 var(--f-sans); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.cc-price .amt span { font: 400 .82rem/1.35 var(--f-mono); color: #a8b1b8; }
+.cc-price .btn { --bg-b: #fff; --fg-b: var(--ink); }
+.cc-price .btn:hover { color: #fff; }
+.cc-price .btn[disabled] { opacity: .45; pointer-events: none; }
+.cc-err { grid-column: 1 / -1; margin: 0; color: #ffb4a6; font-size: .88rem; }
+.cc-err:empty { display: none; }
+
+.cart { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); gap: clamp(20px, 3vw, 40px); align-items: start; }
+.cart-list { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--ink); }
+.cart-list li { display: grid; grid-template-columns: 56px minmax(0, 1fr) auto; gap: 6px 16px; align-items: center; padding: 18px 0; border-bottom: 1px solid var(--rule-2); animation: pj-in .5s var(--ease) both; }
+.cart-list .thumb { grid-row: 1 / span 2; width: 56px; height: 56px; border-radius: 10px; border: 1px solid var(--rule); background: #f7f8f6; display: grid; place-items: center; }
+.cart-list .thumb svg { width: 44px; height: 44px; }
+.cart-list b { font-weight: 600; line-height: 1.3; }
+.cart-list .meta { grid-column: 2; color: var(--ink-2); font: 400 .82rem/1.4 var(--f-mono); }
+.cart-list .amt { grid-column: 3; grid-row: 1; text-align: right; font: 500 1rem/1.2 var(--f-mono); }
+.cart-list .acts { grid-column: 3; grid-row: 2; display: flex; gap: 12px; justify-content: flex-end; }
+.cart-list .acts button { background: none; border: 0; padding: 0; color: var(--ink-2); font: 500 .8rem/1 var(--f-sans); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.cart-list .acts button:hover { color: var(--accent); }
+.cart-empty { padding: 28px 0; color: var(--ink-2); border-bottom: 1px solid var(--rule-2); }
+.cart-sum { border-radius: 20px; background: #fff; border: 1px solid var(--rule-2); padding: clamp(20px, 2.6vw, 30px); display: grid; gap: 18px; position: sticky; top: calc(var(--head-h) + 20px); }
+.cart-sum h3 { font-size: 1.35rem; }
+.ways { display: grid; gap: 8px; }
+.ways label { display: grid; grid-template-columns: 20px minmax(0, 1fr) auto; gap: 4px 12px; align-items: start; padding: 14px; border: 1px solid var(--rule-2); border-radius: 12px; cursor: pointer; transition: border-color .2s; }
+.ways label:has(input:checked) { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.ways label.off { opacity: .45; cursor: not-allowed; }
+.ways input { margin: 3px 0 0; accent-color: var(--accent); }
+.ways b { font-weight: 600; font-size: .95rem; line-height: 1.3; }
+.ways em { font: 500 .92rem/1.3 var(--f-mono); font-style: normal; }
+.ways small { grid-column: 2 / -1; color: var(--ink-2); font-size: .82rem; }
+.sumrows { display: grid; gap: 8px; border-top: 1px solid var(--rule-2); padding-top: 16px; }
+.sumrows div { display: flex; justify-content: space-between; gap: 12px; font-size: .95rem; }
+.sumrows div span:last-child { font-family: var(--f-mono); }
+.sumrows .tot { font-weight: 600; font-size: 1.15rem; border-top: 1px solid var(--rule); padding-top: 10px; margin-top: 4px; }
+.cart-sum .btn { width: 100%; }
+.cart-sum .fine { color: var(--ink-3); font-size: .8rem; line-height: 1.45; }
+.fallback { display: grid; gap: 12px; padding: 16px; border-radius: 14px; background: var(--accent-2); font-size: .92rem; }
+.fallback[hidden] { display: none; }
+.fallback .row { display: flex; flex-wrap: wrap; gap: 10px; }
+.fallback .btn { width: auto; min-height: 44px; }
+
+.cc-how ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--rule-2); border: 1px solid var(--rule-2); border-radius: 20px; overflow: hidden; counter-reset: s; }
+.cc-how li { background: #fff; padding: clamp(22px, 2.6vw, 32px); display: grid; gap: 10px; align-content: start; }
+.cc-how li i { font: 500 .72rem/1 var(--f-mono); font-style: normal; letter-spacing: .14em; color: var(--accent); }
+.cc-how li b { font-size: 1.15rem; letter-spacing: -0.01em; }
+.cc-how li span { color: var(--ink-2); font-size: .92rem; }
+.cc-more { margin-top: 24px; display: flex; flex-wrap: wrap; gap: 12px 28px; align-items: center; justify-content: space-between; color: var(--ink-2); }
+
+.cc-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 6px; border-radius: 16px; background: var(--paper-2); }
+.cc-tabs label { position: relative; cursor: pointer; }
+.cc-tabs input { position: absolute; opacity: 0; pointer-events: none; }
+.cc-tabs span { display: grid; gap: 4px; padding: 14px 16px; border-radius: 12px; transition: background .25s, box-shadow .25s; }
+.cc-tabs b { font-weight: 600; font-size: 1rem; }
+.cc-tabs small { color: var(--ink-2); font-size: .82rem; line-height: 1.35; }
+.cc-tabs input:checked + span { background: #fff; box-shadow: 0 1px 2px rgba(15,19,22,.08), 0 8px 24px -16px rgba(15,19,22,.3); }
+.cc-tabs input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.mode-file .only-shape, .mode-shape .only-file { display: none !important; }
+.drop { position: relative; display: grid; place-items: center; gap: 10px; text-align: center; padding: clamp(28px, 4vw, 44px) 20px; border: 1.5px dashed var(--rule-2); border-radius: 18px; background: #fff; cursor: pointer; transition: border-color .25s, background .25s; }
+.drop:hover, .drop.over { border-color: var(--accent); background: var(--accent-2); }
+.drop input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+.drop svg { width: 34px; height: 34px; color: var(--accent); }
+.drop b { font-size: 1.05rem; }
+.drop span { color: var(--ink-2); font-size: .88rem; }
+.drop.has { padding: 16px 18px; place-items: stretch; text-align: left; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; border-style: solid; }
+.drop.has svg { width: 26px; height: 26px; }
+.drop .fname { font: 500 .95rem/1.3 var(--f-mono); overflow-wrap: anywhere; }
+.drop .swap { font: 600 .85rem/1 var(--f-sans); color: var(--accent); }
+.fmsg { display: grid; gap: 6px; padding: 12px 14px; border-radius: 12px; font-size: .88rem; line-height: 1.45; }
+.fmsg.warn { background: #fff6e6; color: #6b4a12; }
+.fmsg.bad { background: #fdeceb; color: #8a2b1d; }
+.fmsg[hidden] { display: none; }
+.quote-alt { color: var(--ink-2); font-size: .88rem; }
+.lead { display: inline-flex; gap: 8px; align-items: center; font: 500 .7rem/1 var(--f-mono); letter-spacing: .08em; text-transform: uppercase; }
+.lead::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: #2f9e5b; }
+.lead.lead-order::before { background: #d08a1d; }
+.cc-mat .lead { margin-top: 2px; color: var(--ink-3); font-size: .6rem; }
+.cc-price .lead { color: #c9d0d5; }
+
+@media (max-width: 980px) { .cc, .cart { grid-template-columns: minmax(0, 1fr); } .cc-stage, .cart-sum { position: relative; top: 0; } .cc-board { aspect-ratio: 16 / 10; } .cc-how ol { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .cc-ticket { grid-template-columns: repeat(2, minmax(0, 1fr)); } .dims { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cc-how ol { grid-template-columns: minmax(0, 1fr); }
+  .cc-price { padding: 14px 16px; gap: 10px 14px; bottom: 8px; } .cc-price .amt b { font-size: 1.6rem; } .cc-price .amt span#p-unit { font-size: .72rem; } .cc-price .lead { display: none; } .cc-price .btn { padding: 0 18px; min-height: 46px; } }
+</style>
+</head>
+<body>
+<div class="util"><div class="wrap"><span>CNC routing · laser · fabrication · finishing</span><span>30 Crispell Lane, New Paltz, NY</span><span>Serving the Hudson Valley to New York City</span><span><b class="mono">845-384-2994</b></span></div></div>
+
+<header class="head" id="top">
+  <div class="wrap">
+    <a class="brand" href="./" aria-label="Hudson Valley CNC home"><img src="badge.svg" alt="" width="46" height="46"><div><b>Hudson Valley CNC</b><span>Precision CNC · New Paltz, NY</span></div></a>
+    <nav class="nav" id="nav" aria-label="Main">
+      <div>
+        <button type="button" aria-haspopup="true">Capabilities <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
+        <div class="mega"><div class="wrap">
+          <a href="services.html#routing"><b>CNC routing and carving</b><span>Full 5′ × 10′ sheets, 3D relief, 4th-axis rotary.</span></a>
+          <a href="laser.html"><b>Laser cutting and engraving</b><span>100W CO2, 39″ × 31″ bed, wood, acrylic, leather.</span></a>
+          <a href="services.html#signs"><b>Signs and wayfinding</b><span>Carved HDU, hardwood, and two-color HDPE.</span></a>
+          <a href="panels.html"><b>Wall panels and architectural</b><span>Parametric, acoustic, and carved panels.</span></a>
+          <a href="services.html#displays"><b>Displays and production runs</b><span>Retail displays, demo kits, crates, parts at volume.</span></a>
+          <a href="services.html#fabrication"><b>Finishing and assembly</b><span>Sanding, paint, sealing, hardware, welding.</span></a>
+          <a href="woodworking.html"><b>Furniture and millwork</b><span>Tables, islands, and bars by Clean Air Woodworks.</span></a>
+          <a href="services.html#materials"><b>Materials we cut</b><span>Hardwoods, plywood, MDF, plastics, composites, aluminum.</span></a>
+          <a class="feat" href="./#story"><img src="img/machine-cutting-sm.jpg" alt="" loading="lazy"><div><b>How a part gets made</b><span>Watch a plaque go from drawing to finished piece.</span></div></a>
+        </div></div>
+      </div>
+      <div>
+        <button type="button" aria-haspopup="true">Industries <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
+        <div class="mega"><div class="wrap">
+          <a href="brands.html"><b>Product brands and retail</b><span>Point-of-purchase displays, demo kits, trade-show builds.</span></a>
+          <a href="film-tv.html"><b>Film, TV, and live events</b><span>Flats, props, faux finishes, signage on deadline.</span></a>
+          <a href="panels.html"><b>Architects and designers</b><span>Panels, screens, fixtures, and millwork to drawings.</span></a>
+          <a href="contractors.html"><b>Contractors and builders</b><span>Cut and drilled panels, trim, curved forms.</span></a>
+          <a href="artists.html"><b>Artists and makers</b><span>Relief carving, molds, editions, scale models.</span></a>
+          <a href="projects.html#community"><b>Towns, parks, and institutions</b><span>Trail signs, plaques, donor walls.</span></a>
+          <a class="feat" href="bison-deck-display.html"><img src="img/bison-deck-shop-sm.jpg" alt="" loading="lazy"><div><b>10,000+ pieces for DAP</b><span>Retail and sales displays since 2020.</span></div></a>
+        </div></div>
+      </div>
+      <div><a href="custom-cut.html" aria-current="page">Order parts</a></div>
+      <div><a href="projects.html">Work</a></div>
+      <div><a href="woodworking.html">Woodworking</a></div>
+      <div><a href="about.html">About</a></div>
+      <div class="m-cta"><a class="btn" href="contact.html">Start a project <span class="arr">→</span></a></div>
+    </nav>
+    <div class="cta"><span class="phone">845-384-2994</span><a class="btn" href="contact.html">Start a project <span class="arr">→</span></a><button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav" id="menu-btn">Menu</button></div>
+  </div>
+</header>
+
+
+<main>
+<section class="page-hero cc-hero">
+  <div class="wrap">
+    <div class="copy">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="./">Hudson Valley CNC</a><i>/</i><span>Shop</span><i>/</i><span>Custom cut</span></nav>
+      <h1>Upload a drawing. Get a price. We cut it.</h1>
+    </div>
+    <div class="side">
+      <p class="lede">Send an SVG or DXF, pick a material, and see your price right away, with quantity breaks built in. Or build a simple rectangle or circle without a drawing. Cut on our laser and 5′ × 10′ router in New Paltz.</p>
+      <div class="facts">
+        <div><b>Instant price</b><span>From your SVG or DXF</span></div>
+        <div><b>Up to 4′ × 8′</b><span>Router-cut wood, PVC, and thick acrylic</span></div>
+        <div><b>Up to 20% off</b><span>Quantity breaks from 10 pieces</span></div>
+        <div><b>Weekly cutting</b><span>Ready in 7–10 days, pickup or delivery</span></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="build" style="padding-top:clamp(8px,2vw,24px)"><div class="wrap cc">
+
+  <div class="cc-stage">
+    <div class="cc-board" aria-hidden="true">
+      <svg id="cc-svg" viewBox="0 0 500 400"></svg>
+      <span class="tag" id="cc-tag">Your part</span>
+      <span class="scale" id="cc-scale"></span>
+    </div>
+    <dl class="cc-ticket" aria-label="Part summary">
+      <div><dt>Size</dt><dd id="t-size">–</dd></div>
+      <div><dt>Thickness</dt><dd id="t-th">–</dd></div>
+      <div><dt>Cut length</dt><dd id="t-cut">–</dd></div>
+      <div><dt id="t-4l">Weight</dt><dd id="t-wt">–</dd></div>
+    </dl>
+  </div>
+
+  <form class="cc-form mode-file" id="cc-form" novalidate>
+    <div class="cc-tabs" role="radiogroup" aria-label="How do you want to order?">
+      <label><input type="radio" name="mode" value="file" checked><span><b>Upload a drawing</b><small>SVG or DXF, any shape</small></span></label>
+      <label><input type="radio" name="mode" value="shape"><span><b>Simple shape</b><small>Rectangle, rounded, or circle</small></span></label>
+    </div>
+
+    <fieldset class="cc-step only-file">
+      <legend><i>01</i> Your drawing</legend>
+      <label class="drop" id="drop">
+        <input type="file" id="file" accept=".svg,.dxf,image/svg+xml">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M12 16V4m0 0l-4.5 4.5M12 4l4.5 4.5"/><path d="M4 15v3.5A1.5 1.5 0 005.5 20h13a1.5 1.5 0 001.5-1.5V15"/></svg>
+        <b id="drop-b">Drop an SVG or DXF here, or browse</b>
+        <span id="drop-s">One part per file, drawn at full size. Up to 5 MB.</span>
+      </label>
+      <div class="fmsg bad" id="f-bad" hidden></div>
+      <div class="fmsg warn" id="f-warn" hidden></div>
+      <div class="dims" id="f-units-row" hidden>
+        <label class="fld" style="grid-column: span 2"><span>Drawing units</span><select id="units"></select></label>
+      </div>
+      <p class="quote-alt">Have a PDF, AI, DWG, or STEP file, or something to engrave? <a class="link" href="contact.html">Send it for a quote →</a></p>
+    </fieldset>
+
+    <fieldset class="cc-step only-shape">
+      <legend><i>01</i> Shape and size</legend>
+      <div class="seg" id="shapes"></div>
+      <div class="dims">
+        <label class="fld"><span id="w-lab">Width</span><div class="in"><input id="w" inputmode="decimal" value="12" autocomplete="off"><em>in</em></div></label>
+        <label class="fld" id="h-fld"><span>Height</span><div class="in"><input id="h" inputmode="decimal" value="8" autocomplete="off"><em>in</em></div></label>
+        <label class="fld" id="r-fld" hidden><span>Corner radius</span><div class="in"><input id="r" inputmode="decimal" value="0.5" autocomplete="off"><em>in</em></div></label>
+      </div>
+      <div class="dims">
+        <label class="fld"><span>Holes</span><select id="holes"></select></label>
+        <label class="fld" id="hs-fld"><span>Hole size</span><select id="hs"></select></label>
+      </div>
+    </fieldset>
+
+    <fieldset class="cc-step">
+      <legend><i>02</i> Material</legend>
+      <div class="cc-mats" id="mats"></div>
+      <p class="cc-blurb" id="mat-blurb"></p>
+    </fieldset>
+
+    <fieldset class="cc-step">
+      <legend><i>03</i> Thickness and finish</legend>
+      <div class="seg" id="ths"></div>
+      <div class="dims">
+        <label class="fld" id="color-fld" hidden style="grid-column: span 2"><span id="color-lab">Color</span><select id="color"></select></label>
+        <label class="fld"><span>Edges</span><select id="edge"></select></label>
+      </div>
+      <p class="hint" id="size-hint"></p>
+    </fieldset>
+
+    <fieldset class="cc-step">
+      <legend><i>04</i> Quantity</legend>
+      <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center">
+        <div class="qty"><button type="button" id="q-dn" aria-label="One fewer">−</button><input id="q" inputmode="numeric" value="1" aria-label="Quantity"><button type="button" id="q-up" aria-label="One more">+</button></div>
+        <div class="breaks" id="breaks"></div>
+      </div>
+      <label class="fld"><span>Note for this part (optional)</span><textarea id="note" maxlength="200" placeholder="Grain direction, which side faces up, or anything else we should know"></textarea></label>
+    </fieldset>
+
+    <div class="cc-price" aria-live="polite">
+      <div class="amt"><small id="p-lab">Price</small><b id="p-total">$0.00</b><span id="p-unit"></span><span class="lead" id="p-lead"></span></div>
+      <button class="btn" type="submit" id="add">Add to order <span class="arr">→</span></button>
+      <p class="cc-err" id="p-err"></p>
+    </div>
+  </form>
+
+</div></section>
+
+<section class="sec paper" id="cart"><div class="wrap">
+  <div class="sec-head">
+    <div><span class="eyebrow">Your order</span><h2>Review and check out.</h2></div>
+    <p class="lede">Add as many parts as you need. We cut online orders once a week, grouped by material, and check every file before it's cut. If anything needs a second look, we email you first.</p>
+  </div>
+  <div class="cart">
+    <div>
+      <ul class="cart-list" id="cart-list"></ul>
+      <p class="cart-empty" id="cart-empty">No parts yet. Build one above and add it to your order.</p>
+    </div>
+    <aside class="cart-sum">
+      <h3>Order summary</h3>
+      <div class="ways" id="ways" role="radiogroup" aria-label="Pickup, delivery, or shipping"></div>
+      <div class="sumrows">
+        <div><span>Parts</span><span id="s-sub">$0.00</span></div>
+        <div><span id="s-way-lab">Pickup</span><span id="s-way">$0.00</span></div>
+        <div class="tot"><span>Total before tax</span><span id="s-tot">$0.00</span></div>
+      </div>
+      <button class="btn" type="button" id="checkout" disabled>Check out securely <span class="arr">→</span></button>
+      <p class="cc-err" id="c-err" style="color:#b4321f"></p>
+      <div class="fallback" id="fallback" hidden>
+        <p><b>Online payment isn't switched on yet.</b> Email this order to the shop instead<span id="fb-attach"></span>, and we'll confirm it and send a payment link, usually within one business day.</p>
+        <div class="row"><a class="btn" id="mail-order" href="#">Email this order <span class="arr">→</span></a><button class="btn light" type="button" id="copy-order">Copy order details</button></div>
+      </div>
+      <p class="fine" id="lead-fine"></p>
+      <p class="fine">Card payment through Stripe. Sales tax is added at checkout where it applies.</p>
+    </aside>
+  </div>
+</div></section>
+
+<section class="sec cc-how"><div class="wrap">
+  <div class="sec-head">
+    <div><span class="eyebrow">How it works</span><h2>From drawing to finished part.</h2></div>
+    <p class="lede">The same machines and people that make our production runs cut your parts. Thin acrylic and wood go on the 100W laser; thick stock, PVC, ColorCore, and large parts go on the 5′ × 10′ router.</p>
+  </div>
+  <ol>
+    <li><i>01</i><b>Upload and price</b><span>Upload an SVG or DXF, or build a simple shape. Pick the material and quantity, and the price updates as you go.</span></li>
+    <li><i>02</i><b>Check out</b><span>Pay by card, Apple Pay, or Google Pay. Your drawing comes straight to the shop with the order.</span></li>
+    <li><i>03</i><b>We check and cut</b><span>We look over every file before cutting, then cut in our weekly batch, grouped by material.</span></li>
+    <li><i>04</i><b>Pick up or delivery</b><span>Stock materials are ready in 7–10 days. ColorCore is ordered in, about 2–3 weeks.</span></li>
+  </ol>
+  <div class="cc-more">
+    <p>Need engraving, a material that isn't listed, parts bigger than 4′ × 8′, or more than 500 pieces? Send your file and we'll quote it.</p>
+    <a class="btn light" href="contact.html">Send a drawing <span class="arr">→</span></a>
+  </div>
+</div></section>
+</main>
+
+<footer class="foot"><div class="wrap">
+  <div class="top">
+    <div><img src="badge.svg" alt="Hudson Valley CNC badge" width="84" height="84"><p>Industrial CNC routing, laser cutting, and fabrication on Crispell Lane, under the Shawangunk Ridge. A division of Clean Air Woodworks.</p></div>
+    <div><h4>Capabilities</h4><ul><li><a href="services.html#routing">CNC routing</a></li><li><a href="laser.html">Laser</a></li><li><a href="services.html#signs">Signs</a></li><li><a href="panels.html">Wall panels</a></li><li><a href="services.html#displays">Production runs</a></li><li><a href="woodworking.html">Furniture</a></li><li><a href="custom-cut.html">Order custom-cut parts</a></li></ul></div>
+    <div><h4>Company</h4><ul><li><a href="projects.html">Work</a></li><li><a href="./#industries">Industries</a></li><li><a href="woodworking.html">Clean Air Woodworks</a></li><li><a href="about.html">About and history</a></li><li><a href="faq.html">FAQ</a></li><li><a href="contact.html">Start a project</a></li></ul></div>
+    <div><h4>Visit</h4><ul><li>30 Crispell Lane</li><li>New Paltz, NY 12561</li><li class="mono">845-384-2994</li><li>hudsonvalleycnc@gmail.com</li><li>Visits by appointment</li></ul></div>
+  </div>
+  <div class="fine"><span>© Hudson Valley CNC, a division of Clean Air Woodworks (Clean Air Yurts and Woodworks LLC)</span><span>New Paltz, New York</span></div>
+</div></footer>
+
+<div class="peek" aria-hidden="true"><img alt=""></div>
+<div class="em hide" aria-hidden="true"><div class="ring"></div><div class="tool"><div class="shank"></div><div class="flutes"></div></div></div>
+
+<script src="site.js"></script>
+
+<script type="module" src="shop/custom-cut.js"></script>
+<script data-goatcounter="https://hudsonvalleycnc.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+</body>
+</html>
