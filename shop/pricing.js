@@ -105,6 +105,26 @@ export const MATERIALS = {
       '0.945': { label: '24\u00a0mm (1″)', cost: 6.72, maxW: 48, maxL: 96, lbPerSqFt: 3.2 },
     },
   },
+  'acx': {
+    name: 'ACX plywood', short: 'ACX plywood', group: 'Wood', lead: 'stock',
+    router: { ipm: 400, passes: [[0.5, 2], [1, 3]] },
+    blurb: 'Cabinet-grade softwood plywood with one smooth, paintable A face and a rougher C back. Less than Baltic birch, but the core can have small voids. Router-cut only.',
+    edges: ['cut', 'sanded'], tones: ['#e8cf9f', '#cfae74'],
+    thicknesses: {
+      // Home Depot 4x8 sheet, actual 23/32″ (0.703″). $60 a sheet is Claude's estimate (2026-12-05): check the receipt.
+      '0.703': { label: '3/4″ (23/32″)', cost: 1.88, maxW: 48, maxL: 96, lbPerSqFt: 2.2 },
+    },
+  },
+  'poplar-ply': {
+    name: 'Italian poplar plywood', short: 'Poplar plywood', group: 'Wood', lead: 'stock',
+    router: { ipm: 400, passes: [[0.5, 2], [1, 3]] },
+    blurb: 'Light, flat, smooth-faced plywood with a pale, even grain. Lighter and less costly than Baltic birch. Router-cut only.',
+    edges: ['cut', 'sanded'], tones: ['#f1e3c6', '#dcc89f'],
+    thicknesses: {
+      // 5x5 sheets, so parts up to 48″ × 60″. Priced at 80% of 12 mm Baltic birch (Matt, 2026-12-05).
+      '0.472': { label: '12\u00a0mm (1/2″)', cost: 2.48, maxW: 48, maxL: 60, lbPerSqFt: 1.1 },
+    },
+  },
   'mdf': {
     name: 'MDF', short: 'MDF', group: 'Wood', lead: 'stock',
     router: { ipm: 400, passes: [[0.5, 2], [1, 3]] },

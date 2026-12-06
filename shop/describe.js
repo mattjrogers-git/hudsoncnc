@@ -37,6 +37,8 @@ export function parseRequest(text, MATERIALS) {
   // Material
   let mat = null;
   if (/acrylic|plexi|perspex|lucite/.test(t)) mat = /black/.test(t) ? 'acrylic-black' : /white/.test(t) ? 'acrylic-white' : 'acrylic-clear';
+  else if (/\bacx\b|cabinet[- ]grade/.test(t)) mat = 'acx';
+  else if (/poplar/.test(t)) mat = 'poplar-ply';
   else if (/baltic|birch|plywood|\bply\b/.test(t)) mat = 'baltic-birch';
   else if (/\bmdf\b/.test(t)) mat = 'mdf';
   else if (/colou?r ?core|hdpe|king ?color/.test(t)) found.special = 'ColorCore';
@@ -44,7 +46,7 @@ export function parseRequest(text, MATERIALS) {
   if (mat && MATERIALS[mat]) found.material = mat;
 
   // Thickness: "1/4 thick", "1/4" birch", "6mm acrylic", "thickness 1/2"
-  const matWord = String.raw`(?:clear |black |white |cast )?(?:acrylic|plexi\w*|baltic|birch|plywood|ply|mdf|pvc|palight|sintra|colou?r ?core|hdpe)`;
+  const matWord = String.raw`(?:clear |black |white |cast )?(?:acrylic|plexi\w*|baltic|birch|plywood|ply|mdf|acx|cabinet|poplar|pvc|palight|sintra|colou?r ?core|hdpe)`;
   let th = take(new RegExp(`(${NUM})(${UNIT})\\s*(?:-\\s*)?(?:thick(?:ness)?\\b)`, 'i'), thin)
     || take(new RegExp(`thick(?:ness)?(?: of| is|:)?\\s*(${NUM})(${UNIT})`, 'i'), thin)
     || take(new RegExp(`(${NUM})(${UNIT})\\s*(?:-\\s*)?(?=${matWord})`, 'i'), thin);
