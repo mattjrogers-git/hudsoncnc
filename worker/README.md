@@ -62,6 +62,7 @@ Sign in at `https://hudsoncnc.com/admin` with `ADMIN_PASSWORD`.
   - `ENGRAVE` (blue): lines to engrave or score.
   - `SHEET` and `LABELS` (gray): the sheet outline and part labels such as `792C-1` (end of the order number, then the part number). Don't cut these.
   - `TRIM` (yellow): square-off cuts after the parts, open lines cut on the line, last on the sheet, down to the 0.5 mm onion skin.
+  - `CUT_BLANK` (orange): square blanks cut from the waste between parts (12″, 8″, then 6″ on acrylic; 12″ on wood and PVC). Cut through after the parts; they go into the offcut inventory.
   - `OFFCUT_NEW` (gray): the pieces the trim cuts leave that go into the offcut inventory. Don't cut these.
   - `SHEET_OFFCUT_<id>` (gray): replaces `SHEET` when a sheet is an inventory offcut.
   Router sheets always stand long side on Y, and parts fill from the bottom up, so the vacuum zones can be switched on in order. Each sheet is its own DXF at 0,0, with a NOTES layer listing depths, bits, tabs, and zones. The Job to G-code page reads these layer names, so keep them if you change the code.
