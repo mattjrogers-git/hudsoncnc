@@ -18,7 +18,7 @@ export const SHOP = {
   gap: 0.125,                // inches between parts, on top of the bit's width
   setup: 8.0,                // per simple part: nesting and machine setup, spread over the quantity
   fileSetup: 15.0,           // per uploaded drawing: file check and cleanup, spread over the quantity
-  drawingFee: 25,            // once per part made without a drawing: we draw and check the cut file (Matt, 2026-12-05)
+  drawingFee: 0,             // once per part made without a drawing. Matt 2026-12-06: no fee, the customer approves the generated drawing in the preview. Set above 0 to charge one.
   machineRate: 120,          // dollars per hour of cutting time
   moveFactor: 1.15,          // extra time for ramping in, and slowing down in corners and on curves (15%)
   rapidIpm: 1496,            // rapid moves between cuts: 38 m/min (Matt, 2026-12-05)

@@ -220,7 +220,7 @@ function update() {
     tick($('p-total'), p.total);
     const next = SHOP.breaks.slice().reverse().find(([b]) => it.qty < b);
     $('p-unit').textContent = `${money(p.unit)} each × ${it.qty}` + (p.discount ? ` · ${Math.round(p.discount * 100)}% off` : '') + (next ? ` · ${next[0]}+ saves ${Math.round(next[1] * 100)}%` : '')
-      + (it.kind !== 'file' ? ` · plus ${money(SHOP.drawingFee)} once to draw it` : '');
+      + (it.kind !== 'file' && SHOP.drawingFee ? ` · plus ${money(SHOP.drawingFee)} once to draw it` : '');
   } else $('p-unit').textContent = '';
 }
 
