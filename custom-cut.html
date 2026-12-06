@@ -402,10 +402,12 @@
       <div class="ways" id="ways" role="radiogroup" aria-label="Pickup or shipping"></div>
       <div class="sumrows">
         <div><span>Parts</span><span id="s-sub">$0.00</span></div>
+        <div id="s-min-row" hidden><span>Small-order minimum</span><span id="s-min">$0.00</span></div>
         <div><span id="s-way-lab">Pickup</span><span id="s-way">$0.00</span></div>
         <div class="tot"><span>Total before tax</span><span id="s-tot">$0.00</span></div>
       </div>
       <button class="btn" type="button" id="checkout" disabled>Check out securely <span class="arr">→</span></button>
+      <p class="fine" id="s-min-note" hidden></p>
       <p class="cc-err" id="c-err" style="color:#b4321f"></p>
       <div class="fallback" id="fallback" hidden>
         <p><b>Online payment isn't switched on yet.</b> Email this order to the shop instead<span id="fb-attach"></span>, and we'll confirm it and send a payment link, usually within one business day.</p>

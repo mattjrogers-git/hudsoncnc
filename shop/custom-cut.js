@@ -378,13 +378,17 @@ function renderCart() {
   if (c.upsEnabled && c.lines.length && !c.shipping.find((s) => s.id === 'ups')) ways.push({ id: 'ups', label: 'Shipping', off: true });
   $('ways').innerHTML = ways.map((s) => `<label class="${s.off ? 'off' : ''}"><input type="radio" name="way" value="${s.id}"${s.id === way ? ' checked' : ''}${s.off ? ' disabled' : ''}><b>${esc(s.label)}</b><em>${s.off ? '–' : s.amount ? money(s.amount) : 'Free'}</em><small>${s.off ? 'Parts over 36″ × 24″ or orders over 50 lb are pickup only, or ask us for a freight quote.' : note[s.id] || ''}</small></label>`).join('');
   const w = c.shipping.find((s) => s.id === way);
-  $('s-sub').textContent = money(c.subtotal);
+  $('s-sub').textContent = money(c.partsTotal);
+  $('s-min-row').hidden = !c.minimumCharge;
+  $('s-min').textContent = money(c.minimumCharge);
   $('s-way-lab').textContent = w.id === 'pickup' ? 'Pickup' : 'Shipping';
   $('s-way').textContent = w.amount ? money(w.amount) : 'Free';
   $('s-tot').textContent = money(c.subtotal + w.amount);
   $('lead-fine').textContent = c.lines.length ? `${SHOP.batch} ${c.lead.text}` : SHOP.batch;
   $('checkout').disabled = !c.lines.length || c.belowMinimum;
-  $('c-err').textContent = c.lines.length && c.belowMinimum ? `Online orders start at ${money(SHOP.orderMinimum)} in parts. Add a few more pieces, or send a drawing for a quote.` : '';
+  $('c-err').textContent = '';
+  $('s-min-note').hidden = !c.minimumCharge;
+  $('s-min-note').textContent = c.minimumCharge ? `Orders under ${money(SHOP.orderMinimum)} in parts are charged ${money(SHOP.orderMinimum)}. Add more parts at no extra cost until you reach it.` : '';
   return c;
 }
 function orderText(c) {
@@ -392,7 +396,7 @@ function orderText(c) {
   const files = c.lines.filter((l) => l.item.kind === 'file').map((l) => l.item.fileName);
   return ['Custom cut order from hudsoncnc.com', '',
     ...c.lines.map((l, i) => `${i + 1}. ${l.text}\n   Qty ${l.item.qty} × ${money(l.unit)} = ${money(l.total)}${l.item.kind === 'file' ? `\n   ${l.item.cutLength}″ of cutting, ${l.item.pierces} cut paths, units: ${l.item.units}${l.item.insideRadius != null ? `, tightest inside corner ${l.item.insideRadius}″` : ''}` : ''}${l.item.note ? `\n   Note: ${l.item.note}` : ''}`),
-    '', `Parts: ${money(c.subtotal)}`, `${w.label}: ${w.amount ? money(w.amount) : 'Free'}`, `Total before tax: ${money(c.subtotal + w.amount)}`,
+    '', `Parts: ${money(c.partsTotal)}`, ...(c.minimumCharge ? [`Small-order minimum: ${money(c.minimumCharge)}`] : []), `${w.label}: ${w.amount ? money(w.amount) : 'Free'}`, `Total before tax: ${money(c.subtotal + w.amount)}`,
     files.length ? `\nDrawings to attach: ${files.join(', ')}` : '', '',
     'Name:', 'Phone:', 'Shipping address (if shipping):'].join('\n');
 }

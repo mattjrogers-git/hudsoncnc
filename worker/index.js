@@ -89,7 +89,6 @@ async function checkout(request, env, url) {
   const cart = priceCart(items);
   if (cart.errors.length) return json({ error: cart.errors.join(' ') }, 400);
   if (!cart.lines.length) return json({ error: 'Your order is empty.' }, 400);
-  if (cart.belowMinimum) return json({ error: `Online orders start at ${money(SHOP.orderMinimum)}.` }, 400);
   const way = cart.shipping.find((s) => s.id === (body && body.delivery));
   if (!way) return json({ error: 'Pick pickup or shipping.' }, 400);
 
@@ -119,6 +118,13 @@ async function checkout(request, env, url) {
     const extra = [l.discount ? `${Math.round(l.discount * 100)}% quantity break` : '', l.item.kind === 'file' ? `Cut from your drawing (${l.item.cutLength}″ of cutting)` : '', l.item.note ? `Note: ${l.item.note}` : ''].filter(Boolean).join('. ');
     if (extra) f.append(`${k}[price_data][product_data][description]`, extra.slice(0, 500));
   });
+  if (cart.minimumCharge) {
+    const k = `line_items[${cart.lines.length}]`;
+    f.append(`${k}[quantity]`, '1');
+    f.append(`${k}[price_data][currency]`, SHOP.currency);
+    f.append(`${k}[price_data][unit_amount]`, String(Math.round(cart.minimumCharge * 100)));
+    f.append(`${k}[price_data][product_data][name]`, `Small-order minimum (orders under ${money(SHOP.orderMinimum)} in parts)`);
+  }
   f.append('metadata[order_ref]', ref);
   f.append('metadata[delivery]', way.id);
   f.append('metadata[lead]', cart.lead === LEAD.order ? 'order' : 'stock');
@@ -143,7 +149,7 @@ async function checkout(request, env, url) {
     return json({ error: 'Checkout could not start. Please try again, or send the order as a quote request.' }, 502);
   }
   // Keep the full, re-priced order so the payment webhook can email it with the drawings.
-  if (env.FILES) await env.FILES.put(`orders/pending/${ref}.json`, JSON.stringify({ ref, number: orderNumber(ref), session: out.id, created: new Date().toISOString(), delivery: way, lead: cart.lead, subtotal: cart.subtotal, weightLb: cart.weightLb, lines: cart.lines.map((l) => ({ text: l.text, item: l.item, unit: l.unit, total: l.total, discount: l.discount, plan: l.plan })) }));
+  if (env.FILES) await env.FILES.put(`orders/pending/${ref}.json`, JSON.stringify({ ref, number: orderNumber(ref), session: out.id, created: new Date().toISOString(), delivery: way, lead: cart.lead, subtotal: cart.subtotal, minimumCharge: cart.minimumCharge, weightLb: cart.weightLb, lines: cart.lines.map((l) => ({ text: l.text, item: l.item, unit: l.unit, total: l.total, discount: l.discount, plan: l.plan })) }));
   return json({ url: out.url });
 }
 
@@ -234,6 +240,7 @@ async function orderEmail(order, s, env, site) {
     notes ? `Customer notes: ${notes}` : null,
     '',
     'Parts:', ...lines, '',
+    order.minimumCharge ? `Small-order minimum: ${money(order.minimumCharge)}` : null,
     `Parts subtotal: ${money(order.subtotal)}`,
     s.total_details && s.total_details.amount_tax ? `Tax: ${money(s.total_details.amount_tax / 100)}` : null,
     `Paid: ${money(s.amount_total / 100)}`,

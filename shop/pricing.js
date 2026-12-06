@@ -9,8 +9,11 @@
 
 export const SHOP = {
   currency: 'usd',
-  orderMinimum: 20,          // smallest order (parts only), in dollars
-  materialMarkup: 2.2,       // material cost is multiplied by this
+  orderMinimum: 40,          // orders under this (parts only) are charged this much, like Acme's $100 minimum
+  materialMarkup: 2.2,       // material cost is multiplied by this on cheap stock...
+  // ...sliding down to 1.5x on expensive stock, so thick acrylic and 24 mm birch stay competitive (Matt, 2026-12-05).
+  // [cost per sq ft, markup]; costs in between are blended.
+  markupTaper: [[5, 2.2], [12, 1.5]],
   waste: 0.15,               // extra material for offcuts and nesting (15%)
   gap: 0.125,                // inches between parts, on top of the bit's width
   setup: 8.0,                // per simple part: nesting and machine setup, spread over the quantity
@@ -292,6 +295,14 @@ export function routerPlan(it) {
   return { bit, passes, secondBit: tight && bit > small ? small : 0, tabs: Math.max(it.width, it.height) < SHOP.tabsUnder };
 }
 
+// Material markup for a sheet cost per sq ft: 2.2x up to $5, sliding to 1.5x at $12 and above.
+export function markupFor(cost) {
+  const [[c0, m0], [c1, m1]] = SHOP.markupTaper;
+  if (cost <= c0) return m0;
+  if (cost >= c1) return m1;
+  return m0 + (m1 - m0) * (cost - c0) / (c1 - c0);
+}
+
 export function priceItem(it) {
   const mat = MATERIALS[it.material], th = mat.thicknesses[it.thickness];
   const t = parseFloat(it.thickness);
@@ -299,7 +310,7 @@ export function priceItem(it) {
   // Material: the part plus the space around it (bit width and a gap), plus tab material on small parts.
   const extra = plan.bit + SHOP.gap + (plan.tabs ? SHOP.tabExtra : 0);
   const sqft = ((it.width + extra) * (it.height + extra)) / 144;
-  const material = sqft * th.cost * (1 + SHOP.waste) * SHOP.materialMarkup;
+  const material = sqft * th.cost * (1 + SHOP.waste) * markupFor(th.cost);
   // Machine time: every pass around every cut path, slower in hard or thick stock, plus pierces.
   let cutLen, pierces, setupFee;
   let featureMin = 0;
@@ -399,11 +410,15 @@ export function priceCart(rawItems) {
     subtotal += p.total; weight += p.weightLb;
   });
   subtotal = round2(subtotal);
+  // Small orders are charged the minimum instead of being turned away.
+  const partsTotal = subtotal;
+  const minimumCharge = lines.length && subtotal < SHOP.orderMinimum ? round2(SHOP.orderMinimum - subtotal) : 0;
+  subtotal = round2(subtotal + minimumCharge);
   const lead = lines.some((l) => l.lead === 'order') ? LEAD.order : LEAD.stock;
   const shipping = [
     { id: 'pickup', label: SHIPPING.pickup.label, amount: 0, days: lead.days },
   ];
   const box = SHIPPING.ups.enabled ? pickBox(lines) : null;
   if (box) shipping.push({ id: 'ups', label: `${SHIPPING.ups.label} (${box.name.toLowerCase()})`, amount: box.amount, box: { name: box.name, l: box.l, w: box.w }, days: [lead.days[0] + SHIPPING.ups.days[0], lead.days[1] + SHIPPING.ups.days[1]] });
-  return { lines, errors, subtotal, weightLb: round2(weight), lead, shipping, upsEnabled: SHIPPING.ups.enabled, belowMinimum: subtotal < SHOP.orderMinimum };
+  return { lines, errors, subtotal, weightLb: round2(weight), lead, shipping, upsEnabled: SHIPPING.ups.enabled, partsTotal, minimumCharge, belowMinimum: false };
 }
