@@ -476,7 +476,7 @@ export function markupFor(cost) {
   return m0 + (m1 - m0) * (cost - c0) / (c1 - c0);
 }
 
-export function priceItem(it) {
+export function priceItem(it, floor = true) {
   const mat = MATERIALS[it.material], th = mat.thicknesses[it.thickness];
   const t = parseFloat(it.thickness);
   const plan = routerPlan(it);
@@ -526,7 +526,15 @@ export function priceItem(it) {
   const partLb = (it.width * it.height / 144) * th.lbPerSqFt;
   const handling = SHOP.handling + partLb * SHOP.handlingPerLb;
   const setup = (setupFee + (plan.secondBit ? SHOP.secondTool : 0)) / it.qty;
-  const base = Math.max(SHOP.minPiece, material + cutting + cleanup + edge + handling + setup) * (mat.priceFactor || 1);
+  let base = Math.max(SHOP.minPiece, material + cutting + cleanup + edge + handling + setup) * (mat.priceFactor || 1);
+  // Small router parts get tabs and cost more, so a part just over the tab size could cost less than one just under it.
+  // Keep prices from dropping as a part grows: a narrow part never costs less than the same part shortened to just
+  // under the tab size (a 1 1/4" x 8" strip costs at least what a 1 1/4" x 7.99" strip does, an 8" x 8" at least a 7.99" x 7.99").
+  if (floor && !plan.tabs && it.process !== 'laser') {
+    const L = SHOP.tabsUnder - 0.01;
+    const smaller = { ...it, width: Math.min(it.width, L), height: Math.min(it.height, L) };
+    base = Math.max(base, priceItem(smaller, false).listUnit);
+  }
   const brk = SHOP.breaks.find(([q]) => it.qty >= q);
   const discount = brk ? brk[1] : 0;
   const unit = round2(base * (1 - discount));
