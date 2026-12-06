@@ -16,7 +16,8 @@ export const SHOP = {
   setup: 8.0,                // per simple part: nesting and machine setup, spread over the quantity
   fileSetup: 15.0,           // per uploaded drawing: file check and cleanup, spread over the quantity
   machineRate: 120,          // dollars per hour of cutting time
-  moveFactor: 1.35,          // extra time for ramps, corners, and moves between cuts (35%)
+  moveFactor: 1.15,          // extra time for ramping in, and slowing down in corners and on curves (15%)
+  rapidIpm: 1496,            // rapid moves between cuts: 38 m/min (Matt, 2026-12-05)
   pierceMin: 0.1,            // minutes per separate cut path: plunge, lead-in, and retract
   handling: 1.0,             // per piece: sorting and packing
   handlingPerLb: 1.5,        // per pound of material: loading, unloading, and moving heavier sheets
@@ -46,14 +47,15 @@ export const ROUTER_BITS = [[0.26, 0.125], [0.5, 0.25], [1, 0.375]];
 export const LASER = { maxW: 31, maxL: 39, kerf: '0.008″ (0.2 mm)' };   // laser bed 39″ × 31″
 export const ROUTER = { maxW: 48, maxL: 96, minRadius: 1 / 16 };       // 4′ × 8′; anything bigger is quoted
 
-// Each material: router feed (inches per minute) and depth (how deep each pass goes, as a multiple of
-// the bit's diameter). Each thickness: label, cost ($ per sq ft we pay), maxW x maxL (largest part,
+// Each material: router feed (inches per minute) and passes ([up to this thickness, number of passes]).
+// Matt's numbers (2026-12-05): wood and PVC at 400 ipm, acrylic at 150; wood 2 passes up to 1/2″ and
+// 3 passes for 3/4″ and 1″; PVC always 1 pass. Acrylic uses the same passes as wood. Each thickness: label, cost ($ per sq ft we pay), maxW x maxL (largest part,
 // inches), lbPerSqFt (for shipping and handling), and laser: true where the laser can cut it.
 // Price is the same on the laser or the router; it is always worked out for the router.
 export const MATERIALS = {
   'acrylic-clear': {
     name: 'Clear cast acrylic', short: 'Clear acrylic', group: 'Acrylic', lead: 'stock',
-    router: { ipm: 90, depth: 0.75 },
+    router: { ipm: 150, passes: [[0.5, 2], [1, 3]] },
     blurb: 'Cast, not extruded: clearer, flatter, and it laser-cuts with a glossy edge.',
     edges: ['cut', 'polished'], tones: ['#dff1f6', '#b9dbe6'],
     thicknesses: {
@@ -67,7 +69,7 @@ export const MATERIALS = {
   },
   'acrylic-black': {
     name: 'Black acrylic', short: 'Black acrylic', group: 'Acrylic', lead: 'stock',
-    router: { ipm: 90, depth: 0.75 },
+    router: { ipm: 150, passes: [[0.5, 2], [1, 3]] },
     blurb: 'Gloss black cast acrylic, opaque. Engraves to a clean frosted line.',
     edges: ['cut', 'polished'], tones: ['#2a2e33', '#111417'],
     thicknesses: {
@@ -77,7 +79,7 @@ export const MATERIALS = {
   },
   'acrylic-white': {
     name: 'White acrylic', short: 'White acrylic', group: 'Acrylic', lead: 'stock',
-    router: { ipm: 90, depth: 0.75 },
+    router: { ipm: 150, passes: [[0.5, 2], [1, 3]] },
     blurb: 'Opaque white cast acrylic, for signs, letters, and light panels.',
     edges: ['cut', 'polished'], tones: ['#fbfbfa', '#e3e6e4'],
     thicknesses: {
@@ -87,7 +89,7 @@ export const MATERIALS = {
   },
   'baltic-birch': {
     name: 'Baltic birch plywood', short: 'Baltic birch', group: 'Wood', lead: 'stock',
-    router: { ipm: 160, depth: 0.75 },
+    router: { ipm: 400, passes: [[0.5, 2], [1, 3]] },
     blurb: 'Void-free, many-ply birch. Strong and flat, and it takes engraving and paint well.',
     edges: ['cut', 'sanded'], tones: ['#ecd7b4', '#d9bd8f'],
     thicknesses: {
@@ -102,7 +104,7 @@ export const MATERIALS = {
   },
   'mdf': {
     name: 'MDF', short: 'MDF', group: 'Wood', lead: 'stock',
-    router: { ipm: 200, depth: 0.75 },
+    router: { ipm: 400, passes: [[0.5, 2], [1, 3]] },
     blurb: 'Smooth, stable, and inexpensive. The best base for painted parts and templates.',
     edges: ['cut', 'sanded'], tones: ['#c9a77c', '#b38f64'],
     thicknesses: {
@@ -113,7 +115,7 @@ export const MATERIALS = {
   },
   'pvc': {
     name: 'White PVC board', short: 'PVC board', group: 'Plastic', lead: 'stock',
-    router: { ipm: 220, depth: 1.5 },
+    router: { ipm: 400, passes: [[1, 1]] },
     blurb: 'Lightweight expanded PVC that won’t rot. Indoor and outdoor signs, letters, and trim. Router-cut only.',
     edges: ['cut'], tones: ['#ffffff', '#eceeed'],
     colors: ['Smooth', 'Textured'], colorLabel: 'Face',
@@ -140,7 +142,7 @@ export const FEATURE_OPS = {
   p: { label: 'Pocket', router: true },
   e: { label: 'Engrave line', laserLabel: 'Score line' },
 };
-export const POCKET = { min: 1 / 32, leave: 1 / 16, stepover: 0.45, depths: [0.0625, 0.125, 0.1875, 0.25, 0.375, 0.5] };
+export const POCKET = { min: 1 / 32, leave: 1 / 16, stepover: 0.4, depths: [0.0625, 0.125, 0.1875, 0.25, 0.375, 0.5] };
 export function maxPocket(thickness) { return Math.round((parseFloat(thickness) - POCKET.leave) * 1000) / 1000; }
 
 export const SHAPES = { rect: { label: 'Rectangle' }, rounded: { label: 'Rounded corners' }, circle: { label: 'Circle' } };
@@ -263,11 +265,26 @@ export function maxSize(mat, th, process) {
   return process === 'laser' ? { w: Math.min(w, LASER.maxW), l: Math.min(l, LASER.maxL) } : { w, l };
 }
 
+// How many passes the router takes to cut this deep in this material.
+export function passesFor(mat, depth) {
+  const p = mat.router.passes;
+  return (p.find(([upTo]) => depth <= upTo + 1e-6) || p[p.length - 1])[1];
+}
+// Pockets: 1 pass up to 1/4″ deep, then the same passes as a through cut (always 1 in PVC).
+export function pocketPasses(mat, depth) { return depth <= 0.25 + 1e-6 ? 1 : passesFor(mat, depth); }
+// Pockets use the same bit as the outline unless the pocket is narrower than twice the bit; then the
+// biggest bit that fits, down to 1/8″.
+export function pocketBit(plan, g) {
+  const narrow = Math.min(g.w || 0, g.h || 0);
+  const fits = ROUTER_BITS.map(([, b]) => b).filter((b) => b <= plan.bit && 2 * b <= narrow + 1e-6);
+  return fits.length ? Math.max(...fits) : ROUTER_BITS[0][1];
+}
+
 // The router bit for a thickness, how many passes it takes, and whether a second, smaller bit is needed.
 export function routerPlan(it) {
   const mat = MATERIALS[it.material], t = parseFloat(it.thickness);
   const bit = (ROUTER_BITS.find(([upTo]) => t <= upTo) || ROUTER_BITS[ROUTER_BITS.length - 1])[1];
-  const passes = Math.max(1, Math.ceil(t / (bit * mat.router.depth) - 1e-9));
+  const passes = passesFor(mat, t);
   const small = ROUTER_BITS[0][1];
   let tight;
   if (it.kind === 'file') tight = it.insideRadius != null && it.insideRadius < bit / 2 - 1e-6;
@@ -295,8 +312,8 @@ export function priceItem(it) {
       cutLen -= g.len * g.n;
       if (o === 'e') featureMin += g.n * g.len / mat.router.ipm * SHOP.moveFactor;
       else {
-        const pb = g.h >= 0.4 ? Math.min(0.25, plan.bit) : ROUTER_BITS[0][1];
-        const passes = Math.max(1, Math.ceil(o / (pb * mat.router.depth) - 1e-9));
+        // Clearing a pocket: its area divided by the stepover, plus one lap around the edge, on every pass.
+        const pb = pocketBit(plan, g), passes = pocketPasses(mat, o);
         featureMin += g.n * ((g.area / (pb * POCKET.stepover) + g.len) * passes / mat.router.ipm) * SHOP.moveFactor;
       }
     });
@@ -307,9 +324,12 @@ export function priceItem(it) {
     cutLen = perimeter(it) + holeCount * Math.PI * parseFloat(it.holeSize);
     pierces = 1 + holeCount; setupFee = SHOP.setup;
   }
-  let minutes = (cutLen * plan.passes / mat.router.ipm) * SHOP.moveFactor + pierces * SHOP.pierceMin;
-  if (plan.secondBit) minutes *= 1 + SHOP.secondToolTime;
-  minutes += featureMin;
+  let cutMin = (cutLen * plan.passes / mat.router.ipm) * SHOP.moveFactor;
+  if (plan.secondBit) cutMin *= 1 + SHOP.secondToolTime;
+  // Each separate cut path: a plunge, lead-in, and retract, plus a rapid move of about half the part's diagonal.
+  const pierceMin = pierces * SHOP.pierceMin;
+  const rapidMin = pierces * (Math.hypot(it.width, it.height) / 2) / SHOP.rapidIpm;
+  const minutes = cutMin + featureMin + pierceMin + rapidMin;
   const cutting = minutes * SHOP.machineRate / 60;
   // Finishing: cleaning up the cut edge grows with how thick it is; tabs have to be broken out and sanded.
   const cleanup = cutLen * t * SHOP.cleanup + (plan.tabs ? SHOP.tabRemoval : 0);
@@ -324,6 +344,7 @@ export function priceItem(it) {
   return {
     unit, total: round2(unit * it.qty), discount, listUnit: round2(base),
     weightLb: round2(partLb * it.qty), plan,
+    minutes: { cut: round2(cutMin), features: round2(featureMin), pierces: round2(pierceMin), rapids: round2(rapidMin), total: round2(minutes) },
     parts: { material: round2(material), cutting: round2(cutting), cleanup: round2(cleanup), edge: round2(edge), handling: round2(handling), setup: round2(setup) },
   };
 }
