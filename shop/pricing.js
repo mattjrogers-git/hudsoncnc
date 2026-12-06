@@ -122,17 +122,6 @@ export const MATERIALS = {
       '0.75': { label: '3/4″ (19 mm) Palight', cost: 7.66, maxW: 48, maxL: 96, lbPerSqFt: 1.9 },
     },
   },
-  'colorcore': {
-    name: 'King ColorCore HDPE', short: 'ColorCore', group: 'Plastic', lead: 'order',
-    router: { ipm: 140, depth: 1.0 },
-    blurb: 'Two-color sign plastic, carved through to the core color. UV-stable for outdoor signs. Ordered in for each job.',
-    edges: ['cut'], tones: ['#1d3f8f', '#2f5bc4'],
-    colors: ['Black / white / black', 'White / black / white', 'Blue / white / blue', 'Green / white / green', 'Red / white / red', 'Brown / tan / brown'], colorLabel: 'Colors (face / core / back)',
-    thicknesses: {
-      '0.25': { label: '1/4″ (6 mm)', cost: 14.0, maxW: 24, maxL: 48, lbPerSqFt: 1.2 },
-      '0.5':  { label: '1/2″ (12 mm)', cost: 26.0, maxW: 24, maxL: 48, lbPerSqFt: 2.4 },
-    },
-  },
 };
 
 export const EDGES = {

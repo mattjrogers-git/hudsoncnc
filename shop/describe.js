@@ -39,7 +39,7 @@ export function parseRequest(text, MATERIALS) {
   if (/acrylic|plexi|perspex|lucite/.test(t)) mat = /black/.test(t) ? 'acrylic-black' : /white/.test(t) ? 'acrylic-white' : 'acrylic-clear';
   else if (/baltic|birch|plywood|\bply\b/.test(t)) mat = 'baltic-birch';
   else if (/\bmdf\b/.test(t)) mat = 'mdf';
-  else if (/colou?r ?core|hdpe|king ?color/.test(t)) mat = 'colorcore';
+  else if (/colou?r ?core|hdpe|king ?color/.test(t)) found.special = 'ColorCore';
   else if (/\bpvc\b|palight|sintra|komatex/.test(t)) mat = 'pvc';
   if (mat && MATERIALS[mat]) found.material = mat;
 
@@ -136,6 +136,7 @@ export function parseRequest(text, MATERIALS) {
   const missing = [];
   if (!found.width) missing.push('a size, like 3 x 6 or a 4" circle');
   if (found.thicknessAsked && M) missing.push(`${f(found.thicknessAsked)} isn't a thickness we stock in ${M.short}; pick one below`);
+  if (found.special) missing.push(`a different material: ${found.special} is special order, so ask us for a quote`);
   if (found.holesUnclear) missing.push('where the holes go (center, top, or corners)');
   return { found, said, missing };
 }
