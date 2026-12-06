@@ -83,7 +83,8 @@ export const MATERIALS = {
     blurb: 'Opaque white cast acrylic, for signs, letters, and light panels.',
     edges: ['cut', 'polished'], tones: ['#fbfbfa', '#e3e6e4'],
     thicknesses: {
-      '0.118': { label: '1/8″ (3 mm)', cost: 4.8, maxW: 30, maxL: 48, lbPerSqFt: 0.75, laser: true },
+      // 1/8″ white: $125 per 4x8 sheet (Matt, 2026-12-05). 1/4″ is still an estimate.
+      '0.118': { label: '1/8″ (3 mm)', cost: 3.91, maxW: 30, maxL: 48, lbPerSqFt: 0.75, laser: true },
       '0.236': { label: '1/4″ (6 mm)', cost: 8.4, maxW: 30, maxL: 48, lbPerSqFt: 1.5, laser: true },
     },
   },
