@@ -13,6 +13,9 @@ export const SCHEMA = 'hvcnc-offcuts/1';
 
 // Smallest piece worth keeping (Matt, 2026-12-06): 12" x 12" in every material, the smallest he'd use on the laser.
 export function offcutMin() { return { side: 12, area: 144 }; }
+// Square blanks cut from the waste between parts (Matt, 2026-12-06): 12", then 8", then 6" on acrylic; wood and PVC
+// only 12" (PVC is treated as wood).
+export function blankSizes(material) { const mat = MATERIALS[material]; return mat && mat.group === 'Acrylic' ? [12, 8, 6] : [12]; }
 export const keeper = (material) => { const m = offcutMin(material); return (w, h) => Math.min(w, h) >= m.side - 1e-6 && w * h >= m.area - 1e-6; };
 
 export async function loadInventory(env) {
