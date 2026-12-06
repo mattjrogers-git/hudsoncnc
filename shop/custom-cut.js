@@ -436,8 +436,19 @@ $('feat-list').addEventListener('focusin', (e) => { const li = e.target.closest(
 // ---------- "describe what you need" ----------
 let askT = 0;
 $('ask').addEventListener('input', () => { clearTimeout(askT); askT = setTimeout(applyAsk, 350); });
+// Start over: clear the request and put the shape fields back to their defaults (material stays).
+$('ask-reset').addEventListener('click', () => {
+  $('ask').value = ''; $('ask-out').innerHTML = ''; $('ask-fix').hidden = true;
+  state.shape = 'rect';
+  $('w').value = 12; $('h').value = 8; $('r').value = 0.5; $('n').value = 6;
+  $('holes').value = 'none'; $('hs').value = '3/16'; $('q').value = 1;
+  document.querySelectorAll('input[name=shape]').forEach((r) => { r.checked = r.value === state.shape; });
+  update();
+  $('ask').focus();
+});
 function applyAsk() {
   const text = $('ask').value.trim();
+  $('ask-fix').hidden = !text;
   if (!text) { $('ask-out').innerHTML = ''; return; }
   const { found, said, missing } = parseRequest(text, MATERIALS);
   if (found.material && found.material !== state.material) {

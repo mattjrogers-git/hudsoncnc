@@ -175,6 +175,9 @@
 .ask textarea { min-height: 64px; }
 .ask-out { font-size: .86rem; line-height: 1.45; color: var(--ink-2); }
 .ask-out:empty { display: none; }
+.ask-fix { font-size: .8rem; line-height: 1.45; color: var(--ink-3); margin-top: 4px; }
+.ask-fix[hidden] { display: none; }
+.ask-fix button { background: none; border: 0; padding: 0; font: inherit; font-weight: 600; color: var(--ink); text-decoration: underline; cursor: pointer; }
 .ask-out b { color: #1f7a3d; font-weight: 600; }
 .ask-out em { font-style: normal; color: #8a5a12; }
 .ask-or { display: flex; align-items: center; gap: 12px; color: var(--ink-3); font: 500 .68rem/1 var(--f-mono); letter-spacing: .12em; text-transform: uppercase; }
@@ -277,6 +280,7 @@
       <div class="ask">
         <label class="fld"><span>Describe what you need</span><textarea id="ask" rows="2" placeholder="For example: 10 rectangles 3&quot; x 6&quot; in 1/4&quot; Baltic birch with 2 holes at the top"></textarea></label>
         <p class="ask-out" id="ask-out" aria-live="polite"></p>
+        <p class="ask-fix" id="ask-fix" hidden>Not right? Change your words above and the preview redraws, or adjust any field below. <button type="button" class="link" id="ask-reset">Start over</button></p>
       </div>
       <p class="ask-or"><span>or set it up yourself</span></p>
       <div class="seg" id="shapes"></div>
