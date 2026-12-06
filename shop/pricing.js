@@ -59,15 +59,15 @@ export const MATERIALS = {
   'acrylic-clear': {
     name: 'Clear cast acrylic', short: 'Clear acrylic', group: 'Acrylic', lead: 'stock',
     router: { ipm: 150, passes: [[0.5, 2], [1, 3]] },
-    blurb: 'Cast, not extruded: clearer, flatter, and it laser-cuts with a glossy edge.',
+    blurb: 'Cast, not extruded: clearer, flatter, and it laser-cuts with a glossy edge. Sheets run a little under nominal (1/4″ is 5.5 mm) and can vary up to 10%, so leave room in tight slots.',
     edges: ['cut', 'polished'], tones: ['#dff1f6', '#b9dbe6'],
     thicknesses: {
-      // Grimco 4x8 cast sheets (Matt, 2026-12-05): 1/8″ $100, 1/4″ $187, 1/2″ $411 (drops to $275 when
+      // Keys are actual thicknesses (1/4″ cast is 5.5 mm, 1″ is 24 mm). Grimco 4x8 cast sheets (Matt, 2026-12-05): 1/8″ $100, 1/4″ $187, 1/2″ $411 (drops to $275 when
       // ordering 10 sheets at a time), 1″ $885. Cost is the sheet price divided by 32 sq ft.
       '0.118': { label: '1/8″ (3 mm)', cost: 3.13, maxW: 30, maxL: 48, lbPerSqFt: 0.75, laser: true },
-      '0.236': { label: '1/4″ (6 mm)', cost: 5.84, maxW: 30, maxL: 48, lbPerSqFt: 1.5, laser: true },
+      '0.217': { label: '1/4″ (5.5 mm)', cost: 5.84, maxW: 30, maxL: 48, lbPerSqFt: 1.5, laser: true },
       '0.472': { label: '1/2″ (12 mm)', cost: 12.84, maxW: 48, maxL: 96, lbPerSqFt: 3.0 },
-      '1.0':   { label: '1″ (25 mm)', cost: 27.66, maxW: 48, maxL: 96, lbPerSqFt: 6.2 },
+      '0.945': { label: '1″ (24 mm)', cost: 27.66, maxW: 48, maxL: 96, lbPerSqFt: 6.2 },
     },
   },
   'acrylic-black': {
