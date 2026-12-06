@@ -61,7 +61,12 @@ Sign in at `https://hudsoncnc.com/admin` with `ADMIN_PASSWORD`.
   - `POCKET_1-8in`, `POCKET_1-4in`, and so on (green): one layer per pocket depth.
   - `ENGRAVE` (blue): lines to engrave or score.
   - `SHEET` and `LABELS` (gray): the sheet outline and part labels such as `792C-1` (end of the order number, then the part number). Don't cut these.
-  Small router parts get extra room between them for tabs. Re-nest in VCarve if you want a tighter layout.
+  - `TRIM` (yellow): square-off cuts after the parts, open lines cut on the line, last on the sheet, down to the 0.5 mm onion skin.
+  - `CUT_BLANK` (orange): square blanks cut from the waste between parts (12″, 8″, then 6″ on acrylic; 12″ on wood and PVC). Cut through after the parts; they go into the offcut inventory.
+  - `OFFCUT_NEW` (gray): the pieces the trim cuts leave that go into the offcut inventory, or the outline of the rest of the sheet when it goes back whole. Don't cut these.
+  - `SHEET_OFFCUT_<id>` (gray): replaces `SHEET` when a sheet is an inventory offcut.
+  Router sheets always stand long side on Y, and parts fill from the bottom up, so the vacuum zones can be switched on in order. Each sheet is its own DXF at 0,0, with a NOTES layer listing depths, bits, tabs, and zones. The Job to G-code page reads these layer names, so keep them if you change the code.
+- **Offcuts** (`/admin/offcuts`): the pieces in stock, kept in R2 at `offcuts/inventory.json` (schema `hvcnc-offcuts/1`; numbered OC-0001 and up, sizes in inches with the long side on Y). Router groups in the weekly batch cut from matching offcuts first, smallest first, then full sheets. Each sheet then gets one full-width trim cut above the parts and at most one side piece, and only pieces at or above the minimum are kept: 12″ × 12″ in every material (Matt; change it in `worker/offcuts.js`). **Mark all cut** marks the offcuts that group used as used and adds the new pieces, then shows them with a **Print labels** button: 4″ × 6″ stickers, one per piece, for the shipping label printer (print from the browser at actual size, no margins). When more than 2 sq ft of the sheet is left and a 12″ × 12″ section fits in it (`KEEP_WHOLE` in `worker/offcuts.js`, Matt), the sheet gets no trim cut and no blanks: the rest of it goes back as one shaped offcut whose outline steps around the cut parts (`outline`, plus `cutouts`, the rectangles of its box that are gone). The next batch nests into that shape, half an inch clear of the cut edges. Each offcut's **DXF** link downloads its outline, origin at its bottom left, for VCarve. You can also mark pieces used or discarded, or add one by hand.
 
 ## Day to day
 
