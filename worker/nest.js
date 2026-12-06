@@ -59,7 +59,7 @@ export async function itemGeometry(it, getText) {
 }
 
 // ---------- layout: every copy packed onto as few sheets as it takes ----------
-// parts: [{ key, label, w, h, contours, qty, gap }]; gap (optional) is the room a part needs between it and its
+// parts: [{ key, label, w, h, contours, qty, gap, grain }]; grain: the part must lie with its long side along Y. gap (optional) is the room a part needs between it and its
 // neighbors when that is more than the usual spacing, e.g. tabbed parts (SHOP.tabExtra).
 // W x H is the sheet as it sits on the machine: X across, Y away from you, origin at the bottom left.
 // Router sheets stand with the long side along Y (Matt, 2026-12-06). Parts are packed into the lowest free
@@ -81,6 +81,8 @@ export function layout(parts, W, H, spacing, margin = 0.5, fill = FILL) {
     let pick = null;
     for (const f of s.free) for (const rot of [false, true]) {
       const w = rot ? c.part.h : c.part.w, h = rot ? c.part.w : c.part.h;
+      // Long plywood parts keep the face grain (the sheet's long side) along their length (Matt, 2026-12-06).
+      if (c.part.grain && w > h + 1e-9) continue;
       const fw = w + c.sp, fh = h + c.sp;
       if (fw > f.w + 1e-9 || fh > f.h + 1e-9) continue;
       const score = fill === 'x' ? [f.x + fw, f.y] : [f.y + fh, f.x];

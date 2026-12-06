@@ -239,7 +239,9 @@ async function groupLayout(env, g) {
     // Small router parts are held with tabs and priced with SHOP.tabExtra more material, so they get that much room.
     const tabs = !sh.laser && Math.max(geo.w, geo.h) < SHOP.tabsUnder;
     const second = !sh.laser && e.l.plan && e.l.plan.secondBit ? e.l.plan.secondBit : 0;
-    parts.push({ label: e.label, w: geo.w, h: geo.h, contours: geo.contours, qty: e.l.item.qty, gap: tabs ? SHOP.tabExtra : 0, tabs, second });
+    // Plywood parts more than twice as long as they are wide don't turn: the grain runs along their length (Matt, 2026-12-06).
+    const grain = /plywood/i.test(MATERIALS[g.item.material].name) && Math.max(geo.w, geo.h) > 2 * Math.min(geo.w, geo.h);
+    parts.push({ label: e.label, w: geo.w, h: geo.h, contours: geo.contours, qty: e.l.item.qty, gap: tabs ? SHOP.tabExtra : 0, tabs, second, grain });
   }
   return { lay: layout(parts, sh.W, sh.H, sh.spacing, 0.5), missing, sh };
 }
@@ -265,6 +267,8 @@ function batchNotes(it, lay, sh, only = 0) {
   if (layers.has('ENGRAVE')) n.push(sh.laser ? 'ENGRAVE: score on the line.' : 'ENGRAVE: engrave on the line, shallow.');
   const second = [...new Set(sheets.flatMap((s) => s.placed.filter((c) => c.part.second).map((c) => `${c.part.label} (${inch(c.part.second)})`)))];
   if (second.length) n.push(`Second, smaller bit for tight inside corners and small holes: ${second.join(', ')}. Tightest corner the router can cut: 1/16" radius.`);
+  const grain = [...new Set(sheets.flatMap((s) => s.placed.filter((c) => c.part.grain).map((c) => c.part.label)))];
+  if (grain.length) n.push(`Grain runs along Y. Kept lengthwise with the grain (over 2:1): ${grain.join(', ')}.`);
   n.push('LABELS, SHEET, and NOTES: for reference only. Do not cut.');
   return n;
 }
