@@ -99,6 +99,7 @@ export const MATERIALS = {
     thicknesses: {
       // True metric sizes (Matt, 2026-12-05), mostly 4x8 sheets. 24 mm: $215 a sheet from Atlantic,
       // / 32 sq ft. 6.35, 12, and 18 mm are Matt-approved estimates; 9 mm is between them.
+      '0.118': { label: '3\u00a0mm (1/8″)', cost: 1.6, maxW: 48, maxL: 96, lbPerSqFt: 0.4, laser: true },   // Matt 2026-12-06: add to stock. Cost is Claude's estimate (~$51 per 4x8), unconfirmed.
       '0.25':  { label: '6.35\u00a0mm (1/4″)', cost: 2.1, maxW: 48, maxL: 96, lbPerSqFt: 0.85, laser: true },
       '0.354': { label: '9\u00a0mm (3/8″)', cost: 2.6, maxW: 48, maxL: 96, lbPerSqFt: 1.2 },
       '0.472': { label: '12\u00a0mm (1/2″)', cost: 3.1, maxW: 48, maxL: 96, lbPerSqFt: 1.6 },
