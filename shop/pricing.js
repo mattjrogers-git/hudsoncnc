@@ -50,7 +50,17 @@ export const LEAD = {
 
 // Router bits by thickness: [up to this thickness, bit diameter]. Thicker stock needs a bigger bit, which
 // is wider (more waste between parts) and can't reach corners tighter than its radius.
-export const ROUTER_BITS = [[0.26, 0.125], [0.5, 0.25], [1, 0.375]];
+// Matt (2026-12-06): 2-4 mm sheets get a 1/8″ bit, 5-8 mm a 6 mm bit, 9-25 mm an 8 mm bit. 3/16″ (4.5 mm) acrylic counts as thin.
+export const ROUTER_BITS = [[0.18, 0.125], [0.335, 6 / 25.4], [1, 8 / 25.4]];
+// Bits Matt keeps for holes (2026-12-06): 1/8″, 6 mm, and 12 mm downcut in wood; 1/8″, 6 mm, and 8 mm in plastic.
+// The standard inside corner a bit leaves: half its width (1/16″, 3 mm, 4 mm).
+export function fmtRadius(b) { const n = fmtBit(b); return n.endsWith('mm') ? `${Math.round(b * 25.4 * 5) / 10}\u00a0mm` : fmtFrac(b / 2); }
+export const HOLE_BITS = { wood: [0.125, 6 / 25.4, 12 / 25.4], plastic: [0.125, 6 / 25.4, 8 / 25.4] };
+// A bit's name: metric bits in mm (6 mm), inch bits as fractions (1/8″).
+export function fmtBit(b) {
+  const mm = b * 25.4;
+  return Math.abs(mm - Math.round(mm)) < 0.02 && Math.abs(b * 64 - Math.round(b * 64)) > 0.01 ? `${Math.round(mm)}\u00a0mm` : fmtFrac(b);
+}
 export const LASER = { maxW: 31, maxL: 39, kerf: '0.008″ (0.2 mm)' };   // laser bed 39″ × 31″
 export const ROUTER = { maxW: 48, maxL: 96, minRadius: 1 / 16 };       // 4′ × 8′; anything bigger is quoted
 
@@ -130,7 +140,7 @@ export const MATERIALS = {
     edges: ['cut', 'sanded'], tones: ['#f1e3c6', '#dcc89f'],
     thicknesses: {
       // 5x5 sheets, so parts up to 48″ × 60″. Priced at 80% of 12 mm Baltic birch (Matt, 2026-12-05).
-      '0.472': { pf: 1.25, label: '12\u00a0mm (1/2″)', cost: 2.48, maxW: 48, maxL: 60, lbPerSqFt: 1.1 },
+      '0.472': { pf: 1.25, label: '12\u00a0mm (1/2″)', cost: 2.48, maxW: 48, maxL: 60, lbPerSqFt: 1.1, sheet: [60, 60] },   // sheet: the stock sheet's size [X, Y] for the weekly batch; every other stock is 48 × 96
     },
   },
   'mdf': {
@@ -350,7 +360,8 @@ export function normalize(raw) {
   if (qty > SHOP.maxQty) errors.push(`For more than ${SHOP.maxQty} pieces, ask for a quote.`);
   const note = typeof r.note === 'string' ? r.note.slice(0, 200) : '';
   const process = r.process === 'laser' && th.laser ? 'laser' : 'router';
-  const base = { kind, material: r.material, thickness: r.thickness, process, color, edge, qty, note };
+  const tight = process === 'router' && (r.tight === true || r.tight === 'true');
+  const base = { kind, material: r.material, thickness: r.thickness, process, color, edge, qty, note, ...(tight ? { tight } : {}) };
   const fits = (w, h) => {
     const lo = Math.min(w, h), hi = Math.max(w, h);
     const lim = maxSize(mat, th, process);
@@ -462,10 +473,24 @@ export function routerPlan(it) {
   const bit = (ROUTER_BITS.find(([upTo]) => t <= upTo) || ROUTER_BITS[ROUTER_BITS.length - 1])[1];
   const passes = passesFor(mat, t);
   const small = ROUTER_BITS[0][1];
-  let tight;
-  if (it.kind === 'file') tight = it.insideRadius != null && it.insideRadius < bit / 2 - 1e-6;
-  else tight = HOLE_LAYOUTS[it.holes].count > 0 && parseFloat(it.holeSize) < bit;
-  return { bit, passes, secondBit: tight && bit > small ? small : 0, tabs: Math.max(it.width, it.height) < SHOP.tabsUnder };
+  // A second, smaller bit is needed for holes and slots narrower than the main bit, and, only when the customer asks
+  // for them (it.tight), for inside corners tighter than the main bit's radius. Otherwise inside corners come out at
+  // the standard radius, half the bit (Matt, 2026-12-06).
+  // Holes use Matt's hole bits for the material (HOLE_BITS); corners use the cutting bits. The second bit is the
+  // biggest one that fits (a 6 mm bit for a 1/4″ hole), else the smallest.
+  let narrow = Infinity, corner = Infinity;
+  if (it.kind === 'file') {
+    (it.groups || []).forEach((g, i) => { const o = (it.ops || [])[i]; if (g.closed && o !== 'e' && !vDepth(o) && g.h > 0 && g.h < bit - 1e-6) narrow = Math.min(narrow, g.h); });
+    if (it.tight && it.insideRadius != null && it.insideRadius < bit / 2 - 1e-6) corner = 2 * Math.max(it.insideRadius, ROUTER.minRadius);
+  } else {
+    if (HOLE_LAYOUTS[it.holes].count > 0 && parseFloat(it.holeSize) < bit) narrow = parseFloat(it.holeSize);
+    if (it.tight && it.shape === 'star') corner = 2 * ROUTER.minRadius;
+  }
+  const tight = narrow < Infinity || corner < Infinity;
+  const pool = corner < Infinity || it.kind === 'file' ? ROUTER_BITS.map(([, b]) => b) : HOLE_BITS[mat.group === 'Wood' ? 'wood' : 'plastic'];
+  const fit = pool.filter((b) => b < bit && b < narrow - 1e-6 && b <= corner + 1e-6);
+  const second = fit.length ? Math.max(...fit) : small;
+  return { bit, passes, secondBit: tight && bit > small ? second : 0, tabs: Math.max(it.width, it.height) < SHOP.tabsUnder };
 }
 
 // Material markup for a sheet cost per sq ft: 2.2x up to $5, sliding to 1.5x at $12 and above.
@@ -572,6 +597,7 @@ export function describe(it) {
     bits.push(it.shape === 'circle' ? `${fmtIn(it.width)} circle` : `${fmtIn(it.width)} × ${fmtIn(it.height)}${shapePoints(it) ? ' ' + shapeName(it) : it.shape === 'oval' ? ' oval' : it.shape === 'rounded' ? `, ${fmtIn(it.radius)} corners` : ''}`);
     if (it.holes !== 'none') bits.push(`${HOLE_LAYOUTS[it.holes].desc} (${fmtFrac(parseFloat(it.holeSize))}${it.holeInset ? `, centers ${fmtFrac(it.holeInset)} from the edge` : ''})`);
   }
+  if (it.tight) bits.push('tighter inside corners');
   if (it.edge !== 'cut') bits.push(`${EDGES[it.edge].label.toLowerCase()} edges`);
   return bits.join(', ');
 }

@@ -9,7 +9,7 @@
 //
 // Setup is in worker/README.md.
 import { EmailMessage } from 'cloudflare:email';
-import { priceCart, SHOP, MATERIALS, LEAD } from '../shop/pricing.js';
+import { priceCart, SHOP, MATERIALS, LEAD, fmtBit } from '../shop/pricing.js';
 import { parseDrawing, measure } from '../shop/drawing.js';
 import { admin } from './admin.js';
 
@@ -254,7 +254,7 @@ async function orderEmail(order, s, env, site) {
     lines.push(`   Material: ${mat.name}, ${th.label}${it.color ? `, ${it.color}` : ''}; edges ${it.edge}`);
     const pl = l.plan;
     lines.push(it.process === 'laser' ? '   Cut on: LASER'
-      : `   Cut on: ROUTER${it.material === 'pvc' ? ' (PVC: never on the laser)' : ''}${pl ? `, ${pl.bit}″ bit × ${pl.passes} passes${pl.secondBit ? `, then ${pl.secondBit}″ bit for tight corners` : ''}${pl.tabs ? ', tabs' : ''}` : ''}`);
+      : `   Cut on: ROUTER${it.material === 'pvc' ? ' (PVC: never on the laser)' : ''}${pl ? `, ${fmtBit(pl.bit)} bit × ${pl.passes} passes${pl.secondBit ? `, then ${fmtBit(pl.secondBit)} bit for tight corners` : ''}${pl.tabs ? ', tabs' : ''}` : ''}`);
     if (it.kind === 'file') {
       const exp = Math.floor(Date.now() / 1000) + 90 * 86400;
       const sig = env.FILE_LINK_SECRET ? await hmacHex(env.FILE_LINK_SECRET, `${it.fileId}.${exp}`) : '';

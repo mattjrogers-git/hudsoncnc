@@ -1,0 +1,33 @@
+# Hudson Valley CNC
+
+> Industrial CNC routing, laser cutting and engraving, and a full fabrication and finishing shop at 30 Crispell Lane, New Paltz, NY 12561. A division of Clean Air Woodworks (Clean Air Yurts and Woodworks LLC), a woodshop building since 2011. Phone 845-384-2994, email hudsonvalleycnc@gmail.com, visits by appointment.
+
+The shop cuts full 5′ × 10′ sheets on an automatic tool-change router (12-tool changer, 9 kW spindle at 24,000 RPM, about 12″ of Z clearance, 4th-axis rotary, vacuum hold-down) and runs a 100W CO2 laser with a 39″ × 31″ bed. It takes single pieces, prototypes, and production runs, from any file or a sketch. Flat parts in acrylic, Baltic birch, MDF, and PVC can be priced and ordered online with the instant price tool and picked up in New Paltz or shipped. Larger projects are quoted within 24 hours. Since 2020 the shop has built more than 10,000 displays, demos, and test pieces for DAP Products Inc. It serves the Hudson Valley (Ulster, Dutchess, Orange, Westchester, Greene, and Columbia counties) and New York City.
+
+## Ordering
+
+- [Instant price tool](https://hudsoncnc.com/custom-cut): upload an SVG or DXF, or describe a part, and check out online
+- [Start a project](https://hudsoncnc.com/contact): quotes for larger projects, production runs, and rush orders
+- [FAQ](https://hudsoncnc.com/faq): files, materials, sizes, pricing, timing, and delivery
+
+## Capabilities
+
+- [All capabilities](https://hudsoncnc.com/services): CNC routing and carving, signs, displays, finishing, and materials
+- [Laser cutting and engraving](https://hudsoncnc.com/laser): prices, materials, and the rotary
+- [Wall panels](https://hudsoncnc.com/panels): 54 CNC-cut panel designs and a downloadable catalog
+- [Clean Air Woodworks](https://hudsoncnc.com/woodworking): furniture, slab tables, and millwork
+
+## Who we build for
+
+- [Product brands and retail](https://hudsoncnc.com/brands): point-of-purchase displays, demo kits, and trade-show builds
+- [Film, TV, and live events](https://hudsoncnc.com/film-tv): flats, faux finishes, props, and signs on deadline
+- [Contractors and builders](https://hudsoncnc.com/contractors): cut and drilled panels, trim, and curved forms
+- [Artists and makers](https://hudsoncnc.com/artists): relief carving, molds, editions, and scale models
+
+## Work
+
+- [All projects](https://hudsoncnc.com/projects)
+- [Displays for DAP Products](https://hudsoncnc.com/dap-products-displays)
+- [Signs for Full Circle Gardiner](https://hudsoncnc.com/full-circle-gardiner-signs)
+- [Gardiner Library commemorative brick project](https://hudsoncnc.com/gardiner-library-brick-project)
+- [About the shop](https://hudsoncnc.com/about)

@@ -1,6 +1,6 @@
 // Custom Cut page: reads an uploaded drawing (or builds a simple shape), draws it to scale,
 // prices it live from pricing.js, and keeps the order in this browser until checkout.
-import { SHOP, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, maxSize, maxPocket } from './pricing.js';
+import { SHOP, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, maxPocket } from './pricing.js';
 // Reads "3/16", "1 1/2", "2", or "0.25" as inches.
 function inches(v) {
   const t = String(v || '').trim().replace(/["″]|in(ch(es)?)?$/i, '').trim();
@@ -66,7 +66,7 @@ function setMode(mode) {
 }
 
 function readSpec() {
-  const common = { material: state.material, thickness: state.thickness, process: state.process, edge: $('edge').value, color: $('color').value, qty: $('q').value, note: $('note').value.trim() };
+  const common = { material: state.material, thickness: state.thickness, process: state.process, edge: $('edge').value, color: $('color').value, qty: $('q').value, note: $('note').value.trim(), tight: $('tight').checked };
   if (state.mode === 'file') {
     const f = state.file;
     if (!f) return null;
@@ -214,6 +214,7 @@ function update() {
   } else emptyBoard('Enter a size');
   const p = priceItem(it);
   $('plan').textContent = it.width > 0 ? planText(it, p.plan) : '';
+  $('tight-fld').hidden = !(it.width > 0) || it.process === 'laser' || (it.kind !== 'file' && it.shape !== 'star');
   $('t-size').textContent = it.kind !== 'file' && it.shape === 'circle' ? `⌀ ${fmtIn(it.width)}` : `${fmtIn(it.width)} × ${fmtIn(it.height)}`;
   $('t-cut').textContent = `${perimeter(it).toFixed(1)}″`;
   $('t-wt').textContent = it.kind === 'file' ? String(it.pierces) : `${(p.weightLb / it.qty).toFixed(2)} lb each`;
@@ -234,13 +235,13 @@ function planText(it, plan) {
     const wood = m.group === 'Wood';
     return `Laser: corners follow your drawing closely, since the cut is only about ${LASER.kerf} wide. ${wood ? 'Edges come out dark brown.' : 'Edges come out glossy.'}`;
   }
-  const bits = [`Router: ${frac(plan.bit)} bit, ${plan.passes} pass${plan.passes > 1 ? 'es' : ''}`];
-  if (plan.secondBit) bits.push(`then a ${frac(plan.secondBit)} bit for the tight corners`);
+  const bits = [`Router: ${fmtBit(plan.bit)} bit, ${plan.passes} pass${plan.passes > 1 ? 'es' : ''}`];
+  if (plan.secondBit) bits.push(`then a ${fmtBit(plan.secondBit)} bit for ${it.tight ? 'the tighter corners and small holes' : 'the small holes'}`);
   let out = bits.join(', ') + '.';
   if (plan.tabs) out += ` Held with tabs (parts under ${SHOP.tabsUnder}″ × ${SHOP.tabsUnder}″), which we sand off.`;
-  const r = it.kind === 'file' ? it.insideRadius : null;
-  const minR = plan.secondBit ? plan.secondBit / 2 : plan.bit / 2;
-  if (r != null && r < minR - 1e-6) out += ` Sharp inside corners come out rounded, about ${frac(Math.max(ROUTER.minRadius, minR))} radius.${it.kind === 'file' && m.thicknesses[it.thickness].laser ? ' Pick the laser for sharper corners.' : ''}`;
+  // Standard inside corners: the bit's radius, unless the customer asks for tighter ones.
+  out += it.tight ? ` Inside corners: as tight as ${frac(ROUTER.minRadius)} radius.`
+    : ` Inside corners come out rounded to about ${fmtRadius(plan.bit)} radius, the bit's own curve.${it.kind === 'file' && it.insideRadius != null && it.insideRadius < plan.bit / 2 - 1e-6 ? ' Your drawing has tighter ones: tick the box below if they matter.' : ''}${m.thicknesses[it.thickness].laser ? ' The laser cuts them nearly sharp.' : ''}`;
   return out;
 }
 
@@ -442,7 +443,7 @@ document.addEventListener('change', (e) => {
   update();
 });
 ['w', 'h', 'r', 'n', 'hs', 'hi', 'note', 'q'].forEach((id) => $(id).addEventListener('input', update));
-['holes', 'edge', 'color'].forEach((id) => $(id).addEventListener('change', update));
+['holes', 'edge', 'color', 'tight'].forEach((id) => $(id).addEventListener('change', update));
 $('q-dn').addEventListener('click', () => { $('q').value = Math.max(1, (parseInt($('q').value, 10) || 1) - 1); update(); });
 $('q-up').addEventListener('click', () => { $('q').value = Math.min(SHOP.maxQty, (parseInt($('q').value, 10) || 0) + 1); update(); });
 $('cc-svg').addEventListener('click', (e) => { const h = e.target.closest('[data-g]'); if (h) selectFeature(+h.dataset.g, true); });
@@ -524,7 +525,7 @@ $('cart-list').addEventListener('click', (e) => {
     Object.assign(state, { material: it.material, thickness: it.thickness, shape: it.shape, process: it.process || 'router' });
     renderMaterials(); renderThicknesses(); renderStatic();
     $('w').value = it.width; $('h').value = it.height; $('r').value = it.radius || 0.5; $('n').value = it.sides || 6;
-    $('holes').value = it.holes; $('hs').value = fmtFrac(parseFloat(it.holeSize)).replace('″', ''); $('hi').value = it.holeInset ? fmtFrac(it.holeInset).replace('″', '') : ''; $('edge').value = it.edge; $('q').value = it.qty; $('note').value = it.note || '';
+    $('holes').value = it.holes; $('hs').value = fmtFrac(parseFloat(it.holeSize)).replace('″', ''); $('hi').value = it.holeInset ? fmtFrac(it.holeInset).replace('″', '') : ''; $('edge').value = it.edge; $('q').value = it.qty; $('note').value = it.note || ''; $('tight').checked = !!it.tight;
     if (it.color) $('color').value = it.color;
     cart.splice(+ed.dataset.edit, 1); save(); renderCart(); update();
     $('build').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' });
