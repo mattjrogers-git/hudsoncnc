@@ -570,7 +570,7 @@ export function bulkPieces(text, material, thickness) {
     if (!m) { errors.push(`Line ${i + 1} (“${line}”): write it as 21 x 96, or 48 x 96 minus 26 x 80.`); return; }
     let W = +m[1], L = +m[2];
     const note = (m[5] || '').trim();
-    if (!(W > 0 && L > 0) || Math.min(W, L) > 60.01 || Math.max(W, L) > 96.01) { errors.push(`Line ${i + 1}: sizes go up to 48 x 96 (60 x 60 for poplar).`); return; }
+    if (!(W > 0 && L > 0) || Math.min(W, L) > 60.01 || Math.max(W, L) > 96.01) { errors.push(`Line ${i + 1}: sizes go up to 48 x 96 (60 x 60 for poplar and utility birch).`); return; }
     if (!m[3]) { pieces.push({ w: W, h: L, note }); return; }
     let pw = +m[3], pl = +m[4];
     if (W > L) { [W, L] = [L, W]; [pw, pl] = [pl, pw]; }
@@ -601,7 +601,7 @@ async function saveOffcutsForm(request, env) {
     const [material, thickness] = String(form.get('mat') || '').split('~');
     const w = parseFloat(form.get('w')), h = parseFloat(form.get('h'));
     if (!MATERIALS[material] || !MATERIALS[material].thicknesses[thickness]) return 'Pick a material.';
-    if (!(w > 0 && h > 0 && Math.min(w, h) <= 60.01 && Math.max(w, h) <= 96.01)) return 'Enter a width and length in inches, up to 48 × 96 (60 × 60 for poplar).';
+    if (!(w > 0 && h > 0 && Math.min(w, h) <= 60.01 && Math.max(w, h) <= 96.01)) return 'Enter a width and length in inches, up to 48 × 96 (60 × 60 for poplar and utility birch).';
     const o = makeOffcut(inv, { material, thickness, w, h, from: 'added by hand', note: String(form.get('note') || '').trim() });
     await saveInventory(env, inv);
     const m = offcutMin(material);

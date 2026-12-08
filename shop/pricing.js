@@ -119,9 +119,9 @@ export const MATERIALS = {
     },
   },
   'baltic-birch': {
-    name: 'Baltic birch plywood', short: 'Baltic birch', group: 'Wood', lead: 'stock',
+    name: 'Clear face Baltic birch plywood', short: 'Baltic birch', group: 'Wood', lead: 'stock',
     router: { ipm: 400, passes: [[0.5, 2], [1, 3]] },
-    blurb: 'Void-free, many-ply birch. Strong and flat, and it takes engraving and paint well.',
+    blurb: 'The top grade: void-free, many-ply birch with clean faces. Strong and flat, and it takes engraving and paint well.',
     edges: ['cut', 'sanded'], tones: ['#ecd7b4', '#d9bd8f'],
     thicknesses: {
       // True metric sizes (Matt, 2026-12-05), mostly 4x8 sheets. 24 mm: $215 a sheet from Atlantic,
@@ -132,6 +132,16 @@ export const MATERIALS = {
       '0.472': { pf: 1.25, label: '12\u00a0mm (1/2″)', cost: 3.1, maxW: 48, maxL: 96, lbPerSqFt: 1.6 },
       '0.709': { pf: 1.25, label: '18\u00a0mm (3/4″)', cost: 4.2, maxW: 48, maxL: 96, lbPerSqFt: 2.4 },
       '0.945': { pf: 1.25, label: '24\u00a0mm (1″)', cost: 6.72, maxW: 48, maxL: 96, lbPerSqFt: 3.2 },
+    },
+  },
+  'baltic-birch-utility': {
+    name: 'Utility Baltic birch plywood', short: 'Utility birch', group: 'Wood', lead: 'stock',
+    router: { ipm: 400, passes: [[0.5, 2], [1, 3]] },
+    blurb: 'Same many-ply birch build as clear face, with small knots and patches on the faces. Sound and strong, and it costs less. Not finish sanded. Router-cut only.',
+    edges: ['cut', 'sanded'], tones: ['#e6cfa6', '#cdb083'],
+    thicknesses: {
+      // Matt 2026-12-08: 30 sheets on hand, 5x5, true 12.3 mm because it isn't finish sanded. $45 a 5x5 sheet (Matt, Nov 2026).
+      '0.484': { pf: 1.25, label: '12.3 mm (1/2″)', cost: 1.8, maxW: 48, maxL: 60, lbPerSqFt: 1.6, sheet: [60, 60] },
     },
   },
   'acx': {
@@ -683,7 +693,7 @@ function setPath(path, v) {
   const o = ks.reduce((p, k) => (p == null ? undefined : p[k]), ROOTS);
   if (o != null && typeof o === 'object') o[last] = v;
 }
-// Square feet in one stock sheet: 5 x 5 for poplar (its `sheet`), 4 x 8 for everything else.
+// Square feet in one stock sheet: 5 x 5 for poplar and utility birch (their `sheet`), 4 x 8 for everything else.
 export const sheetSqFt = (th) => (th.sheet ? th.sheet[0] * th.sheet[1] : 48 * 96) / 144;
 const fracLabel = (n) => (n >= 1 ? '1″' : fmtFrac(n));
 
