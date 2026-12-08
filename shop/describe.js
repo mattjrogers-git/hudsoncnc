@@ -48,6 +48,7 @@ export function parseRequest(text, MATERIALS) {
   else if (/acrylic|plexi|perspex|lucite/.test(t)) mat = /black/.test(t) ? 'acrylic-black' : /white/.test(t) ? 'acrylic-white' : 'acrylic-clear';
   else if (/\bacx\b|cabinet[- ]grade/.test(t)) mat = 'acx';
   else if (/poplar/.test(t)) mat = 'poplar-ply';
+  else if (/utility/.test(t) && /baltic|birch|plywood|\bply\b/.test(t)) mat = 'baltic-birch-utility';
   else if (/baltic|birch|plywood|\bply\b/.test(t)) mat = 'baltic-birch';
   else if (/\bmdf\b/.test(t)) mat = 'mdf';
   else if (/colou?r ?core|hdpe|king ?color/.test(t)) found.special = 'ColorCore';
@@ -74,7 +75,7 @@ export function parseRequest(text, MATERIALS) {
   const figure = ['star', 'polygon', 'heart'].includes(found.shape);
 
   // Thickness: "1/4 thick", "1/4" birch", "6mm acrylic", "thickness 1/2"
-  const matWord = String.raw`(?:clear |black |white |cast )?(?:acrylic|plexi\w*|baltic|birch|plywood|ply|mdf|acx|cabinet|poplar|pvc|palight|sintra|colou?r ?core|hdpe${Object.values(MATERIALS).filter((m) => m.custom).flatMap((m) => [m.name, m.short]).filter(Boolean).map((n) => '|' + n.toLowerCase().split(' ')[0].replace(/[^a-z0-9]/g, '')).filter((x) => x.length > 2).join('')})`;
+  const matWord = String.raw`(?:clear |black |white |cast |utility |clear face )?(?:acrylic|plexi\w*|baltic|birch|plywood|ply|mdf|acx|cabinet|poplar|pvc|palight|sintra|colou?r ?core|hdpe${Object.values(MATERIALS).filter((m) => m.custom).flatMap((m) => [m.name, m.short]).filter(Boolean).map((n) => '|' + n.toLowerCase().split(' ')[0].replace(/[^a-z0-9]/g, '')).filter((x) => x.length > 2).join('')})`;
   let th = take(new RegExp(`(${NUM})(${UNIT})\\s*(?:-\\s*)?(?:thick(?:ness)?\\b)`, 'i'), thin)
     || take(new RegExp(`thick(?:ness)?(?: of| is|:)?\\s*(${NUM})(${UNIT})`, 'i'), thin)
     || take(new RegExp(`(${NUM})(${UNIT})\\s*(?:-\\s*)?(?=${matWord})`, 'i'), thin);
