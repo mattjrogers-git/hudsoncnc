@@ -40,6 +40,7 @@ export const SHOP = {
   fullWidthMarkup: 2.0,      // part charged the sheet's full width (about half a 4x8)
   fullSheetMarkup: 1.4,      // part charged a whole sheet
   fullSheetCutMin: 50,
+  fullSheetHandling: 25,     // per piece charged a full sheet or the full width: loading and moving a whole sheet
   // When an inside corner or hole is tighter than the main bit can reach, a second, smaller bit finishes it.
   secondTool: 8.0,           // per part: bit change and setup, spread over the quantity
   secondToolTime: 0.3,       // the cut takes 30% longer
@@ -572,7 +573,7 @@ export function priceItem(it, floor = true) {
   const cleanup = cutLen * t * SHOP.cleanup + (plan.tabs ? SHOP.tabRemoval : 0);
   const edge = perimeter(it) * EDGES[it.edge].perIn * Math.max(1, t / 0.25);
   const partLb = (it.width * it.height / 144) * th.lbPerSqFt;
-  const handling = SHOP.handling + partLb * SHOP.handlingPerLb;
+  const handling = SHOP.handling + partLb * SHOP.handlingPerLb + (sheetUse ? SHOP.fullSheetHandling : 0);
   const setup = (setupFee + (plan.secondBit ? SHOP.secondTool : 0)) / it.qty;
   let base = Math.max(SHOP.minPiece, material + cutting + cleanup + edge + handling + setup) * (mat.priceFactor || 1) * (th.pf || 1);   // pf: per-thickness price adjustment (Matt 2026-12-06, after the competitor study)
   // A sale on this material and thickness (set on the admin page, e.g. to use up offcuts): a share off the whole part.
@@ -714,6 +715,10 @@ export function pricingFields() {
   add(g3, 'SHOP/handlingPerLb', 'Handling per pound', 'money', 'claude', 'Moving heavier sheets.');
   add(g3, 'SHOP/cleanup', 'Edge cleanup per sq in of cut edge', 'money', 'claude', 'Cut length × thickness.');
   add(g3, 'SHOP/tabRemoval', 'Tab removal per tabbed piece', 'money', 'claude');
+  add(g3, 'SHOP/fullWidthMarkup', 'Big parts: material markup at full width', 'num', 'matt', 'Short side over 36" on a 4x8: charged the full 48" width. 2 = cost × 2.');
+  add(g3, 'SHOP/fullSheetMarkup', 'Big parts: material markup at full sheet', 'num', 'matt', 'Over 72" × 36" on a 4x8: charged the whole sheet. 1.4 = cost × 1.4.');
+  add(g3, 'SHOP/fullSheetCutMin', 'Big parts: least cutting charge per full sheet', 'money', 'matt');
+  add(g3, 'SHOP/fullSheetHandling', 'Big parts: whole-sheet handling per piece', 'money', 'matt', 'Added for parts charged the full width or a full sheet.');
   add(g3, 'SHOP/secondTool', 'Second-bit fee per part', 'money', 'matt', 'Small holes and tight corners. Spread over the quantity.');
   add(g3, 'SHOP/secondToolTime', 'Second bit: extra cutting time', 'pct', 'claude');
   add(g3, 'ENGRAVE/setup', 'Engraving or V-carve programming per part', 'money', 'matt', 'Spread over the quantity.');
