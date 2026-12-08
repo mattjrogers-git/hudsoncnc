@@ -13,6 +13,7 @@
 // Every request that prices something (the quote page's /api/pricing, checkout, the admin pages) calls usePricing()
 // first, so the quote page and the server always price from the same numbers.
 import { applySettings } from '../shop/pricing.js';
+import { loadStock, publicStock } from './stock.js';
 
 export const KEY = 'settings/pricing.json';
 export const SCHEMA = 'hvcnc-pricing/1';
@@ -39,10 +40,13 @@ export async function saveSettings(env, s) {
   return out;
 }
 // Load the saved prices and lay them over shop/pricing.js. Returns the settings.
+// Sheet stock (worker/stock.js) comes along as settings.stock, so out-of-stock items price the same everywhere.
 export async function usePricing(env, fresh = false) {
   const s = await loadSettings(env, fresh);
-  applySettings(s);
-  return s;
+  const st = await loadStock(env, fresh).catch(() => null);
+  const withStock = { ...s, stock: st ? publicStock(st) : null };
+  applySettings(withStock);
+  return withStock;
 }
 // What the quote page needs: values, sales, added materials, and hidden ones (not the change log or notes).
-export const publicSettings = (s) => ({ schema: SCHEMA, updated: s.updated || null, values: s.values || {}, sales: s.sales || {}, custom: s.custom || {}, hidden: s.hidden || [] });
+export const publicSettings = (s) => ({ schema: SCHEMA, updated: s.updated || null, values: s.values || {}, sales: s.sales || {}, custom: s.custom || {}, hidden: s.hidden || [], stock: s.stock || null });

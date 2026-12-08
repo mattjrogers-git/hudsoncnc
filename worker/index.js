@@ -12,7 +12,7 @@
 import { EmailMessage } from 'cloudflare:email';
 import { priceCart, SHOP, MATERIALS, LEAD, fmtBit } from '../shop/pricing.js';
 import { parseDrawing, measure } from '../shop/drawing.js';
-import { admin } from './admin.js';
+import { admin, refreshStock } from './admin.js';
 import { usePricing, publicSettings } from './settings.js';
 
 const MAX_UPLOAD = 5 * 1024 * 1024;
@@ -236,6 +236,7 @@ async function webhook(request, env, url) {
   order.status = 'new';
   order.log = [{ at: order.emailed, text: `Paid ${money(s.amount_total / 100)}` }];
   await env.FILES.put(`orders/paid/${ref}.json`, JSON.stringify(order));
+  await refreshStock(env);   // the new order holds the sheets it needs (worker/stock.js)
   await env.FILES.delete(`orders/pending/${ref}.json`);
   return json({ ok: true });
 }

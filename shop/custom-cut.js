@@ -1,6 +1,6 @@
 // Custom Cut page: reads an uploaded drawing (or builds a simple shape), draws it to scale,
 // prices it live from pricing.js, and keeps the order in this browser until checkout.
-import { SHOP, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, maxPocket, fetchSettings, activeSale, shown as offered, shownThicknesses } from './pricing.js';
+import { SHOP, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, maxPocket, fetchSettings, activeSale, shown as offered, shownThicknesses, stockState, thicknessOut, STOCK } from './pricing.js';
 // Reads "3/16", "1 1/2", "2", or "0.25" as inches.
 function inches(v) {
   const t = String(v || '').trim().replace(/["″]|in(ch(es)?)?$/i, '').trim();
@@ -28,7 +28,7 @@ if (!offered(MATERIALS[state.material])) state.material = Object.keys(MATERIALS)
 const FRAC = { 0.0625: '1/16″', 0.125: '1/8″', 0.1875: '3/16″', 0.25: '1/4″', 0.375: '3/8″', 0.5: '1/2″' };
 const frac = (n) => FRAC[n] || fmtIn(n);
 let cart = [];
-try { cart = JSON.parse(localStorage.getItem(KEY) || '[]').filter((x) => normalize(x).ok); } catch { cart = []; }
+try { cart = JSON.parse(localStorage.getItem(KEY) || '[]').filter((x) => { const n = normalize(x); return n.ok && !(STOCK.mode === 'block' && stockState(n.item) === 'out'); }); } catch { cart = []; }
 let way = 'pickup';
 
 // ---------- controls ----------
@@ -41,7 +41,10 @@ function renderThicknesses() {
   const m = MATERIALS[state.material];
   const keys = shownThicknesses(m).map(([k]) => k);
   if (!keys.includes(state.thickness)) state.thickness = keys[Math.min(1, keys.length - 1)];
-  $('ths').innerHTML = shownThicknesses(m).map(([k, t]) => { const sl = activeSale(t); return radio('th', k, k === state.thickness, `<span>${t.label}</span>${sl ? `<em class="sale">${Math.round(sl.off * 100)}% off</em>` : ''}`); }).join('');
+  // Out of stock (worker/stock.js): a tag, and when the shop doesn't take orders for it, the button is off.
+  const blocked = (t) => STOCK.mode === 'block' && thicknessOut(t);
+  if (blocked(m.thicknesses[state.thickness])) { const ok = keys.find((k) => !blocked(m.thicknesses[k])); if (ok) state.thickness = ok; }
+  $('ths').innerHTML = shownThicknesses(m).map(([k, t]) => { const sl = activeSale(t), out = thicknessOut(t); return radio('th', k, k === state.thickness, `<span>${t.label}</span>${out ? `<em class="sale out">${STOCK.mode === 'block' ? 'Out of stock' : 'Out · 2–3 wks'}</em>` : sl ? `<em class="sale">${Math.round(sl.off * 100)}% off</em>` : ''}`).replace('<input', blocked(t) ? '<input disabled' : '<input'); }).join('');
   renderProcs();
   $('mat-blurb').textContent = m.blurb;
   const prevEdge = $('edge').value;
@@ -199,8 +202,11 @@ function update() {
   $('cc-tag').textContent = `${th.label.split(' ')[0]} ${m.short}`;
   $('t-th').textContent = th.label;
   $('t-4l').textContent = state.mode === 'file' ? 'Cut paths' : 'Weight';
-  $('p-lead').className = `lead lead-${m.lead}`;
-  $('p-lead').textContent = m.lead === 'order' ? 'Ordered in · about 2–3 weeks' : 'In stock · next weekly batch';
+  // The lead time for this part: out of stock means ordered in (or can't be ordered), even for a stocked material.
+  const pr = normalize(readSpec() || {}).item, out = pr && stockState(pr) === 'out';
+  const lead = out ? 'order' : m.lead;
+  $('p-lead').className = `lead lead-${lead}`;
+  $('p-lead').textContent = out ? (STOCK.mode === 'block' ? 'Out of stock' : 'Out of stock · ordered in, about 2–3 weeks') : lead === 'order' ? 'Ordered in · about 2–3 weeks' : 'In stock · next weekly batch';
 
   const q = Math.max(1, Math.floor(parseFloat($('q').value)) || 1);
   const active = SHOP.breaks.find(([b]) => q >= b);
@@ -225,6 +231,8 @@ function update() {
   $('t-size').textContent = it.kind !== 'file' && it.shape === 'circle' ? `⌀ ${fmtIn(it.width)}` : `${fmtIn(it.width)} × ${fmtIn(it.height)}`;
   $('t-cut').textContent = `${perimeter(it).toFixed(1)}″`;
   $('t-wt').textContent = it.kind === 'file' ? String(it.pierces) : `${(p.weightLb / it.qty).toFixed(2)} lb each`;
+  // When the shop doesn't take orders for out-of-stock stock, say so here instead of letting it into the cart.
+  if (n.ok && STOCK.mode === 'block' && stockState(it) === 'out') { n.ok = false; n.errors = [`${th.label.split(' ')[0]} ${m.short} is out of stock for parts this size. Pick another thickness or material, or ask us for a quote.`]; }
   $('p-err').textContent = n.ok ? '' : n.errors.join(' ');
   $('add').disabled = !n.ok;
   if (n.ok) {
@@ -384,7 +392,7 @@ function renderCart() {
       <span class="thumb"><svg viewBox="0 0 60 60" data-i="${i}"></svg></span>
       <b>${esc(l.text)}</b>
       <span class="amt">${money(l.total)}</span>
-      <span class="meta">${l.item.qty} × ${money(l.unit)}${l.discount ? ` · ${Math.round(l.discount * 100)}% off` : ''} · ${MATERIALS[l.item.material].lead === 'order' ? '2–3 weeks' : 'weekly batch'}${l.item.note ? ` · “${esc(l.item.note)}”` : ''}</span>
+      <span class="meta">${l.item.qty} × ${money(l.unit)}${l.discount ? ` · ${Math.round(l.discount * 100)}% off` : ''} · ${l.lead === 'order' ? (l.outOfStock ? 'out of stock, 2–3 weeks' : '2–3 weeks') : 'weekly batch'}${l.item.note ? ` · “${esc(l.item.note)}”` : ''}</span>
       <span class="acts">${l.item.kind === 'shape' ? `<button type="button" data-edit="${i}">Edit</button>` : ''}<button type="button" data-del="${i}">Remove</button></span>
     </li>`).join('');
   list.querySelectorAll('svg[data-i]').forEach((svg) => {
