@@ -8,10 +8,12 @@
 //   /admin/batch/cut        "Mark all cut": ticks the group's parts, uses up its offcuts, and stores the new ones
 //   /admin/offcuts          the offcut inventory: view, mark used or discarded, add by hand (?all=1 for old ones)
 //   /admin/offcuts.json     the inventory as stored (R2 offcuts/inventory.json)
+//   /admin/prices           every pricing number: sheet prices, markups, minimum, rates, sales (worker/prices.js)
 //   /admin/file/<id>        an uploaded drawing, as the customer sent it
 //
 // Sign-in is one password (the ADMIN_PASSWORD secret), kept in a signed cookie for 30 days.
-import { MATERIALS, SHOP, LASER, describe, fmtFrac, fmtBit, vDepth } from '../shop/pricing.js';
+import { MATERIALS, SHOP, LASER, ROUTER_BITS, describe, fmtFrac, fmtBit, vDepth } from '../shop/pricing.js';
+import { pricesPage, savePrices } from './prices.js';
 import { itemGeometry, layout, toDxf, partSvg, layoutSvg, sheetFor, LAYERS, zonesUsed, ZONES, offcutArea } from './nest.js';
 import { loadInventory, saveInventory, available, keeper, offcutMin, makeOffcut, setStatus, blankSizes, KEEP_WHOLE } from './offcuts.js';
 
@@ -118,7 +120,7 @@ textarea{min-height:70px}label{display:grid;gap:4px;font-size:13px;color:#545c63
 
 function shell(title, body, on = '') {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} · HVCNC orders</title><style>${CSS}</style></head><body>
-<header><b>Hudson Valley CNC · Orders</b><a href="/admin" class="${on === 'orders' ? 'on' : ''}">Open orders</a><a href="/admin?all=1" class="${on === 'all' ? 'on' : ''}">All orders</a><a href="/admin/batch" class="${on === 'batch' ? 'on' : ''}">Weekly batch</a><a href="/admin/offcuts" class="${on === 'offcuts' ? 'on' : ''}">Offcuts</a><a href="/admin/logout">Sign out</a></header>
+<header><b>Hudson Valley CNC · Orders</b><a href="/admin" class="${on === 'orders' ? 'on' : ''}">Open orders</a><a href="/admin?all=1" class="${on === 'all' ? 'on' : ''}">All orders</a><a href="/admin/batch" class="${on === 'batch' ? 'on' : ''}">Weekly batch</a><a href="/admin/offcuts" class="${on === 'offcuts' ? 'on' : ''}">Offcuts</a><a href="/admin/prices" class="${on === 'prices' ? 'on' : ''}">Prices</a><a href="/admin/logout">Sign out</a></header>
 <main>${body}</main></body></html>`;
 }
 function loginPage(msg = '', next = '/admin') {
@@ -377,7 +379,7 @@ async function offcutsPage(env, url, msg = '') {
     <td class="row">${o.status === 'available' ? btn(o, 'used', 'Used') + btn(o, 'discarded', 'Discard') : btn(o, 'available', 'Back in stock')}</td></tr>`).join('');
   const mins = ['12″ × 12″ in every material'];
   return shell('Offcuts', `${msg ? `<div class="card" style="background:#e3f5e8;border-color:#bfe3c9">${esc(msg)}</div>` : ''}
-    ${added.size ? `<div class="card" style="background:#fff7e0;border-color:#f0dca8">The batch left ${added.size} piece${added.size > 1 ? 's' : ''} to keep, highlighted below. <a class="btn" href="/admin/offcuts/labels?ids=${encodeURIComponent([...added].join(','))}">Print ${added.size} label${added.size > 1 ? 's' : ''}</a> and stick one on each piece so the next batch can find it.</div>` : ''}
+    ${added.size ? `<div class="card" style="background:#fff7e0;border-color:#f0dca8">${added.size} new piece${added.size > 1 ? "s" : ""} to keep, highlighted below. <a class="btn" href="/admin/offcuts/labels?ids=${encodeURIComponent([...added].join(','))}">Print ${added.size} label${added.size > 1 ? 's' : ''}</a> and stick one on each piece so the next batch can find it.</div>` : ''}
     <h1>Offcuts</h1><p class="sub">${all ? 'Every offcut, including used and discarded ones.' : 'Pieces in stock.'} The weekly batch cuts router parts from these first, smallest first. Sizes are X × Y with the long side on Y; a shaped piece is the rest of a sheet, and its DXF is its outline. Each piece has a number (OC-0001 and up): print its label for the 4″ × 6″ label printer. <a href="/admin/offcuts${all ? '' : '?all=1'}">${all ? 'Show only available' : 'Show used and discarded too'}</a> · <a href="/admin/offcuts.json">JSON</a></p>
     ${list.length ? `<table><tr><th>Id</th><th>Material</th><th>Size</th><th>From</th><th>Status</th><th></th></tr>${rows}</table>` : '<div class="card">No offcuts here yet. They are added when you mark a batch cut, or by hand below.</div>'}
     <form method="post" class="card" style="margin-top:16px"><h2 style="margin-top:0">Add a piece by hand</h2><input type="hidden" name="add" value="1"><div class="grid">
@@ -385,7 +387,13 @@ async function offcutsPage(env, url, msg = '') {
       <label>Width (inches)<input type="text" name="w" inputmode="decimal" placeholder="24"></label>
       <label>Length (inches)<input type="text" name="h" inputmode="decimal" placeholder="48"></label>
       <label>Note<input type="text" name="note" placeholder="optional"></label></div>
-      <div class="row" style="margin-top:12px"><button>Add</button><span class="muted">Measure the clean, square part of the piece. Keep at least: ${esc(mins.join('; '))}.</span></div></form>`, 'offcuts');
+      <div class="row" style="margin-top:12px"><button>Add</button><span class="muted">Measure the clean, square part of the piece. Keep at least: ${esc(mins.join('; '))}.</span></div></form>
+    <form method="post" class="card" id="bulk"><h2 style="margin-top:0">Add several pieces</h2><input type="hidden" name="bulk" value="1"><input type="hidden" name="token" value="${esc(url.searchParams.get('token') || crypto.randomUUID())}">
+      <p class="muted" style="margin-top:0">One piece per line, in inches. <span class="mono">21 x 96</span> is a rectangle. <span class="mono">48 x 96 minus 26.29 x 80.99</span> is the rest of a sheet after one part was cut from its corner: it is kept whole, as one L-shaped piece, and we allow ${'1/2″'} from the sheet edge plus the bit around the part, the way the weekly batch lays parts out. Add a note after a comma: <span class="mono">21 x 96, panel D01</span>.</p>
+      <div class="grid"><label>Material<select name="mat">${matOptions(url.searchParams.get('mat') || '')}</select></label>
+      <label>From (job or source)<input type="text" name="from" value="${esc(url.searchParams.get('from') || '')}" placeholder="e.g. Berta Ribaudi job"></label></div>
+      <label style="margin-top:10px">Pieces<textarea name="lines" rows="8" class="mono" placeholder="21 x 96">${esc(url.searchParams.get('lines') || '')}</textarea></label>
+      <div class="row" style="margin-top:12px"><button>Add these pieces</button><span class="muted">Then print their labels from the yellow box.</span></div></form>`, 'offcuts');
 }
 // The piece's outline, long side up, for the list and the labels.
 function shapeSvg(o, px, grain = false) {
@@ -424,8 +432,44 @@ async function offcutDxf(env, id) {
   const notes = [`Offcut ${o.id}: ${matLabel(o)}.`, `${o.xIn}" (X) x ${o.yIn}" (Y), ${(offcutArea(o) / 144).toFixed(1)} sq ft. Units: inches. Origin 0,0 at its bottom left corner.`, `Outline on SHEET_OFFCUT_${o.id}. Do not cut.`];
   return new Response(toDxf({ sheets: [sheet], W: o.xIn, H: o.yIn }, `Offcut ${o.id}`, notes, 1), { headers: { 'content-type': 'application/dxf', 'content-disposition': `attachment; filename="offcut-${o.id}.dxf"`, 'cache-control': 'no-store' } });
 }
+// "Add several pieces": one line each, "W x L" or "W x L minus w x l" (the rest of a sheet after one corner part), ", note".
+const BULK_LINE = /^\s*([\d.]+)\s*[x×*]\s*([\d.]+)(?:\s*(?:minus|-)\s*([\d.]+)\s*[x×*]\s*([\d.]+))?\s*(?:,\s*(.*))?$/i;
+export function bulkPieces(text, material, thickness) {
+  const t = parseFloat(thickness);
+  const bit = (ROUTER_BITS.find(([upTo]) => t <= upTo) || ROUTER_BITS[ROUTER_BITS.length - 1])[1];
+  const margin = 0.5, pieces = [], errors = [];
+  String(text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 100).forEach((line, i) => {
+    const m = BULK_LINE.exec(line);
+    if (!m) { errors.push(`Line ${i + 1} (“${line}”): write it as 21 x 96, or 48 x 96 minus 26 x 80.`); return; }
+    let W = +m[1], L = +m[2];
+    const note = (m[5] || '').trim();
+    if (!(W > 0 && L > 0) || Math.min(W, L) > 60.01 || Math.max(W, L) > 96.01) { errors.push(`Line ${i + 1}: sizes go up to 48 x 96 (60 x 60 for poplar).`); return; }
+    if (!m[3]) { pieces.push({ w: W, h: L, note }); return; }
+    let pw = +m[3], pl = +m[4];
+    if (W > L) { [W, L] = [L, W]; [pw, pl] = [pl, pw]; }
+    const cw = Math.round((margin + pw + bit) * 1000) / 1000, ch = Math.round((margin + pl + bit) * 1000) / 1000;
+    if (!(pw > 0 && pl > 0)) { errors.push(`Line ${i + 1}: the part needs a width and a length.`); return; }
+    if (cw >= W - 1 || ch >= L - 1) { errors.push(`Line ${i + 1}: that part takes the full ${cw >= W - 1 ? 'width' : 'length'} of the sheet, so what's left is a plain strip. Enter it as a rectangle.`); return; }
+    const outline = [[0, L], [0, ch], [cw, ch], [cw, 0], [W, 0], [W, L]];
+    pieces.push({ w: W, h: L, note, shape: { outline, cutouts: [[0, 0, cw, ch]] } });
+  });
+  return { pieces, errors };
+}
 async function saveOffcutsForm(request, env) {
   const form = await request.formData(), inv = await loadInventory(env);
+  if (form.get('bulk')) {
+    const [material, thickness] = String(form.get('mat') || '').split('~');
+    if (!MATERIALS[material] || !MATERIALS[material].thicknesses[thickness]) return { msg: 'Pick a material.' };
+    const token = String(form.get('token') || '').slice(0, 64);
+    if (token && inv.offcuts.some((o) => o.importId === token)) return { msg: 'Those pieces were already added (the form was sent twice).' };
+    const { pieces, errors } = bulkPieces(form.get('lines'), material, thickness);
+    if (errors.length) return { msg: `Nothing added. ${errors.join(' ')}` };
+    if (!pieces.length) return { msg: 'Nothing added: type at least one piece.' };
+    const from = String(form.get('from') || '').trim().slice(0, 120) || 'added by hand';
+    const ids = pieces.map((pc) => { const o = makeOffcut(inv, { material, thickness, w: pc.w, h: pc.h, shape: pc.shape || null, from, note: pc.note }); if (token) o.importId = token; return o.id; });
+    await saveInventory(env, inv);
+    return { msg: `Added ${ids.length} piece${ids.length > 1 ? 's' : ''}, ${ids[0]}${ids.length > 1 ? ` to ${ids[ids.length - 1]}` : ''}.`, added: ids };
+  }
   if (form.get('add')) {
     const [material, thickness] = String(form.get('mat') || '').split('~');
     const w = parseFloat(form.get('w')), h = parseFloat(form.get('h'));
@@ -464,8 +508,19 @@ export async function admin(request, env, url) {
   if (p === '/admin/batch/dxf') return batchDxf(env, url.searchParams.get('g') || '', url.searchParams.get('sheet'));
   if (p === '/admin/batch/cut' && request.method === 'POST') return batchCut(request, env);
   if (p === '/admin/offcuts') {
-    if (request.method === 'POST') { const msg = await saveOffcutsForm(request, env); return redirect(`/admin/offcuts?msg=${encodeURIComponent(msg)}`); }
+    if (request.method === 'POST') {
+      const res = await saveOffcutsForm(request, env), msg = typeof res === 'string' ? res : res.msg;
+      return redirect(`/admin/offcuts?msg=${encodeURIComponent(msg)}${res.added ? `&added=${encodeURIComponent(res.added.join(','))}` : ''}`);
+    }
     return html(await offcutsPage(env, url, url.searchParams.get('msg') || ''));
+  }
+  if (p === '/admin/prices') {
+    if (request.method === 'POST') {
+      const res = await savePrices(request, env);
+      if (res.errors) return html(shell('Prices', await pricesPage(env, url, '', res.posted, res.errors), 'prices'), 400);
+      return redirect(`/admin/prices?msg=${encodeURIComponent(res.msg)}`);
+    }
+    return html(shell('Prices', await pricesPage(env, url, url.searchParams.get('msg') || ''), 'prices'));
   }
   if (p === '/admin/offcuts/labels') return offcutLabels(env, (url.searchParams.get('ids') || '').split(',').filter(Boolean).slice(0, 60));
   if (p === '/admin/offcuts/dxf') return offcutDxf(env, url.searchParams.get('id') || '');

@@ -5,6 +5,7 @@
 //   POST /api/checkout        re-price the order from shop/pricing.js and open a Stripe Checkout page
 //   POST /api/stripe-webhook  when a payment completes, email the shop the order and its drawings
 //   GET  /api/file/:id        a signed download link for an uploaded drawing (used in the order email)
+//   GET  /api/pricing         prices changed on the admin page, for the quote page (worker/settings.js)
 //   /admin/...                the shop's private order pages and weekly batch files (worker/admin.js)
 //
 // Setup is in worker/README.md.
@@ -12,6 +13,7 @@ import { EmailMessage } from 'cloudflare:email';
 import { priceCart, SHOP, MATERIALS, LEAD, fmtBit } from '../shop/pricing.js';
 import { parseDrawing, measure } from '../shop/drawing.js';
 import { admin } from './admin.js';
+import { usePricing, publicSettings } from './settings.js';
 
 const MAX_UPLOAD = 5 * 1024 * 1024;
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
@@ -22,6 +24,9 @@ export default {
     const url = new URL(request.url);
     const p = url.pathname;
     try {
+      // Prices changed on the admin page apply to everything below (quote page, checkout, and the batch pages).
+      if (p.startsWith('/api/') || p === '/admin' || p.startsWith('/admin/')) await usePricing(env).catch((e) => console.log('pricing settings', e && e.message));
+      if (p === '/api/pricing' && request.method === 'GET') return new Response(JSON.stringify(publicSettings(await usePricing(env))), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
       if (p === '/api/upload' && request.method === 'POST') return await upload(request, env);
       if (p === '/api/checkout' && request.method === 'POST') return await checkout(request, env, url);
       if (p === '/api/stripe-webhook' && request.method === 'POST') return await webhook(request, env, url);

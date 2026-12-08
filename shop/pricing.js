@@ -3,7 +3,8 @@
 // (worker/index.js) runs the SAME code again at checkout, so the price a customer pays is always
 // recalculated here and never taken from the browser.
 //
-// To change a price, edit the numbers below and push. To add a material, copy one entry in
+// To change a price, use the Prices page at /admin/prices (it saves your numbers over the ones below, see the end of
+// this file), or edit the numbers below and push. To add a material, copy one entry in
 // MATERIALS and change it. Money is in US dollars, sizes in inches.
 // Material costs are estimates from December 2026; check them against your supplier invoices.
 
@@ -552,6 +553,9 @@ export function priceItem(it, floor = true) {
   const handling = SHOP.handling + partLb * SHOP.handlingPerLb;
   const setup = (setupFee + (plan.secondBit ? SHOP.secondTool : 0)) / it.qty;
   let base = Math.max(SHOP.minPiece, material + cutting + cleanup + edge + handling + setup) * (mat.priceFactor || 1) * (th.pf || 1);   // pf: per-thickness price adjustment (Matt 2026-12-06, after the competitor study)
+  // A sale on this material and thickness (set on the admin page, e.g. to use up offcuts): a share off the whole part.
+  const sale = activeSale(th);
+  if (sale) base *= 1 - sale.off;
   // Small router parts get tabs and cost more, so a part just over the tab size could cost less than one just under it.
   // Keep prices from dropping as a part grows: a narrow part never costs less than the same part shortened to just
   // under the tab size (a 1 1/4" x 8" strip costs at least what a 1 1/4" x 7.99" strip does, an 8" x 8" at least a 7.99" x 7.99").
@@ -564,7 +568,7 @@ export function priceItem(it, floor = true) {
   const discount = brk ? brk[1] : 0;
   const unit = round2(base * (1 - discount));
   return {
-    unit, total: round2(unit * it.qty), discount, listUnit: round2(base),
+    unit, total: round2(unit * it.qty), discount, listUnit: round2(base), sale: sale ? { off: sale.off, until: sale.until } : null,
     weightLb: round2(partLb * it.qty), plan,
     minutes: { cut: round2(cutMin), features: round2(featureMin), pierces: round2(pierceMin), rapids: round2(rapidMin), total: round2(minutes) },
     parts: { material: round2(material), cutting: round2(cutting), cleanup: round2(cleanup), edge: round2(edge), handling: round2(handling), setup: round2(setup) },
@@ -637,4 +641,154 @@ export function priceCart(rawItems) {
   const box = SHIPPING.ups.enabled ? pickBox(lines) : null;
   if (box) shipping.push({ id: 'ups', label: `${SHIPPING.ups.label} (${box.name.toLowerCase()})`, amount: box.amount, box: { name: box.name, l: box.l, w: box.w }, days: [lead.days[0] + SHIPPING.ups.days[0], lead.days[1] + SHIPPING.ups.days[1]] });
   return { lines, errors, subtotal, weightLb: round2(weight), lead, shipping, upsEnabled: SHIPPING.ups.enabled, partsTotal, drawings, drawingFee, minimumCharge, belowMinimum: false };
+}
+
+// ---------- Prices you can change at /admin/prices ----------
+// Every number above that goes into a price can be changed on the shop's admin page without touching this file.
+// The admin page saves only the changes (R2 settings/pricing.json); the quote page and the server both load them
+// and lay them over the numbers in this file, so the price on the page and the price at checkout always agree.
+// The numbers in this file stay the defaults: "Use the default" on the admin page goes back to them.
+//
+// A setting is named by its path through these objects, joined with "/" (thickness keys like 0.118 have dots).
+// src: who the default came from: 'matt' (his number or rule) or 'claude' (an estimate still to check).
+const ROOTS = { SHOP, SHIPPING, MATERIALS, EDGES, ENGRAVE, VCARVE, POCKET, ROUTER_BITS };
+const getPath = (path) => path.split('/').reduce((o, k) => (o == null ? undefined : o[k]), ROOTS);
+function setPath(path, v) {
+  const ks = path.split('/'), last = ks.pop();
+  const o = ks.reduce((p, k) => (p == null ? undefined : p[k]), ROOTS);
+  if (o != null && typeof o === 'object') o[last] = v;
+}
+// Square feet in one stock sheet: 5 x 5 for poplar (its `sheet`), 4 x 8 for everything else.
+export const sheetSqFt = (th) => (th.sheet ? th.sheet[0] * th.sheet[1] : 48 * 96) / 144;
+const fracLabel = (n) => (n >= 1 ? '1″' : fmtFrac(n));
+
+// kind: money ($), num, pct (stored as a fraction, shown as a percent), sheet (stored as $ per sq ft, shown as the
+// sheet price), mm (stored in inches, shown in mm), bool, int.
+export function pricingFields() {
+  const f = [];
+  const add = (group, path, label, kind, src, note = '', extra = {}) => f.push({ group, path, label, kind, src, note, ...extra });
+  const g1 = 'Order and markup';
+  add(g1, 'SHOP/orderMinimum', 'Order minimum', 'money', 'matt', 'Orders under this, in parts, are charged this much.');
+  add(g1, 'SHOP/markupTaper/0/1', 'Markup on cheap stock', 'num', 'matt', 'Material cost × this, for stock up to the price below.');
+  add(g1, 'SHOP/markupTaper/0/0', '…up to ($ per sq ft)', 'money', 'matt');
+  add(g1, 'SHOP/markupTaper/1/1', 'Markup on expensive stock', 'num', 'matt', 'Slides down to this, for stock from the price below up.');
+  add(g1, 'SHOP/markupTaper/1/0', '…from ($ per sq ft)', 'money', 'matt');
+  add(g1, 'SHOP/waste', 'Nesting waste', 'pct', 'matt', 'Extra material charged on every part for offcuts and spacing.');
+  add(g1, 'SHOP/minPiece', 'Lowest price for one piece', 'money', 'claude');
+  add(g1, 'SHOP/maxQty', 'Most pieces of one part online', 'int', 'claude', 'More than this asks for a quote.');
+  add(g1, 'SHOP/drawingFee', 'Drawing fee (parts made without a drawing)', 'money', 'matt', 'Once per design. 0 = no fee.');
+  const g2 = 'Quantity discounts';
+  SHOP.breaks.forEach((_, i) => {
+    add(g2, `SHOP/breaks/${i}/0`, `Tier ${SHOP.breaks.length - i}: from this many`, 'int', 'claude');
+    add(g2, `SHOP/breaks/${i}/1`, `Tier ${SHOP.breaks.length - i}: discount`, 'pct', 'claude');
+  });
+  const g3 = 'Shop time and labor';
+  add(g3, 'SHOP/machineRate', 'Machine rate ($ per hour of cutting)', 'money', 'claude');
+  add(g3, 'SHOP/setup', 'Setup per simple-shape part', 'money', 'claude', 'Spread over the quantity.');
+  add(g3, 'SHOP/fileSetup', 'File check per uploaded drawing', 'money', 'claude', 'Spread over the quantity.');
+  add(g3, 'SHOP/handling', 'Handling per piece', 'money', 'claude', 'Sorting and packing.');
+  add(g3, 'SHOP/handlingPerLb', 'Handling per pound', 'money', 'claude', 'Moving heavier sheets.');
+  add(g3, 'SHOP/cleanup', 'Edge cleanup per sq in of cut edge', 'money', 'claude', 'Cut length × thickness.');
+  add(g3, 'SHOP/tabRemoval', 'Tab removal per tabbed piece', 'money', 'claude');
+  add(g3, 'SHOP/secondTool', 'Second-bit fee per part', 'money', 'matt', 'Small holes and tight corners. Spread over the quantity.');
+  add(g3, 'SHOP/secondToolTime', 'Second bit: extra cutting time', 'pct', 'claude');
+  add(g3, 'ENGRAVE/setup', 'Engraving or V-carve programming per part', 'money', 'matt', 'Spread over the quantity.');
+  const g4 = 'Machine';
+  add(g4, 'SHOP/moveFactor', 'Corners and ramps: extra time', 'pct', 'claude', 'Stored as 1.15 for 15%.', { plus1: true });
+  add(g4, 'SHOP/rapidIpm', 'Rapid moves (inches per minute)', 'num', 'matt');
+  add(g4, 'SHOP/pierceMin', 'Minutes per plunge and lead-in', 'num', 'claude');
+  add(g4, 'ENGRAVE/ipm', 'Engraving feed (ipm)', 'num', 'matt');
+  add(g4, 'ENGRAVE/startMin', 'Minutes per engraving start', 'num', 'claude');
+  add(g4, 'VCARVE/ipm', 'V-carve feed (ipm)', 'num', 'matt');
+  add(g4, 'VCARVE/stepDown', 'V-carve depth per pass (inches)', 'num', 'claude');
+  add(g4, 'POCKET/stepover', 'Pocket stepover (share of the bit)', 'pct', 'matt');
+  add(g4, 'SHOP/gap', 'Gap between parts, on top of the bit (inches)', 'num', 'claude');
+  add(g4, 'SHOP/tabsUnder', 'Parts smaller than this get tabs (inches)', 'num', 'matt');
+  add(g4, 'SHOP/tabExtra', 'Extra material around tabbed parts (inches)', 'num', 'matt');
+  const lo = [0, ...ROUTER_BITS.map(([t]) => t)];
+  ROUTER_BITS.forEach(([t], i) => add(g4, `ROUTER_BITS/${i}/1`, `Bit for stock ${i ? 'over ' + Math.round(lo[i] * 25.4) + ' mm' : ''} up to ${Math.round(t * 25.4)} mm`, 'mm', 'matt'));
+  const g5 = 'Edges';
+  for (const [k, e] of Object.entries(EDGES)) if (e.perIn) add(g5, `EDGES/${k}/perIn`, `${e.label} edges, per inch of edge (1/4″ stock)`, 'money', 'claude', 'Thicker stock costs more in proportion.');
+  const g6 = 'Shipping';
+  add(g6, 'SHIPPING/ups/enabled', 'Offer shipping', 'bool', 'matt', 'Off = pickup only.');
+  add(g6, 'SHIPPING/ups/perLb', 'Per pound, on top of the box', 'money', 'claude');
+  add(g6, 'SHIPPING/ups/maxLb', 'Heaviest order we ship (lb)', 'num', 'claude');
+  SHIPPING.ups.boxes.forEach((b, i) => {
+    add(g6, `SHIPPING/ups/boxes/${i}/price`, `${b.name} (${b.l}″ × ${b.w}″)`, 'money', 'claude', 'Flat rate. Compare with real Pirate Ship labels.');
+    add(g6, `SHIPPING/ups/boxes/${i}/maxLb`, `${b.name}: up to (lb)`, 'num', 'claude');
+  });
+  // Materials: one block each.
+  for (const [mk, m] of Object.entries(MATERIALS)) {
+    const g = `mat:${mk}`;
+    add(g, `MATERIALS/${mk}/priceFactor`, 'Price factor (whole material)', 'num', 'matt', '1 = formula price; 1.25 = 25% more.', { def1: true });
+    add(g, `MATERIALS/${mk}/router/ipm`, 'Router feed (ipm)', 'num', 'matt');
+    m.router.passes.forEach(([upTo], i) => add(g, `MATERIALS/${mk}/router/passes/${i}/1`, m.router.passes.length === 1 ? 'Passes' : `Passes up to ${fracLabel(upTo)}`, 'int', 'matt'));
+    for (const [tk, th] of Object.entries(m.thicknesses)) {
+      const est = EST[`${mk}/${tk}`];
+      add(g, `MATERIALS/${mk}/thicknesses/${tk}/cost`, th.label, 'sheet', est ? 'claude' : 'matt', est || '', { th: tk });
+      add(g, `MATERIALS/${mk}/thicknesses/${tk}/pf`, `${th.label}: price factor`, 'num', 'matt', '', { th: tk, def1: true });
+      add(g, `MATERIALS/${mk}/thicknesses/${tk}/lbPerSqFt`, `${th.label}: pounds per sq ft`, 'num', 'claude', '', { th: tk });
+    }
+  }
+  return f;
+}
+// Sheet costs that are still Claude's estimates (everything else is from Matt's invoices or his say-so).
+const EST = {
+  'baltic-birch/0.118': '$51 a sheet is an estimate.',
+  'baltic-birch/0.25': 'Estimate Matt OK’d.',
+  'baltic-birch/0.354': 'Estimate, between 1/4″ and 1/2″.',
+  'baltic-birch/0.472': 'Estimate Matt OK’d.',
+  'baltic-birch/0.709': 'Estimate Matt OK’d.',
+  'acx/0.703': '$60 a sheet is an estimate: check the receipt.',
+  'poplar-ply/0.472': '80% of 12 mm birch (Matt’s rule).',
+  'mdf/0.25': 'Estimate.', 'mdf/0.5': 'Estimate.', 'mdf/0.75': 'Estimate.',
+};
+
+// The numbers in this file, captured once before any settings are laid over them.
+const DEFAULTS = (() => { const d = {}; for (const fl of pricingFields()) { const v = getPath(fl.path); d[fl.path] = v === undefined && fl.def1 ? 1 : v; } return d; })();
+export const defaultValue = (path) => DEFAULTS[path];
+export const currentValue = (path) => { const v = getPath(path); return v === undefined ? DEFAULTS[path] : v; };
+
+// Today's date in New York, YYYY-MM-DD, so a sale ending "2027-01-31" runs through that whole day in the shop's time.
+export function shopToday(now = new Date()) {
+  try { return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(now); }
+  catch { return now.toISOString().slice(0, 10); }
+}
+// A thickness's sale, if one is running: { off: 0.3, until: '2027-01-31' | '', note }.
+export function activeSale(th, today = shopToday()) {
+  const s = th && th.sale;
+  if (!s || !(s.off > 0)) return null;
+  if (s.from && today < s.from) return null;
+  if (s.until && today > s.until) return null;
+  return s;
+}
+export const saleKey = (mk, tk) => `${mk}/${tk}`;
+
+// Lay saved settings over the defaults: { values: { path: number }, sales: { 'material/thickness': { off, until, from, note } } }.
+// Calling it again with other settings (or none) starts from the defaults each time.
+export function applySettings(s) {
+  const values = (s && s.values) || {}, sales = (s && s.sales) || {};
+  for (const [path, d] of Object.entries(DEFAULTS)) {
+    const v = Object.prototype.hasOwnProperty.call(values, path) ? values[path] : d;
+    if (typeof d === 'boolean' ? typeof v === 'boolean' : Number.isFinite(v)) setPath(path, v);
+  }
+  // Keep the quantity tiers biggest first, the way priceItem looks them up.
+  SHOP.breaks.sort((a, b) => b[0] - a[0]);
+  for (const [mk, m] of Object.entries(MATERIALS)) for (const [tk, th] of Object.entries(m.thicknesses)) {
+    const sl = sales[saleKey(mk, tk)];
+    const off = sl ? Number(sl.off) : 0;
+    if (off > 0 && off < 1) th.sale = { off, until: /^\d{4}-\d{2}-\d{2}$/.test(sl.until || '') ? sl.until : '', from: /^\d{4}-\d{2}-\d{2}$/.test(sl.from || '') ? sl.from : '', note: String(sl.note || '').slice(0, 120) };
+    else delete th.sale;
+  }
+}
+// The quote page calls this once before it prices anything. Falls back to the defaults if the server can't be reached.
+export async function fetchSettings(url = '/api/pricing', ms = 2500) {
+  try {
+    const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctl && setTimeout(() => ctl.abort(), ms);
+    const r = await fetch(url, { signal: ctl && ctl.signal, cache: 'no-store' });
+    if (timer) clearTimeout(timer);
+    if (r.ok) { const s = await r.json(); applySettings(s); return s; }
+  } catch { /* defaults */ }
+  return null;
 }
