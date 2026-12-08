@@ -683,7 +683,7 @@ export function pricingFields() {
     add(g2, `SHOP/breaks/${i}/1`, `Tier ${SHOP.breaks.length - i}: discount`, 'pct', 'claude');
   });
   const g3 = 'Shop time and labor';
-  add(g3, 'SHOP/machineRate', 'Machine rate ($ per hour of cutting)', 'money', 'claude');
+  add(g3, 'SHOP/machineRate', 'Machine rate ($ per hour of cutting)', 'money', 'claude', 'Charged only for estimated cutting minutes. Setup, file checks, handling, and cleanup are separate lines below.');
   add(g3, 'SHOP/setup', 'Setup per simple-shape part', 'money', 'claude', 'Spread over the quantity.');
   add(g3, 'SHOP/fileSetup', 'File check per uploaded drawing', 'money', 'claude', 'Spread over the quantity.');
   add(g3, 'SHOP/handling', 'Handling per piece', 'money', 'claude', 'Sorting and packing.');
@@ -721,8 +721,8 @@ export function pricingFields() {
   for (const [mk, m] of Object.entries(MATERIALS)) {
     const g = `mat:${mk}`;
     add(g, `MATERIALS/${mk}/priceFactor`, 'Price factor (whole material)', 'num', 'matt', '1 = formula price; 1.25 = 25% more.', { def1: true });
-    add(g, `MATERIALS/${mk}/router/ipm`, 'Router feed (ipm)', 'num', 'matt');
-    m.router.passes.forEach(([upTo], i) => add(g, `MATERIALS/${mk}/router/passes/${i}/1`, m.router.passes.length === 1 ? 'Passes' : `Passes up to ${fracLabel(upTo)}`, 'int', 'matt'));
+    add(g, `MATERIALS/${mk}/router/ipm`, 'Profile cut feed (ipm)', 'num', 'matt', 'Cutting outlines and holes through the sheet. Pockets use it too.');
+    m.router.passes.forEach(([upTo], i) => add(g, `MATERIALS/${mk}/router/passes/${i}/1`, m.router.passes.length === 1 ? 'Profile cut passes' : `Profile cut passes, stock up to ${fracLabel(upTo)}`, 'int', 'matt'));
     for (const [tk, th] of Object.entries(m.thicknesses)) {
       const est = EST[`${mk}/${tk}`];
       add(g, `MATERIALS/${mk}/thicknesses/${tk}/cost`, th.label, 'sheet', est ? 'claude' : 'matt', est || '', { th: tk });
