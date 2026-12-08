@@ -1,0 +1,46 @@
+// Prices changed on the admin page (/admin/prices), kept in R2 so nobody has to edit shop/pricing.js to change a number.
+//
+// R2 key settings/pricing.json, schema "hvcnc-pricing/1":
+//   { schema, updated,
+//     values: { '<path>': number | boolean },          only the settings that differ from shop/pricing.js
+//     sales:  { '<material>/<thickness>': { off: 0.3, from: '', until: '2027-01-31', note } },
+//     meta:   { '<path>' | 'sale:<material>/<thickness>': { at, confirmed } },   when it last changed; confirmed = Matt checked it
+//     log:    [{ at, path, from, to }] }                newest first, the last 300 changes
+// Paths are the ones listed by pricingFields() in shop/pricing.js.
+//
+// Every request that prices something (the quote page's /api/pricing, checkout, the admin pages) calls usePricing()
+// first, so the quote page and the server always price from the same numbers.
+import { applySettings } from '../shop/pricing.js';
+
+export const KEY = 'settings/pricing.json';
+export const SCHEMA = 'hvcnc-pricing/1';
+const empty = () => ({ schema: SCHEMA, values: {}, sales: {}, meta: {}, log: [] });
+
+// One copy per Worker instance, re-read from R2 at most every few seconds, so a saved change is live almost at once.
+let cache = null, cachedAt = 0;
+const TTL = 5000;
+
+export async function loadSettings(env, fresh = false) {
+  if (!env || !env.FILES) return empty();
+  if (!fresh && cache && Date.now() - cachedAt < TTL) return cache;
+  const o = await env.FILES.get(KEY);
+  let s = null;
+  try { s = o ? await o.json() : null; } catch { s = null; }
+  cache = { ...empty(), ...(s || {}) };
+  cachedAt = Date.now();
+  return cache;
+}
+export async function saveSettings(env, s) {
+  const out = { ...s, schema: SCHEMA, updated: new Date().toISOString(), log: (s.log || []).slice(0, 300) };
+  await env.FILES.put(KEY, JSON.stringify(out, null, 1), { httpMetadata: { contentType: 'application/json' } });
+  cache = out; cachedAt = Date.now();
+  return out;
+}
+// Load the saved prices and lay them over shop/pricing.js. Returns the settings.
+export async function usePricing(env, fresh = false) {
+  const s = await loadSettings(env, fresh);
+  applySettings(s);
+  return s;
+}
+// What the quote page needs: the values and the sales (not the change log).
+export const publicSettings = (s) => ({ schema: SCHEMA, updated: s.updated || null, values: s.values || {}, sales: s.sales || {} });

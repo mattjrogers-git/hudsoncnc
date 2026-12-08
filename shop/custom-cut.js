@@ -1,6 +1,6 @@
 // Custom Cut page: reads an uploaded drawing (or builds a simple shape), draws it to scale,
 // prices it live from pricing.js, and keeps the order in this browser until checkout.
-import { SHOP, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, maxPocket } from './pricing.js';
+import { SHOP, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, maxPocket, fetchSettings, activeSale } from './pricing.js';
 // Reads "3/16", "1 1/2", "2", or "0.25" as inches.
 function inches(v) {
   const t = String(v || '').trim().replace(/["″]|in(ch(es)?)?$/i, '').trim();
@@ -11,7 +11,12 @@ function inches(v) {
 import { parseDrawing, measure, previewPath, previewParts, UNIT_CHOICES, autoUnitsLabel } from './drawing.js';
 import { parseRequest } from './describe.js';
 
+// Prices changed on the shop's admin page (sheet costs, sales, and the rest). The server checks out with the same
+// numbers. If they can't be loaded, the page prices from the defaults in pricing.js and checkout still re-prices.
+await fetchSettings();
+
 const $ = (id) => document.getElementById(id);
+const saleDate = (d) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
 const money = (n) => '$' + n.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -34,7 +39,7 @@ function renderThicknesses() {
   const m = MATERIALS[state.material];
   const keys = Object.keys(m.thicknesses);
   if (!m.thicknesses[state.thickness]) state.thickness = keys[Math.min(1, keys.length - 1)];
-  $('ths').innerHTML = Object.entries(m.thicknesses).map(([k, t]) => radio('th', k, k === state.thickness, `<span>${t.label}</span>`)).join('');
+  $('ths').innerHTML = Object.entries(m.thicknesses).map(([k, t]) => { const sl = activeSale(t); return radio('th', k, k === state.thickness, `<span>${t.label}</span>${sl ? `<em class="sale">${Math.round(sl.off * 100)}% off</em>` : ''}`); }).join('');
   renderProcs();
   $('mat-blurb').textContent = m.blurb;
   const prevEdge = $('edge').value;
@@ -224,7 +229,8 @@ function update() {
     tick($('p-total'), p.total);
     const next = SHOP.breaks.slice().reverse().find(([b]) => it.qty < b);
     $('p-unit').textContent = `${money(p.unit)} each × ${it.qty}` + (p.discount ? ` · ${Math.round(p.discount * 100)}% off` : '') + (next ? ` · ${next[0]}+ saves ${Math.round(next[1] * 100)}%` : '')
-      + (it.kind !== 'file' && SHOP.drawingFee ? ` · plus ${money(SHOP.drawingFee)} once to draw it` : '');
+      + (it.kind !== 'file' && SHOP.drawingFee ? ` · plus ${money(SHOP.drawingFee)} once to draw it` : '')
+      + (p.sale ? ` · sale price, ${Math.round(p.sale.off * 100)}% off ${MATERIALS[it.material].thicknesses[it.thickness].label.split(' ')[0]} ${MATERIALS[it.material].short.toLowerCase()}${p.sale.until ? ` through ${saleDate(p.sale.until)}` : ''}` : '');
   } else $('p-unit').textContent = '';
 }
 
