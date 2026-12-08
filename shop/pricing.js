@@ -350,9 +350,9 @@ export function normalize(raw) {
   const errors = [];
   const r = raw || {};
   const mat = MATERIALS[r.material];
-  if (!mat) return { ok: false, errors: ['Pick a material.'] };
+  if (!mat || mat.hidden) return { ok: false, errors: ['Pick a material.'] };
   const th = mat.thicknesses[r.thickness];
-  if (!th) return { ok: false, errors: ['Pick a thickness.'] };
+  if (!th || th.hidden) return { ok: false, errors: ['Pick a thickness.'] };
   const kind = r.kind === 'file' ? 'file' : 'shape';
   const color = mat.colors ? (mat.colors.includes(r.color) ? r.color : mat.colors[0]) : '';
   const edge = mat.edges.includes(r.edge) ? r.edge : mat.edges[0];
@@ -746,8 +746,102 @@ const EST = {
 
 // The numbers in this file, captured once before any settings are laid over them.
 const DEFAULTS = (() => { const d = {}; for (const fl of pricingFields()) { const v = getPath(fl.path); d[fl.path] = v === undefined && fl.def1 ? 1 : v; } return d; })();
-export const defaultValue = (path) => DEFAULTS[path];
-export const currentValue = (path) => { const v = getPath(path); return v === undefined ? DEFAULTS[path] : v; };
+// Which materials and thicknesses are in this file. Ones added on the admin page are laid over these.
+const BASE = Object.fromEntries(Object.entries(MATERIALS).map(([mk, m]) => [mk, Object.keys(m.thicknesses)]));
+export const isBuiltIn = (mk, tk) => (tk === undefined ? mk in BASE : !!(BASE[mk] && BASE[mk].includes(tk)));
+// Settings for added materials and thicknesses: their numbers live in their own definitions, so these are their "defaults".
+let ADDED = {};
+export const defaultValue = (path) => (path in DEFAULTS ? DEFAULTS[path] : ADDED[path]);
+export const currentValue = (path) => { const v = getPath(path); return v === undefined ? defaultValue(path) : v; };
+
+// ---------- Materials and thicknesses added on the admin page ----------
+// settings.custom = { materials: { key: material }, thicknesses: { materialKey: { thicknessKey: thickness } } }
+// in the same shape as MATERIALS above; settings.hidden = ['pvc', 'mdf/0.75', ...]: off the quote page, still known to old
+// orders, offcuts, and the batch.
+export const MATERIAL_GROUPS = ['Wood', 'Acrylic', 'Plastic'];
+const clone = (o) => JSON.parse(JSON.stringify(o));
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+// A thickness as stored: the fields the shop uses, checked and rounded.
+export function cleanThickness(t) {
+  if (!t || typeof t !== 'object') return null;
+  const n = (v, lo, hi) => (isNum(+v) && +v >= lo && +v <= hi ? +v : null);
+  // A no-break space between a number and mm, the way the built-in labels are written ("18 mm"), so the label's first word
+  // ("18 mm") stays whole where the cart and cut sheets shorten it.
+  const out = { label: String(t.label || '').trim().replace(/(\d)\s+(mm|in)\b/g, '$1\u00a0$2').slice(0, 40), cost: n(t.cost, 0.01, 1000), maxW: n(t.maxW, 1, 60), maxL: n(t.maxL, 1, 96), lbPerSqFt: n(t.lbPerSqFt, 0.01, 50) };
+  if (!out.label || [out.cost, out.maxW, out.maxL, out.lbPerSqFt].some((v) => v === null)) return null;
+  if (out.maxW > out.maxL) [out.maxW, out.maxL] = [out.maxL, out.maxW];
+  const pf = n(t.pf, 0.1, 10); if (pf !== null && pf !== 1) out.pf = pf;
+  if (t.laser) out.laser = true;
+  if (Array.isArray(t.sheet) && t.sheet.length === 2 && t.sheet.every((v) => n(v, 12, 120) !== null) && !(t.sheet[0] === 48 && t.sheet[1] === 96)) out.sheet = t.sheet.map(Number);
+  if (t.added) out.added = String(t.added).slice(0, 30);
+  return out;
+}
+export function cleanMaterial(m) {
+  if (!m || typeof m !== 'object') return null;
+  const str = (v, n) => String(v || '').trim().slice(0, n);
+  const out = {
+    name: str(m.name, 60), short: str(m.short || m.name, 40), group: MATERIAL_GROUPS.includes(m.group) ? m.group : 'Wood', lead: m.lead === 'order' ? 'order' : 'stock',
+    router: { ipm: isNum(+(m.router && m.router.ipm)) && +m.router.ipm > 0 ? +m.router.ipm : 300, passes: [] },
+    blurb: str(m.blurb, 300), edges: [], tones: [], thicknesses: {}, custom: true,
+  };
+  if (!out.name) return null;
+  const ps = m.router && Array.isArray(m.router.passes) ? m.router.passes : [[0.5, 2], [1, 3]];
+  out.router.passes = ps.filter((p) => Array.isArray(p) && isNum(+p[0]) && isNum(+p[1])).map(([a, b]) => [+a, Math.max(1, Math.round(+b))]).slice(0, 4);
+  if (!out.router.passes.length) out.router.passes = [[1, 2]];
+  out.edges = ['cut', ...(Array.isArray(m.edges) ? m.edges : []).filter((e) => e !== 'cut' && EDGES[e])].filter((e, i, a) => a.indexOf(e) === i);
+  const hex = (v, d) => (/^#[0-9a-f]{6}$/i.test(v || '') ? v : d);
+  out.tones = [hex(m.tones && m.tones[0], '#e6e2da'), hex(m.tones && m.tones[1], '#cfc8bb')];
+  const pf = +m.priceFactor; if (isNum(pf) && pf > 0 && pf !== 1) out.priceFactor = pf;
+  for (const [tk, t] of Object.entries(m.thicknesses || {})) { const c = cleanThickness(t); if (c && /^\d*\.?\d+$/.test(tk)) out.thicknesses[tk] = c; }
+  if (m.added) out.added = String(m.added).slice(0, 30);
+  return out;
+}
+// Back to the materials in this file, then lay the added ones over them.
+function applyCatalog(s) {
+  for (const mk of Object.keys(MATERIALS)) {
+    if (!(mk in BASE)) { delete MATERIALS[mk]; continue; }
+    const m = MATERIALS[mk];
+    delete m.hidden;
+    for (const tk of Object.keys(m.thicknesses)) { if (!BASE[mk].includes(tk)) delete m.thicknesses[tk]; else delete m.thicknesses[tk].hidden; }
+  }
+  const c = (s && s.custom) || {};
+  for (const [mk, def] of Object.entries(c.materials || {})) {
+    if (mk in BASE || !/^[a-z0-9-]{2,40}$/.test(mk)) continue;
+    const m = cleanMaterial(def);
+    if (m && Object.keys(m.thicknesses).length) MATERIALS[mk] = m;
+  }
+  for (const [mk, ths] of Object.entries(c.thicknesses || {})) {
+    const m = MATERIALS[mk];
+    if (!m) continue;
+    for (const [tk, def] of Object.entries(ths || {})) {
+      if (tk in m.thicknesses || !/^\d*\.?\d+$/.test(tk)) continue;
+      const t = cleanThickness(def);
+      if (t) m.thicknesses[tk] = { ...t, custom: true };
+    }
+  }
+  // Keep each material's thicknesses thinnest first, the order the quote page shows them in.
+  for (const m of Object.values(MATERIALS)) m.thicknesses = Object.fromEntries(Object.entries(m.thicknesses).sort((a, b) => parseFloat(a[0]) - parseFloat(b[0])));
+  for (const h of Array.isArray(s && s.hidden) ? s.hidden : []) {
+    const [mk, tk] = String(h).split('/');
+    const m = MATERIALS[mk];
+    if (!m) continue;
+    if (tk === undefined) m.hidden = true; else if (m.thicknesses[tk]) m.thicknesses[tk].hidden = true;
+  }
+  ADDED = {};
+  for (const fl of pricingFields()) if (!(fl.path in DEFAULTS)) { const v = getPath(fl.path); ADDED[fl.path] = v === undefined && fl.def1 ? 1 : v; }
+}
+// What the quote page offers: materials and thicknesses not hidden (a material with every thickness hidden is hidden).
+export const shown = (m) => !!m && !m.hidden && Object.values(m.thicknesses).some((t) => !t.hidden);
+export const shownThicknesses = (m) => Object.entries(m.thicknesses).filter(([, t]) => !t.hidden);
+// A key for a new material ("Hard maple plywood" -> hard-maple-plywood) that isn't taken.
+export function materialKey(name, taken = MATERIALS) {
+  const base = String(name || '').toLowerCase().normalize('NFKD').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32) || 'material';
+  let k = base, i = 2;
+  while (k in taken || k in BASE) k = `${base}-${i++}`;
+  return k;
+}
+// A thickness key is the actual thickness in inches, to 3 places (0.118, 0.709).
+export const thicknessKey = (inches) => String(Math.round(inches * 1000) / 1000);
 
 // Today's date in New York, YYYY-MM-DD, so a sale ending "2027-01-31" runs through that whole day in the shop's time.
 export function shopToday(now = new Date()) {
@@ -766,9 +860,11 @@ export const saleKey = (mk, tk) => `${mk}/${tk}`;
 
 // Lay saved settings over the defaults: { values: { path: number }, sales: { 'material/thickness': { off, until, from, note } } }.
 // Calling it again with other settings (or none) starts from the defaults each time.
+// Also: custom (materials and thicknesses added on the admin page) and hidden (off the quote page).
 export function applySettings(s) {
   const values = (s && s.values) || {}, sales = (s && s.sales) || {};
-  for (const [path, d] of Object.entries(DEFAULTS)) {
+  applyCatalog(s);
+  for (const [path, d] of [...Object.entries(DEFAULTS), ...Object.entries(ADDED)]) {
     const v = Object.prototype.hasOwnProperty.call(values, path) ? values[path] : d;
     if (typeof d === 'boolean' ? typeof v === 'boolean' : Number.isFinite(v)) setPath(path, v);
   }
