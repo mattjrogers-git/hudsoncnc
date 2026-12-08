@@ -1,6 +1,6 @@
 // Custom Cut page: reads an uploaded drawing (or builds a simple shape), draws it to scale,
 // prices it live from pricing.js, and keeps the order in this browser until checkout.
-import { SHOP, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, maxPocket, fetchSettings, activeSale } from './pricing.js';
+import { SHOP, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, maxPocket, fetchSettings, activeSale, shown as offered, shownThicknesses } from './pricing.js';
 // Reads "3/16", "1 1/2", "2", or "0.25" as inches.
 function inches(v) {
   const t = String(v || '').trim().replace(/["″]|in(ch(es)?)?$/i, '').trim();
@@ -23,6 +23,8 @@ const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const KEY = 'hvcnc-cart-v2';
 
 const state = { mode: 'file', material: 'baltic-birch', thickness: '0.25', process: 'router', shape: 'rect', file: null };
+// Start on a material that's offered (one can be hidden on the admin page).
+if (!offered(MATERIALS[state.material])) state.material = Object.keys(MATERIALS).find((k) => offered(MATERIALS[k]));
 const FRAC = { 0.0625: '1/16″', 0.125: '1/8″', 0.1875: '3/16″', 0.25: '1/4″', 0.375: '3/8″', 0.5: '1/2″' };
 const frac = (n) => FRAC[n] || fmtIn(n);
 let cart = [];
@@ -32,14 +34,14 @@ let way = 'pickup';
 // ---------- controls ----------
 const radio = (name, value, checked, inner, cls = '') => `<label class="${cls}"><input type="radio" name="${name}" value="${value}"${checked ? ' checked' : ''}>${inner}</label>`;
 function renderMaterials() {
-  $('mats').innerHTML = Object.entries(MATERIALS).map(([k, m]) => radio('mat', k, k === state.material,
+  $('mats').innerHTML = Object.entries(MATERIALS).filter(([, m]) => offered(m)).map(([k, m]) => radio('mat', k, k === state.material,
     `<i class="sw" style="background:linear-gradient(135deg,${m.tones[0]},${m.tones[1]})"></i><small>${m.group}</small><b>${m.name}</b><span class="lead lead-${m.lead}">${m.lead === 'order' ? '2–3 weeks' : 'In stock'}</span>`, 'cc-mat')).join('');
 }
 function renderThicknesses() {
   const m = MATERIALS[state.material];
-  const keys = Object.keys(m.thicknesses);
-  if (!m.thicknesses[state.thickness]) state.thickness = keys[Math.min(1, keys.length - 1)];
-  $('ths').innerHTML = Object.entries(m.thicknesses).map(([k, t]) => { const sl = activeSale(t); return radio('th', k, k === state.thickness, `<span>${t.label}</span>${sl ? `<em class="sale">${Math.round(sl.off * 100)}% off</em>` : ''}`); }).join('');
+  const keys = shownThicknesses(m).map(([k]) => k);
+  if (!keys.includes(state.thickness)) state.thickness = keys[Math.min(1, keys.length - 1)];
+  $('ths').innerHTML = shownThicknesses(m).map(([k, t]) => { const sl = activeSale(t); return radio('th', k, k === state.thickness, `<span>${t.label}</span>${sl ? `<em class="sale">${Math.round(sl.off * 100)}% off</em>` : ''}`); }).join('');
   renderProcs();
   $('mat-blurb').textContent = m.blurb;
   const prevEdge = $('edge').value;
@@ -473,6 +475,8 @@ function applyAsk() {
   $('ask-fix').hidden = !text;
   if (!text) { $('ask-out').innerHTML = ''; return; }
   const { found, said, missing } = parseRequest(text, MATERIALS);
+  if (found.material && !offered(MATERIALS[found.material])) delete found.material;
+  if (found.thickness && !(found.material || state.material) || (found.thickness && (MATERIALS[found.material || state.material].thicknesses[found.thickness] || {}).hidden)) delete found.thickness;
   if (found.material && found.material !== state.material) {
     state.material = found.material;
     state.process = MATERIALS[found.material].group === 'Acrylic' ? 'laser' : 'router';

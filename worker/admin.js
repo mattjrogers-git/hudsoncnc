@@ -9,11 +9,12 @@
 //   /admin/offcuts          the offcut inventory: view, mark used or discarded, add by hand (?all=1 for old ones)
 //   /admin/offcuts.json     the inventory as stored (R2 offcuts/inventory.json)
 //   /admin/prices           every pricing number: sheet prices, markups, minimum, rates, sales (worker/prices.js)
+//   /admin/prices/add       add a material or a thickness; /admin/prices/remove?key=... removes one you added
 //   /admin/file/<id>        an uploaded drawing, as the customer sent it
 //
 // Sign-in is one password (the ADMIN_PASSWORD secret), kept in a signed cookie for 30 days.
 import { MATERIALS, SHOP, LASER, ROUTER_BITS, describe, fmtFrac, fmtBit, vDepth } from '../shop/pricing.js';
-import { pricesPage, savePrices } from './prices.js';
+import { pricesPage, savePrices, addPage, saveAdd, removePage, saveRemove } from './prices.js';
 import { itemGeometry, layout, toDxf, partSvg, layoutSvg, sheetFor, LAYERS, zonesUsed, ZONES, offcutArea } from './nest.js';
 import { loadInventory, saveInventory, available, keeper, offcutMin, makeOffcut, setStatus, blankSizes, KEEP_WHOLE } from './offcuts.js';
 
@@ -521,6 +522,18 @@ export async function admin(request, env, url) {
       return redirect(`/admin/prices?msg=${encodeURIComponent(res.msg)}`);
     }
     return html(shell('Prices', await pricesPage(env, url, url.searchParams.get('msg') || ''), 'prices'));
+  }
+  if (p === '/admin/prices/add') {
+    if (request.method === 'POST') {
+      const res = await saveAdd(request, env);
+      if (res.error) return html(shell('Add a material', await addPage(env, url, res.error, res.posted), 'prices'), 400);
+      return redirect(res.redirect);
+    }
+    return html(shell('Add a material', await addPage(env, url), 'prices'));
+  }
+  if (p === '/admin/prices/remove') {
+    if (request.method === 'POST') return redirect(`/admin/prices?msg=${encodeURIComponent(await saveRemove(request, env))}`);
+    return html(shell('Remove', await removePage(env, url.searchParams.get('key') || ''), 'prices'));
   }
   if (p === '/admin/offcuts/labels') return offcutLabels(env, (url.searchParams.get('ids') || '').split(',').filter(Boolean).slice(0, 60));
   if (p === '/admin/offcuts/dxf') return offcutDxf(env, url.searchParams.get('id') || '');
