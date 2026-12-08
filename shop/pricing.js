@@ -623,7 +623,9 @@ export function priceCart(rawItems) {
     const n = normalize(raw);
     if (!n.ok) { errors.push(`Part ${i + 1}: ${n.errors.join(' ')}`); return; }
     const p = priceItem(n.item);
-    lines.push({ item: n.item, ...p, text: describe(n.item), lead: MATERIALS[n.item.material].lead });
+    const st = stockState(n.item);
+    if (st === 'out' && STOCK.mode === 'block') { errors.push(`Part ${i + 1}: ${MATERIALS[n.item.material].thicknesses[n.item.thickness].label.split(' ')[0]} ${MATERIALS[n.item.material].short} is out of stock for now. Pick another material or thickness, or ask us for a quote.`); return; }
+    lines.push({ item: n.item, ...p, text: describe(n.item), lead: st === 'out' ? 'order' : MATERIALS[n.item.material].lead, ...(st === 'out' ? { outOfStock: true } : {}) });
     subtotal += p.total; weight += p.weightLb;
   });
   subtotal = round2(subtotal);
@@ -860,10 +862,42 @@ export const saleKey = (mk, tk) => `${mk}/${tk}`;
 
 // Lay saved settings over the defaults: { values: { path: number }, sales: { 'material/thickness': { off, until, from, note } } }.
 // Calling it again with other settings (or none) starts from the defaults each time.
-// Also: custom (materials and thicknesses added on the admin page) and hidden (off the quote page).
+// ---------- Sheet stock (/admin/stock) ----------
+// The server works out, for each tracked material and thickness, how many full sheets are free once open orders take
+// what they need (offcuts first, then full sheets, the way the weekly batch lays them out), and the pieces of the
+// offcuts no open order uses. stock: { mode: 'order' | 'block', avail: { 'material/thickness': { free, offcuts: [[w, h], ...] } } }.
+// A material and thickness with no entry isn't tracked and is always in stock.
+// mode 'order': out of stock shows "Out of stock: 2–3 weeks" and orders take the ordered-in lead time; 'block': it can't be ordered.
+export const STOCK = { mode: 'order' };
+function applyStock(st) {
+  STOCK.mode = st && st.mode === 'block' ? 'block' : 'order';
+  const avail = (st && st.avail) || {};
+  for (const [mk, m] of Object.entries(MATERIALS)) for (const [tk, th] of Object.entries(m.thicknesses)) {
+    const a = avail[`${mk}/${tk}`];
+    if (a && isNum(+a.free)) th.stock = { free: +a.free, offcuts: Array.isArray(a.offcuts) ? a.offcuts.filter((r) => Array.isArray(r) && r.length === 2).slice(0, 200) : [] };
+    else delete th.stock;
+  }
+}
+// Whether a part can be cut from stock: 'in' (or not tracked), or 'out' when no full sheet is free and it doesn't fit in
+// any free offcut (with the bit and a little room around it).
+export function stockState(it) {
+  const th = MATERIALS[it.material] && MATERIALS[it.material].thicknesses[it.thickness];
+  const s = th && th.stock;
+  if (!s || s.free > 0.001) return 'in';
+  if (!(it.width > 0 && it.height > 0)) return thicknessOut(th) ? 'out' : 'in';
+  const room = 1.5, a = Math.min(it.width, it.height) + room, b = Math.max(it.width, it.height) + room;
+  // Every piece has to fit in an offcut, and all of them together in the offcuts they fit in (by area).
+  const fit = s.offcuts.filter(([w, h]) => Math.min(w, h) >= a && Math.max(w, h) >= b);
+  return fit.length && fit.reduce((t, [w, h]) => t + w * h, 0) >= a * b * (it.qty || 1) ? 'in' : 'out';
+}
+// The whole thickness is out: no free sheet and no free offcut big enough to be worth offering (6" x 6").
+export const thicknessOut = (th) => !!(th && th.stock && th.stock.free <= 0.001 && !th.stock.offcuts.some(([w, h]) => Math.min(w, h) >= 6));
+
+// Also: custom (materials and thicknesses added on the admin page), hidden (off the quote page), and stock (above).
 export function applySettings(s) {
   const values = (s && s.values) || {}, sales = (s && s.sales) || {};
   applyCatalog(s);
+  applyStock(s && s.stock);
   for (const [path, d] of [...Object.entries(DEFAULTS), ...Object.entries(ADDED)]) {
     const v = Object.prototype.hasOwnProperty.call(values, path) ? values[path] : d;
     if (typeof d === 'boolean' ? typeof v === 'boolean' : Number.isFinite(v)) setPath(path, v);

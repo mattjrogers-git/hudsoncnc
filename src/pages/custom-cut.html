@@ -45,6 +45,8 @@
 .seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 .seg input:disabled + span { opacity: .4; cursor: not-allowed; }
 .seg em.sale { position: absolute; top: -8px; right: -6px; padding: 3px 7px; border-radius: 999px; background: #c8332b; color: #fff; font: 700 .62rem/1 var(--f-mono); letter-spacing: .04em; font-style: normal; text-transform: uppercase; pointer-events: none; }
+.seg em.sale.out { background: #545c63; }
+.seg input:disabled + span + em.sale.out { opacity: 1; }
 .dims { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .fld { display: grid; gap: 6px; min-width: 0; }
 .fld > span { font: 500 .68rem/1 var(--f-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); }
