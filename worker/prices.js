@@ -55,7 +55,7 @@ const GROUP_NOTES = {
   'Order and markup': 'Material cost is marked up by a sliding amount: the cheap-stock markup up to the first price per square foot, sliding to the expensive-stock markup at the second.',
   'Quantity discounts': 'Off the price of each piece when someone orders this many of one part.',
   'Shop time and labor': 'These turn cutting minutes and handling into dollars.',
-  Machine: 'Speeds and bits the price formula uses to estimate cutting time and spacing. The weekly batch uses the same bits.',
+  Machine: 'Speeds and bits the price formula uses to estimate cutting time and spacing. The weekly batch uses the same bits. Profile cut feeds and passes depend on the material, so they are in each material’s box under Materials.',
   Edges: '',
   Shipping: 'The smallest box that fits every part is used.',
 };
