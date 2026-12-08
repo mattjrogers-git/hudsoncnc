@@ -35,6 +35,11 @@ export const SHOP = {
   // if the length left past it is also under fullSheetStrip, charge the whole sheet. On a 4' x 8': over 36" x 36", over 72" x 36".
   fullWidthStrip: 12,
   fullSheetStrip: 24,
+  // Matt, 2026-12-08: big parts get the quote-policy markup instead of the small-part one, and a full sheet pays at
+  // least fullSheetCutMin for cutting (per piece, since each such part takes its own sheet).
+  fullWidthMarkup: 2.0,      // part charged the sheet's full width (about half a 4x8)
+  fullSheetMarkup: 1.4,      // part charged a whole sheet
+  fullSheetCutMin: 50,
   // When an inside corner or hole is tighter than the main bit can reach, a second, smaller bit finishes it.
   secondTool: 8.0,           // per part: bit change and setup, spread over the quantity
   secondToolTime: 0.3,       // the cut takes 30% longer
@@ -523,7 +528,10 @@ export function priceItem(it, floor = true) {
     else { sqft = (sw * Math.min(sl, longSide + extra)) / 144; sheetUse = 'width'; }
     waste = 0;
   }
-  const material = sqft * th.cost * (1 + waste) * markupFor(th.cost);
+  const markup = sheetUse === 'sheet' ? SHOP.fullSheetMarkup : sheetUse === 'width' ? SHOP.fullWidthMarkup : markupFor(th.cost);
+  let material = sqft * th.cost * (1 + waste) * markup;
+  // A full-width part never pays more for material than a whole sheet would.
+  if (sheetUse === 'width') material = Math.min(material, (sw * sl) / 144 * th.cost * SHOP.fullSheetMarkup);
   // Machine time: every pass around every cut path, slower in hard or thick stock, plus pierces.
   let cutLen, pierces, setupFee;
   let featureMin = 0, carving = false;
@@ -559,7 +567,7 @@ export function priceItem(it, floor = true) {
   const pierceMin = pierces * SHOP.pierceMin;
   const rapidMin = pierces * (Math.hypot(it.width, it.height) / 2) / SHOP.rapidIpm;
   const minutes = cutMin + featureMin + pierceMin + rapidMin;
-  const cutting = minutes * SHOP.machineRate / 60;
+  const cutting = Math.max(minutes * SHOP.machineRate / 60, sheetUse === 'sheet' ? SHOP.fullSheetCutMin : 0);
   // Finishing: cleaning up the cut edge grows with how thick it is; tabs have to be broken out and sanded.
   const cleanup = cutLen * t * SHOP.cleanup + (plan.tabs ? SHOP.tabRemoval : 0);
   const edge = perimeter(it) * EDGES[it.edge].perIn * Math.max(1, t / 0.25);
