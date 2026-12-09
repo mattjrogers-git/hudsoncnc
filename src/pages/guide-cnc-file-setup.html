@@ -46,7 +46,7 @@
     <li><b>Mind the tool.</b><span>The router bit has a diameter, so inside corners come out rounded and slots narrower than the bit cannot be cut. Plan for it, and see <a href="guide-cnc-tolerances.html">tolerances, kerf, and inside corners</a>. For fine detail the <a href="laser.html">laser</a> is the better tool.</span></li>
     <li><b>Use real stock sizes.</b><span>Birch plywood and acrylic come in metric thicknesses even when sold in inches. Draw slots and joints to the thickness of the sheet you order.</span></li>
   </ol>
-  <!-- [NEED FROM MATT: smallest inside radius, narrowest slot, and smallest hole the router and laser hold well, for a "minimum sizes" line in check 6.] -->
+  <p class="rv" style="margin-top:16px"><b>Minimum sizes:</b> on the router, inside corners come out with at least a 1/16″ radius, because the bit is round. The laser cuts much finer detail. <!-- [NEED FROM MATT: narrowest slot and smallest hole the router and laser hold well, if you want figures here] --></p>
 </div></section>
 
 <section class="sec paper" id="layers"><div class="wrap rows">
@@ -57,7 +57,7 @@
       <h2>Separate cutting from engraving</h2>
       <p>Put each kind of cut on its own layer, named plainly: <b>CUT</b> for through cuts, <b>POCKET</b> for recesses, <b>ENGRAVE</b> for lines that mark the surface, and <b>V-CARVE</b> for grooves. Use one color per layer. Pockets and engraving are not cut through, so they should not sit on the same layer as the part outline.</p>
       <p>If a feature has a depth, such as a 6 mm pocket, write it in the layer name or in your order notes. Keep notes, dimensions, and guide lines off the cutting layers, or delete them. Anything left in the file may be cut.</p>
-      <!-- [NEED FROM MATT: how the instant price tool maps layers or colors in an uploaded SVG or DXF to cut-through, pocket, engrave line, and V-carve. Replace the generic layer-naming advice with the exact rule.] -->
+          <p>In our <a href="custom-cut.html">instant price tool</a> you don't need perfect layers: after you upload, the tool lists each shape and you pick cut-through, pocket, engrave line, or V-carve for it. Clean layers still make that step faster and help when you send a file for a quote.</p>
     </div>
   </article>
 </div></section>

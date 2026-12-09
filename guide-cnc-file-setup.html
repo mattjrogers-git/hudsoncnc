@@ -1,0 +1,208 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Prepare a DXF or SVG for CNC Cutting | Hudson Valley CNC</title>
+<meta name="description" content="How to prepare a DXF or SVG for CNC cutting: closed paths, scale, text to outlines, layers, and exports from Inkscape, Illustrator, Fusion 360, and more.">
+<link rel="icon" href="badge.svg">
+<link rel="canonical" href="https://hudsoncnc.com/guide-cnc-file-setup">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Hudson Valley CNC">
+<meta property="og:title" content="Prepare a DXF or SVG for CNC Cutting | Hudson Valley CNC">
+<meta property="og:description" content="How to prepare a DXF or SVG for CNC cutting: closed paths, scale, text to outlines, layers, and exports from Inkscape, Illustrator, Fusion 360, and more.">
+<meta property="og:url" content="https://hudsoncnc.com/guide-cnc-file-setup">
+<meta property="og:image" content="https://hudsoncnc.com/img/mh-cutfile-sheet.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"LocalBusiness","@id":"https://hudsoncnc.com/#business","name":"Hudson Valley CNC","description":"Industrial CNC routing, laser cutting and engraving, signs, wall panels, displays, production runs, and finishing in New Paltz, NY.","url":"https://hudsoncnc.com/","telephone":"+1-845-384-2994","email":"hudsonvalleycnc@gmail.com","image":"https://hudsoncnc.com/img/machine-cutting.jpg","logo":"https://hudsoncnc.com/badge.svg","address":{"@type":"PostalAddress","streetAddress":"30 Crispell Lane","addressLocality":"New Paltz","addressRegion":"NY","postalCode":"12561","addressCountry":"US"},"areaServed":[{"@type":"AdministrativeArea","name":"Ulster County, NY"},{"@type":"AdministrativeArea","name":"Dutchess County, NY"},{"@type":"AdministrativeArea","name":"Orange County, NY"},{"@type":"AdministrativeArea","name":"Westchester County, NY"},{"@type":"AdministrativeArea","name":"Greene County, NY"},{"@type":"AdministrativeArea","name":"Columbia County, NY"},{"@type":"City","name":"New York, NY"}],"parentOrganization":{"@type":"Organization","name":"Clean Air Woodworks","legalName":"Clean Air Yurts and Woodworks LLC","foundingDate":"2011"},"foundingDate":"2023","knowsAbout":["CNC routing","Laser cutting","Laser engraving","Sign making","Wall panels","Retail displays","Set fabrication","Furniture making"]},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://hudsoncnc.com/"},{"@type":"ListItem","position":2,"name":"Prepare a DXF or SVG for CNC Cutting","item":"https://hudsoncnc.com/guide-cnc-file-setup"}]},{"@type":"FAQPage","@id":"https://hudsoncnc.com/guide-cnc-file-setup#faq","mainEntity":[{"@type":"Question","name":"Should I send a DXF or an SVG?","acceptedAnswer":{"@type":"Answer","text":"Either works in the instant price tool . Use DXF for engineered parts with exact dimensions, and SVG for artwork from Inkscape, Illustrator, or Affinity. Whichever you pick, draw at full size and state the units."}},{"@type":"Question","name":"My file has text. Do I need to convert it?","acceptedAnswer":{"@type":"Answer","text":"Yes. Convert text to outlines or curves so the shapes travel with the file. Otherwise a missing font will be swapped out and the letters will change."}},{"@type":"Question","name":"What happens if my file has open paths or overlapping lines?","acceptedAnswer":{"@type":"Answer","text":"We check every file before cutting and will tell you what we find. Open paths and duplicates are the usual problems, and fixing them up front avoids a delay."}},{"@type":"Question","name":"I only have a sketch or a photo. Can you still cut it?","acceptedAnswer":{"@type":"Answer","text":"Yes. We can turn sketches into cut files for bigger jobs. Send it for a quote , with dimensions if you have them."}}]}]}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..800&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="site.css">
+<style>
+.fs-toc { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.fs-toc a { display: inline-block; font: 500 .8rem/1 var(--f-mono); padding: 10px 14px; border: 1px solid var(--rule-2); border-radius: 999px; background: #fff; color: var(--ink); text-decoration: none; }
+.fs-toc a:hover { border-color: var(--ink); }
+.fs-steps { counter-reset: fs; list-style: none; margin: 0; padding: 0; display: grid; gap: 0; border-top: 1px solid var(--ink); }
+.fs-steps li { counter-increment: fs; display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 4px 16px; padding: 22px 0; border-bottom: 1px solid var(--rule-2); }
+.fs-steps li::before { content: counter(fs, decimal-leading-zero); font: 500 .85rem/1.6 var(--f-mono); color: var(--accent); grid-row: 1 / span 2; }
+.fs-steps b { font-size: 1.15rem; letter-spacing: -0.01em; }
+.fs-steps span { color: var(--ink-2); line-height: 1.6; }
+.fs-apps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.fs-app { background: #fff; border: 1px solid var(--rule-2); border-radius: 18px; padding: clamp(20px, 2.6vw, 28px); display: grid; gap: 10px; align-content: start; min-width: 0; }
+.fs-app h3 { font-size: 1.3rem; letter-spacing: -0.02em; }
+.fs-app ol { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; color: var(--ink-2); font-size: .95rem; line-height: 1.5; }
+.fs-app ol b { color: var(--ink); font-weight: 600; }
+@media (max-width: 1100px) { .fs-apps { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) { .fs-steps li { grid-template-columns: 36px minmax(0, 1fr); gap: 4px 10px; } }
+</style>
+</head>
+<body>
+<div class="util"><div class="wrap"><span>CNC routing · laser · fabrication · finishing</span><span>30 Crispell Lane, New Paltz, NY</span><span>Serving the Hudson Valley to New York City</span><span><b class="mono">845-384-2994</b></span></div></div>
+
+<header class="head" id="top">
+  <div class="wrap">
+    <a class="brand" href="./" aria-label="Hudson Valley CNC home"><img src="badge.svg" alt="" width="46" height="46"><div><b>Hudson Valley CNC</b><span>Precision CNC · New Paltz, NY</span></div></a>
+    <nav class="nav" id="nav" aria-label="Main">
+      <div>
+        <button type="button" aria-haspopup="true">Capabilities <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
+        <div class="mega"><div class="wrap">
+          <a href="services#routing"><b>CNC routing and carving</b><span>Full 5′ × 10′ sheets, 3D relief, 4th-axis rotary.</span></a>
+          <a href="laser"><b>Laser cutting and engraving</b><span>100W CO2, 39″ × 31″ bed, wood, acrylic, leather.</span></a>
+          <a href="services#signs"><b>Signs and wayfinding</b><span>Carved HDU, hardwood, and two-color HDPE.</span></a>
+          <a href="panels"><b>Wall panels and architectural</b><span>Parametric, acoustic, and carved panels.</span></a>
+          <a href="services#displays"><b>Displays and production runs</b><span>Retail displays, demo kits, crates, parts at volume.</span></a>
+          <a href="services#fabrication"><b>Finishing and assembly</b><span>Sanding, paint, sealing, hardware, welding.</span></a>
+          <a href="woodworking"><b>Furniture and millwork</b><span>Tables, islands, and bars by Clean Air Woodworks.</span></a>
+          <a href="services#materials"><b>Materials we cut</b><span>Hardwoods, plywood, MDF, plastics, composites, aluminum.</span></a>
+          <a class="feat" href="./#story"><img src="img/machine-cutting-sm.jpg" alt="" loading="lazy"><div><b>How a part gets made</b><span>Watch a plaque go from drawing to finished piece.</span></div></a>
+        </div></div>
+      </div>
+      <div>
+        <button type="button" aria-haspopup="true">Industries <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
+        <div class="mega"><div class="wrap">
+          <a href="brands"><b>Product brands and retail</b><span>Point-of-purchase displays, demo kits, trade-show builds.</span></a>
+          <a href="film-tv"><b>Film, TV, and live events</b><span>Flats, props, faux finishes, signage on deadline.</span></a>
+          <a href="panels"><b>Architects and designers</b><span>Panels, screens, fixtures, and millwork to drawings.</span></a>
+          <a href="contractors"><b>Contractors and builders</b><span>Cut and drilled panels, trim, curved forms.</span></a>
+          <a href="artists"><b>Artists and makers</b><span>Relief carving, molds, editions, scale models.</span></a>
+          <a href="projects#community"><b>Towns, parks, and institutions</b><span>Trail signs, plaques, donor walls.</span></a>
+          <a class="feat" href="bison-deck-display"><img src="img/bison-deck-shop-sm.jpg" alt="" loading="lazy"><div><b>10,000+ pieces for DAP</b><span>Retail and sales displays since 2020.</span></div></a>
+        </div></div>
+      </div>
+      <div><a href="projects">Work</a></div>
+      <div><a href="woodworking">Woodworking</a></div>
+      <div><a href="about">About</a></div>
+      <div class="m-cta"><a class="btn" href="custom-cut">Instant price tool <span class="arr">→</span></a><a class="btn light" href="contact">Start a project</a></div>
+    </nav>
+    <div class="cta"><span class="phone">845-384-2994</span><a class="btn" href="contact">Start a project</a><a class="btn q-btn" href="custom-cut"><span class="l">Instant price tool</span><span class="s">Price</span> <span class="arr">→</span></a><button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav" id="menu-btn">Menu</button></div>
+  </div>
+</header>
+
+
+<main>
+<section class="page-hero ihero">
+  <div class="wrap">
+    <div class="copy">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="./">Hudson Valley CNC</a><i>/</i><a href="cut-to-size">Cut to size</a><i>/</i><span>File setup guide</span></nav>
+      <h1>How to prepare a DXF or SVG for CNC cutting.</h1>
+    </div>
+    <div class="side">
+      <p class="lede">A cuttable file is a set of clean, closed outlines drawn at true size. This guide covers the seven checks that fix most problems, then the export steps for Inkscape, Illustrator, Fusion 360, SketchUp, and Affinity.</p>
+      <ul class="fs-toc"><li><a href="#checks">The checks</a></li><li><a href="#layers">Layers</a></li><li><a href="#export">Export by program</a></li><li><a href="#faq">FAQ</a></li></ul>
+      <div class="actions"><a class="btn" href="custom-cut">Upload a file for a price <span class="arr">→</span></a><a class="btn light" href="contact">Send a sketch instead</a></div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="checks"><div class="wrap">
+  <div class="sec-head rv"><div><span class="eyebrow">Before you export</span><h2>Seven checks for a cuttable file</h2></div><p class="lede">Do these in your design program. A file that passes all seven rarely needs a call from us.</p></div>
+  <ol class="fs-steps rv">
+    <li><b>Close every path.</b><span>A cut line with a gap cannot be told from a line that is meant to stay open, so the toolpath may skip it. Join end points, or use the program's close-path command. If the shape fills with color, it is closed.</span></li>
+    <li><b>Draw at true size, in known units.</b><span>Make a 1:1 drawing and set the document to inches or millimeters. Do not scale in the export step. Measure one dimension in the exported file, and tell us the overall width and height in your order notes.</span></li>
+    <li><b>Turn text into outlines.</b><span>Fonts do not travel with a file, and a font we do not have is replaced. Convert text to curves or outlines before you export. Stencil letters need bridges, so the centers of O, A, and B do not fall out.</span></li>
+    <li><b>Remove duplicates and overlaps.</b><span>Two lines on top of each other are cut twice, which burns edges and doubles the time. Merge overlapping shapes into one outline, and delete stray points and tiny scraps.</span></li>
+    <li><b>Show the inside and the outside.</b><span>For each part, the outer outline is the edge and any outline inside it is a hole. Keep holes inside their parts, and do not draw a part's outline twice.</span></li>
+    <li><b>Mind the tool.</b><span>The router bit has a diameter, so inside corners come out rounded and slots narrower than the bit cannot be cut. Plan for it, and see <a href="guide-cnc-tolerances">tolerances, kerf, and inside corners</a>. For fine detail the <a href="laser">laser</a> is the better tool.</span></li>
+    <li><b>Use real stock sizes.</b><span>Birch plywood and acrylic come in metric thicknesses even when sold in inches. Draw slots and joints to the thickness of the sheet you order.</span></li>
+  </ol>
+  <p class="rv" style="margin-top:16px"><b>Minimum sizes:</b> on the router, inside corners come out with at least a 1/16″ radius, because the bit is round. The laser cuts much finer detail. <!-- [NEED FROM MATT: narrowest slot and smallest hole the router and laser hold well, if you want figures here] --></p>
+</div></section>
+
+<section class="sec paper" id="layers"><div class="wrap rows">
+  <article class="row rv">
+    <figure class="media"><img width="1422" height="1409" src="img/mh-cutfile-sheet.jpg" srcset="img/mh-cutfile-sheet-sm.jpg 800w, img/mh-cutfile-sheet.jpg 1422w" sizes="(max-width: 860px) 100vw, 50vw" alt="A cut file with parts laid out on a sheet, with separate colors for different operations" loading="lazy"><figcaption>A cut file with one color per operation</figcaption></figure>
+    <div class="copy">
+      <span class="eyebrow">Layers and operations</span>
+      <h2>Separate cutting from engraving</h2>
+      <p>Put each kind of cut on its own layer, named plainly: <b>CUT</b> for through cuts, <b>POCKET</b> for recesses, <b>ENGRAVE</b> for lines that mark the surface, and <b>V-CARVE</b> for grooves. Use one color per layer. Pockets and engraving are not cut through, so they should not sit on the same layer as the part outline.</p>
+      <p>If a feature has a depth, such as a 6 mm pocket, write it in the layer name or in your order notes. Keep notes, dimensions, and guide lines off the cutting layers, or delete them. Anything left in the file may be cut.</p>
+          <p>In our <a href="custom-cut">instant price tool</a> you don't need perfect layers: after you upload, the tool lists each shape and you pick cut-through, pocket, engrave line, or V-carve for it. Clean layers still make that step faster and help when you send a file for a quote.</p>
+    </div>
+  </article>
+</div></section>
+
+<section class="sec" id="export"><div class="wrap">
+  <div class="sec-head rv"><div><span class="eyebrow">Export steps</span><h2>Export a DXF or SVG from your program</h2></div><p class="lede">Menu names change between versions, so treat these as a guide. SVG is fine for flat artwork. DXF is better when exact dimensions matter.</p></div>
+  <div class="fs-apps rv">
+    <div class="fs-app"><h3>Inkscape</h3><ol>
+      <li>Set units in <b>Document Properties</b> and draw at 1:1.</li>
+      <li>Select text and choose <b>Path → Object to Path</b>.</li>
+      <li>Use <b>Path → Union</b> for overlapping shapes and <b>Combine</b> to make holes.</li>
+      <li><b>Save As</b> Plain SVG, or choose the AutoCAD DXF R14 type for DXF.</li></ol></div>
+    <div class="fs-app"><h3>Adobe Illustrator</h3><ol>
+      <li>Check that the artboard and units are real size, not scaled.</li>
+      <li>Select text and choose <b>Type → Create Outlines</b>.</li>
+      <li>Use <b>Object → Path → Outline Stroke</b> if a stroke's width is part of the shape.</li>
+      <li><b>File → Save As</b> SVG, or <b>Export As</b> DXF, and keep the scale at 1:1.</li></ol></div>
+    <div class="fs-app"><h3>Fusion 360</h3><ol>
+      <li>Sketch the flat profile on a plane, or project a part face into a sketch.</li>
+      <li>Check that every profile in the sketch is closed.</li>
+      <li>In the browser, right-click the sketch and choose <b>Save as DXF</b>.</li>
+      <li>Open the DXF once to confirm the size before sending it.</li></ol></div>
+    <div class="fs-app"><h3>SketchUp</h3><ol>
+      <li>Look straight at the face, with <b>Parallel Projection</b> on.</li>
+      <li>In SketchUp Pro, use <b>File → Export → 2D Graphic</b> and choose DXF.</li>
+      <li>In the export options, set the scale to full size (1:1).</li>
+      <li>No 2D export? <a href="contact">Send the .skp file</a> and we will pull the parts out.</li></ol></div>
+    <div class="fs-app"><h3>Affinity Designer</h3><ol>
+      <li>Use real-size document units and draw at 1:1.</li>
+      <li>Select text and choose <b>Layer → Convert to Curves</b>.</li>
+      <li>Choose <b>File → Export</b>, then SVG.</li>
+      <li>Turn on the option to export text as curves, and keep the scale at 100%.</li></ol></div>
+    <div class="fs-app"><h3>Something else, or a sketch</h3><ol>
+      <li>Export a PDF or DXF from any vector tool.</li>
+      <li>Send a photo or dimensioned sketch if you do not have a file.</li>
+      <li>We can <a href="contact">turn it into a cut file</a>, and we will confirm the dimensions with you.</li>
+      <li>Then <a href="custom-cut">price it online</a>, or ask for a quote.</li></ol></div>
+  </div>
+</div></section>
+
+<section class="sec paper" id="faq"><div class="wrap">
+  <div class="sec-head rv"><div><span class="eyebrow">Questions</span><h2>CNC file setup FAQ</h2></div></div>
+  <div class="qa rv">
+    <details open><summary>Should I send a DXF or an SVG?</summary><div><p>Either works in the <a href="custom-cut">instant price tool</a>. Use DXF for engineered parts with exact dimensions, and SVG for artwork from Inkscape, Illustrator, or Affinity. Whichever you pick, draw at full size and state the units.</p></div></details>
+    <details><summary>My file has text. Do I need to convert it?</summary><div><p>Yes. Convert text to outlines or curves so the shapes travel with the file. Otherwise a missing font will be swapped out and the letters will change.</p></div></details>
+    <details><summary>What happens if my file has open paths or overlapping lines?</summary><div><p>We check every file before cutting and will tell you what we find. Open paths and duplicates are the usual problems, and fixing them up front avoids a delay.</p></div></details>
+    <details><summary>I only have a sketch or a photo. Can you still cut it?</summary><div><p>Yes. We can turn sketches into cut files for bigger jobs. <a href="contact">Send it for a quote</a>, with dimensions if you have them.</p></div></details>
+  </div>
+  <p class="rv" style="margin-top:24px">More guides: <a class="link" href="guide-cnc-tolerances">CNC tolerances <span>→</span></a> · <a class="link" href="guide-laser-vs-cnc-router">Laser vs router <span>→</span></a> · <a class="link" href="cut-to-size">All cut-to-size materials <span>→</span></a></p>
+</div></section>
+
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[
+{"@type":"Question","name":"Should I send a DXF or an SVG?","acceptedAnswer":{"@type":"Answer","text":"Either works in the instant price tool. Use DXF for engineered parts with exact dimensions, and SVG for artwork from Inkscape, Illustrator, or Affinity. Whichever you pick, draw at full size and state the units."}},
+{"@type":"Question","name":"My file has text. Do I need to convert it?","acceptedAnswer":{"@type":"Answer","text":"Yes. Convert text to outlines or curves so the shapes travel with the file. Otherwise a missing font will be swapped out and the letters will change."}},
+{"@type":"Question","name":"What happens if my file has open paths or overlapping lines?","acceptedAnswer":{"@type":"Answer","text":"We check every file before cutting and will tell you what we find. Open paths and duplicates are the usual problems, and fixing them up front avoids a delay."}},
+{"@type":"Question","name":"I only have a sketch or a photo. Can you still cut it?","acceptedAnswer":{"@type":"Answer","text":"Yes. We can turn sketches into cut files for bigger jobs. Send it for a quote, with dimensions if you have them."}}
+]}
+</script>
+
+<section class="band" id="start" data-carve="band">
+  <canvas aria-hidden="true"></canvas>
+  <span class="hint">Carve the panel</span>
+  <div class="wrap">
+    <h2>File ready? Get a price.</h2>
+    <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center"><a class="btn" href="custom-cut">Get an instant price <span class="arr">→</span></a><span class="phone">845-384-2994</span></div>
+  </div>
+</section>
+</main>
+
+<footer class="foot"><div class="wrap">
+  <div class="top">
+    <div><img src="badge.svg" alt="Hudson Valley CNC badge" width="84" height="84"><p>Industrial CNC routing, laser cutting, and fabrication on Crispell Lane, under the Shawangunk Ridge. A division of Clean Air Woodworks.</p></div>
+    <div><h4>Capabilities</h4><ul><li><a href="services#routing">CNC routing</a></li><li><a href="laser">Laser</a></li><li><a href="services#signs">Signs</a></li><li><a href="panels">Wall panels</a></li><li><a href="services#displays">Production runs</a></li><li><a href="woodworking">Furniture</a></li><li><a href="cut-to-size">Parts cut to size</a></li><li><a href="custom-cut">Instant price tool</a></li></ul></div>
+    <div><h4>Company</h4><ul><li><a href="projects">Work</a></li><li><a href="./#industries">Industries</a></li><li><a href="woodworking">Clean Air Woodworks</a></li><li><a href="about">About and history</a></li><li><a href="faq">FAQ</a></li><li><a href="contact">Start a project</a></li></ul></div>
+    <div><h4>Visit</h4><ul><li>30 Crispell Lane</li><li>New Paltz, NY 12561</li><li class="mono">845-384-2994</li><li>hudsonvalleycnc@gmail.com</li><li>Visits by appointment</li></ul></div>
+  </div>
+  <div class="fine"><span>© Hudson Valley CNC, a division of Clean Air Woodworks (Clean Air Yurts and Woodworks LLC)</span><span>New Paltz, New York</span></div>
+</div></footer>
+
+<div class="peek" aria-hidden="true"><img alt=""></div>
+<div class="em hide" aria-hidden="true"><div class="ring"></div><div class="tool"><div class="shank"></div><div class="flutes"></div></div></div>
+
+<script src="site.js"></script>
+
+
+<script data-goatcounter="https://hudsonvalleycnc.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+</body>
+</html>
