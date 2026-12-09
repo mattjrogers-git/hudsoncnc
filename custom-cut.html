@@ -60,6 +60,9 @@
 .seg input:checked + span { background: var(--ink); color: #fff; border-color: var(--ink); }
 .seg input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
 .seg input:disabled + span { opacity: .4; cursor: not-allowed; }
+.seg em.sale { position: absolute; top: -8px; right: -6px; padding: 3px 7px; border-radius: 999px; background: #c8332b; color: #fff; font: 700 .62rem/1 var(--f-mono); letter-spacing: .04em; font-style: normal; text-transform: uppercase; pointer-events: none; }
+.seg em.sale.out { background: #545c63; }
+.seg input:disabled + span + em.sale.out { opacity: 1; }
 .dims { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
 .fld { display: grid; gap: 6px; min-width: 0; }
 .fld > span { font: 500 .68rem/1 var(--f-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-3); }
@@ -465,7 +468,7 @@
 <footer class="foot"><div class="wrap">
   <div class="top">
     <div><img src="badge.svg" alt="Hudson Valley CNC badge" width="84" height="84"><p>Industrial CNC routing, laser cutting, and fabrication on Crispell Lane, under the Shawangunk Ridge. A division of Clean Air Woodworks.</p></div>
-    <div><h4>Capabilities</h4><ul><li><a href="services#routing">CNC routing</a></li><li><a href="laser">Laser</a></li><li><a href="services#signs">Signs</a></li><li><a href="panels">Wall panels</a></li><li><a href="services#displays">Production runs</a></li><li><a href="woodworking">Furniture</a></li><li><a href="custom-cut">Instant price tool</a></li></ul></div>
+    <div><h4>Capabilities</h4><ul><li><a href="services#routing">CNC routing</a></li><li><a href="laser">Laser</a></li><li><a href="services#signs">Signs</a></li><li><a href="panels">Wall panels</a></li><li><a href="services#displays">Production runs</a></li><li><a href="woodworking">Furniture</a></li><li><a href="cut-to-size">Parts cut to size</a></li><li><a href="custom-cut">Instant price tool</a></li></ul></div>
     <div><h4>Company</h4><ul><li><a href="projects">Work</a></li><li><a href="./#industries">Industries</a></li><li><a href="woodworking">Clean Air Woodworks</a></li><li><a href="about">About and history</a></li><li><a href="faq">FAQ</a></li><li><a href="contact">Start a project</a></li></ul></div>
     <div><h4>Visit</h4><ul><li>30 Crispell Lane</li><li>New Paltz, NY 12561</li><li class="mono">845-384-2994</li><li>hudsonvalleycnc@gmail.com</li><li>Visits by appointment</li></ul></div>
   </div>

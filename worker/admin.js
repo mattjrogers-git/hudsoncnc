@@ -8,10 +8,16 @@
 //   /admin/batch/cut        "Mark all cut": ticks the group's parts, uses up its offcuts, and stores the new ones
 //   /admin/offcuts          the offcut inventory: view, mark used or discarded, add by hand (?all=1 for old ones)
 //   /admin/offcuts.json     the inventory as stored (R2 offcuts/inventory.json)
+//   /admin/prices           every pricing number: sheet prices, markups, minimum, rates, sales (worker/prices.js)
+//   /admin/prices/add       add a material or a thickness; /admin/prices/remove?key=... removes one you added
+//   /admin/stock            full sheets on the shelf per material and thickness, what open orders need, and what's free
 //   /admin/file/<id>        an uploaded drawing, as the customer sent it
 //
 // Sign-in is one password (the ADMIN_PASSWORD secret), kept in a signed cookie for 30 days.
-import { MATERIALS, SHOP, LASER, describe, fmtFrac, fmtBit, vDepth } from '../shop/pricing.js';
+import { MATERIALS, SHOP, LASER, ROUTER_BITS, describe, fmtFrac, fmtBit, vDepth, sheetSqFt, shown } from '../shop/pricing.js';
+import { pricesPage, savePrices, addPage, saveAdd, removePage, saveRemove } from './prices.js';
+import { loadStock, saveStock, quarter } from './stock.js';
+import { usePricing } from './settings.js';
 import { itemGeometry, layout, toDxf, partSvg, layoutSvg, sheetFor, LAYERS, zonesUsed, ZONES, offcutArea } from './nest.js';
 import { loadInventory, saveInventory, available, keeper, offcutMin, makeOffcut, setStatus, blankSizes, KEEP_WHOLE } from './offcuts.js';
 
@@ -118,7 +124,7 @@ textarea{min-height:70px}label{display:grid;gap:4px;font-size:13px;color:#545c63
 
 function shell(title, body, on = '') {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} · HVCNC orders</title><style>${CSS}</style></head><body>
-<header><b>Hudson Valley CNC · Orders</b><a href="/admin" class="${on === 'orders' ? 'on' : ''}">Open orders</a><a href="/admin?all=1" class="${on === 'all' ? 'on' : ''}">All orders</a><a href="/admin/batch" class="${on === 'batch' ? 'on' : ''}">Weekly batch</a><a href="/admin/offcuts" class="${on === 'offcuts' ? 'on' : ''}">Offcuts</a><a href="/admin/logout">Sign out</a></header>
+<header><b>Hudson Valley CNC · Orders</b><a href="/admin" class="${on === 'orders' ? 'on' : ''}">Open orders</a><a href="/admin?all=1" class="${on === 'all' ? 'on' : ''}">All orders</a><a href="/admin/batch" class="${on === 'batch' ? 'on' : ''}">Weekly batch</a><a href="/admin/offcuts" class="${on === 'offcuts' ? 'on' : ''}">Offcuts</a><a href="/admin/stock" class="${on === 'stock' ? 'on' : ''}">Stock</a><a href="/admin/prices" class="${on === 'prices' ? 'on' : ''}">Prices</a><a href="/admin/logout">Sign out</a></header>
 <main>${body}</main></body></html>`;
 }
 function loginPage(msg = '', next = '/admin') {
@@ -223,8 +229,8 @@ async function saveOrderForm(request, env, o) {
 
 // ---------- weekly batch ----------
 const groupKey = (it) => `${it.material}~${it.thickness}~${it.process || 'router'}`;
-async function openGroups(env) {
-  const orders = (await listOrders(env)).filter((o) => o.status === 'new');
+async function openGroups(env, statuses = ['new']) {
+  const orders = (await listOrders(env)).filter((o) => statuses.includes(o.status));
   const groups = new Map();
   for (const o of orders) o.lines.forEach((l, i) => {
     if (l.cut) return;
@@ -254,6 +260,122 @@ async function groupLayout(env, g, inv) {
   lay.zones = !sh.laser;
   return { lay, missing, sh };
 }
+// ---------- sheet stock ----------
+// What a group takes from stock: router groups, the full sheets their layout uses (offcuts go first, so those aren't
+// counted); laser groups, their parts' area plus nesting waste, as a share of one stock sheet, to the next quarter sheet.
+function sheetsUsed(g, lay) {
+  const th = MATERIALS[g.item.material].thicknesses[g.item.thickness];
+  if ((g.item.process || 'router') === 'laser') {
+    const area = g.entries.reduce((t, e) => t + (e.l.item.width || 0) * (e.l.item.height || 0) * (e.l.item.qty || 1), 0);
+    return Math.ceil(area * (1 + SHOP.waste) / (sheetSqFt(th) * 144) * 4) / 4;
+  }
+  return lay.sheets.filter((x) => !x.offcut).length;
+}
+// The rectangles a stock offcut can still give: the whole piece, or for a shaped one (the rest of a sheet) the full-width
+// part above its cutouts and, when the cutouts all sit on the left, the full-length strip to their right.
+function offcutRects(o) {
+  const cut = Array.isArray(o.cutouts) ? o.cutouts : [];
+  if (!cut.length) return [[o.xIn, o.yIn]];
+  const top = Math.max(...cut.map((c) => c[1] + c[3])), right = Math.max(...cut.map((c) => c[0] + c[2]));
+  const out = [[o.xIn, Math.max(0, o.yIn - top)]];
+  if (cut.every((c) => c[0] < 0.01)) out.push([Math.max(0, o.xIn - right), o.yIn]);
+  return out.filter(([w, h]) => w >= 3 && h >= 3);
+}
+// Work out what's free for every tracked material and thickness: open orders (paid and waiting to cut, or on hold) are
+// laid out the way the weekly batch will cut them, offcuts first. Saves stock.avail, which the quote page reads.
+export async function recomputeStock(env) {
+  if (!env.FILES) return null;
+  await usePricing(env, true);
+  const st = await loadStock(env, true);
+  if (!Object.keys(st.counts || {}).length) return st;   // nothing tracked: nothing to work out
+  const inv = await loadInventory(env);
+  const groups = await openGroups(env, ['new', 'hold']);
+  const need = {}, usedOffcuts = new Set();
+  for (const g of groups) {
+    const k = `${g.item.material}/${g.item.thickness}`;
+    if (!MATERIALS[g.item.material] || !MATERIALS[g.item.material].thicknesses[g.item.thickness]) continue;
+    const { lay } = await groupLayout(env, g, inv);
+    lay.sheets.forEach((x) => { if (x.offcut) usedOffcuts.add(x.offcut); });
+    need[k] = (need[k] || 0) + sheetsUsed(g, lay);
+  }
+  const avail = {};
+  for (const [k, count] of Object.entries(st.counts || {})) {
+    const [mk, tk] = k.split('/');
+    const free = quarter((+count || 0) - (need[k] || 0));
+    const offcuts = available(inv, mk, tk).filter((o) => !usedOffcuts.has(o.id)).flatMap(offcutRects).map(([w, h]) => [Math.round(w * 8) / 8, Math.round(h * 8) / 8]);
+    avail[k] = { free, reserved: quarter(need[k] || 0), offcuts };
+  }
+  const next = await saveStock(env, { ...st, avail, need: Object.fromEntries(Object.entries(need).map(([k, v]) => [k, quarter(v)])) });
+  await usePricing(env, true);
+  return next;
+}
+// Recompute without letting a problem stop the page that triggered it.
+export const refreshStock = (env) => recomputeStock(env).catch((e) => console.log('stock', e && e.message));
+
+async function stockPage(env, msg = '') {
+  const st = await loadStock(env, true);
+  const inv = await loadInventory(env);
+  const need = st.need || {};
+  const rows = Object.entries(MATERIALS).map(([mk, m]) => Object.entries(m.thicknesses).map(([tk, th]) => {
+    const k = `${mk}/${tk}`, tracked = k in (st.counts || {}), a = (st.avail || {})[k] || {};
+    const offs = available(inv, mk, tk), offArea = offs.reduce((t, o) => t + offcutArea(o), 0) / 144;
+    const free = tracked ? a.free ?? st.counts[k] : null;
+    const out = tracked && free <= 0.001 && !(a.offcuts || []).some(([w, h]) => Math.min(w, h) >= 6);
+    const state = !tracked ? '<span class="muted">Not tracked: always in stock</span>' : out ? `<span class="pill s-cancelled">Out of stock</span><div class="muted">${st.mode === 'block' ? 'Can’t be ordered' : 'Orders show 2–3 weeks'}</div>` : free <= 0.001 ? '<span class="pill s-hold">Offcuts only</span><div class="muted">Parts that fit a free offcut</div>' : free < 1 ? '<span class="pill s-hold">Low</span>' : '<span class="pill s-ready">In stock</span>';
+    return `<tr class="${!shown(m) || th.hidden ? 'off' : ''}"><td><b>${esc(m.name)}</b><div>${esc(th.label)}</div><div class="muted">${th.sheet ? `${th.sheet[0] / 12}′ × ${th.sheet[1] / 12}′` : '4′ × 8′'} sheets${th.hidden || !shown(m) ? ' · hidden on the quote page' : ''}</div></td>
+      <td><input type="text" inputmode="decimal" name="c:${esc(k)}" value="${tracked ? esc(st.counts[k]) : ''}" placeholder="not tracked" style="width:110px;text-align:right"></td>
+      <td><span class="row" style="flex-wrap:nowrap">+ <input type="text" inputmode="decimal" name="r:${esc(k)}" value="" placeholder="0" style="width:70px;text-align:right"></span></td>
+      <td class="mono">${need[k] ? `${need[k]} sheet${need[k] === 1 ? '' : 's'}` : '—'}</td>
+      <td class="mono">${tracked ? `<b>${free}</b>` : '—'}</td>
+      <td class="mono">${offs.length ? `${offs.length} (${offArea.toFixed(1)} sq ft)<div><a href="/admin/offcuts">See them</a></div>` : '—'}</td>
+      <td>${state}</td></tr>`;
+  }).join('')).join('');
+  const logRows = (st.log || []).slice(0, 30).map((l) => `<tr><td class="mono">${esc((l.at || '').slice(0, 10))}</td><td>${esc(stockName(l.key))}</td><td class="mono">${esc(l.from ?? 'not tracked')} → ${esc(l.to ?? 'not tracked')}</td><td>${esc(l.why || '')}</td></tr>`).join('');
+  return shell('Stock', `${msg ? `<div class="card" style="background:#e3f5e8;border-color:#bfe3c9">${esc(msg)}</div>` : ''}<style>.off{opacity:.55}td input{font:inherit}</style>
+    <h1>Sheet stock</h1>
+    <p class="sub">Type how many full sheets you have of each material you want to track, and use <b>Received</b> to add sheets when an order of stock comes in. Leave a box blank to stop tracking it (it then never shows out of stock). Paid orders that haven't been cut, and orders on hold, are laid out the way the weekly batch will cut them, offcuts first, and the full sheets they need are held for them. <b>Mark all cut</b> on the weekly batch takes the full sheets it used off the shelf. Laser work counts its parts' area, plus nesting waste, as part of a sheet. When nothing is free and no offcut fits a part, the quote page shows it out of stock.</p>
+    <form method="post" action="/admin/stock">
+      <div class="card row" style="justify-content:space-between"><label style="display:flex;gap:10px;align-items:center;color:#0f1316;font-size:15px">When something runs out
+        <select name="mode" style="width:auto"><option value="order"${st.mode !== 'block' ? ' selected' : ''}>Still take orders, with the ordered-in lead time (2–3 weeks)</option><option value="block"${st.mode === 'block' ? ' selected' : ''}>Show it out of stock: it can't be ordered</option></select></label>
+        <button>Save stock</button></div>
+      <table><tr><th>Material</th><th>Full sheets on the shelf</th><th>Received</th><th>Open orders need</th><th>Free</th><th>Offcuts</th><th>Quote page</th></tr>${rows}</table>
+      <div class="row" style="margin-top:14px"><button>Save stock</button><span class="muted">Free = on the shelf minus what open orders need. Updated after every paid order, batch, and offcut change.</span></div>
+    </form>
+    ${logRows ? `<h2>Recent changes</h2><table><tr><th>When</th><th>Material</th><th>Sheets</th><th>Why</th></tr>${logRows}</table>` : ''}`, 'stock');
+}
+const stockName = (k) => { const [mk, tk] = String(k || '').split('/'); const m = MATERIALS[mk]; return m && m.thicknesses[tk] ? `${m.thicknesses[tk].label.split(' ')[0]} ${m.short}` : k; };
+async function saveStockForm(request, env) {
+  const form = await request.formData();
+  const st = await loadStock(env, true);
+  const counts = { ...(st.counts || {}) }, log = [...(st.log || [])], at = new Date().toISOString(), errs = [];
+  let n = 0;
+  const mode = form.get('mode') === 'block' ? 'block' : 'order';
+  if (mode !== (st.mode || 'order')) { n++; log.unshift({ at, key: 'mode', from: st.mode || 'order', to: mode, why: 'when something runs out' }); }
+  for (const [mk, m] of Object.entries(MATERIALS)) for (const tk of Object.keys(m.thicknesses)) {
+    const k = `${mk}/${tk}`;
+    if (!form.has(`c:${k}`)) continue;
+    const raw = String(form.get(`c:${k}`) || '').trim(), rec = String(form.get(`r:${k}`) || '').trim();
+    const before = k in counts ? counts[k] : null;
+    let v = raw === '' ? null : Number(raw);
+    if (v !== null && !(v >= 0 && v < 10000)) { errs.push(`${stockName(k)}: sheets must be a number, 0 or more.`); continue; }
+    if (rec) {
+      const add = Number(rec);
+      if (!(add > 0 && add < 10000)) { errs.push(`${stockName(k)}: received must be a number of sheets.`); continue; }
+      v = quarter((v ?? 0) + add);
+    }
+    if (v !== null) v = quarter(v);
+    if (v === before) continue;
+    if (v === null) delete counts[k]; else counts[k] = v;
+    log.unshift({ at, key: k, from: before, to: v, why: rec ? `received ${rec} sheet${+rec === 1 ? '' : 's'}` : 'set by hand' });
+    n++;
+  }
+  if (errs.length) return `Nothing saved. ${errs.join(' ')}`;
+  if (!n) return 'Nothing changed.';
+  await saveStock(env, { ...st, mode, counts, log });
+  await recomputeStock(env);
+  return `Saved ${n} change${n > 1 ? 's' : ''}. The quote page uses them now.`;
+}
+
 // What each layer means, written beside the sheet in the DXF.
 const inch = (n) => fmtFrac(n).replace('″', '"');
 function batchNotes(it, lay, sh, only = 0) {
@@ -352,9 +474,16 @@ async function batchCut(request, env) {
       for (const k of s.keep || []) added.push(makeOffcut(inv, { material: g.item.material, thickness: g.item.thickness, w: k.w, h: k.h, grainX: !!s.grainX, from: `batch ${day} ${title}, sheet ${si + 1}${s.offcut ? ` (offcut ${s.offcut})` : ''}` }).id);
     });
     if (lay.sheets.some((s) => s.offcut) || added.length) await saveInventory(env, inv);
+    // Take the full sheets this group used off the shelf (only for tracked stock).
+    const st = await loadStock(env, true), sk = `${g.item.material}/${g.item.thickness}`;
+    if (sk in (st.counts || {})) {
+      const used = sheetsUsed(g, lay), before = st.counts[sk], after = Math.max(0, quarter(before - used));
+      if (used > 0) await saveStock(env, { ...st, counts: { ...st.counts, [sk]: after }, log: [{ at: new Date().toISOString(), key: sk, from: before, to: after, why: `batch ${day} ${title}: ${used} sheet${used === 1 ? '' : 's'} used` }, ...(st.log || [])] });
+    }
     const touched = new Map();
     for (const e of g.entries) { e.l.cut = new Date().toISOString(); e.o.log.push({ at: e.l.cut, text: `Part ${e.i + 1} cut in batch (${groupTitle(e.l.item)})` }); touched.set(e.o.ref, e.o); }
     for (const o of touched.values()) { advance(o); await saveOrder(env, o); }
+    await refreshStock(env);
     if (added.length) return redirect(`/admin/offcuts?added=${encodeURIComponent(added.join(','))}`);
   }
   return redirect('/admin/batch');
@@ -377,7 +506,7 @@ async function offcutsPage(env, url, msg = '') {
     <td class="row">${o.status === 'available' ? btn(o, 'used', 'Used') + btn(o, 'discarded', 'Discard') : btn(o, 'available', 'Back in stock')}</td></tr>`).join('');
   const mins = ['12″ × 12″ in every material'];
   return shell('Offcuts', `${msg ? `<div class="card" style="background:#e3f5e8;border-color:#bfe3c9">${esc(msg)}</div>` : ''}
-    ${added.size ? `<div class="card" style="background:#fff7e0;border-color:#f0dca8">The batch left ${added.size} piece${added.size > 1 ? 's' : ''} to keep, highlighted below. <a class="btn" href="/admin/offcuts/labels?ids=${encodeURIComponent([...added].join(','))}">Print ${added.size} label${added.size > 1 ? 's' : ''}</a> and stick one on each piece so the next batch can find it.</div>` : ''}
+    ${added.size ? `<div class="card" style="background:#fff7e0;border-color:#f0dca8">${added.size} new piece${added.size > 1 ? "s" : ""} to keep, highlighted below. <a class="btn" href="/admin/offcuts/labels?ids=${encodeURIComponent([...added].join(','))}">Print ${added.size} label${added.size > 1 ? 's' : ''}</a> and stick one on each piece so the next batch can find it.</div>` : ''}
     <h1>Offcuts</h1><p class="sub">${all ? 'Every offcut, including used and discarded ones.' : 'Pieces in stock.'} The weekly batch cuts router parts from these first, smallest first. Sizes are X × Y with the long side on Y; a shaped piece is the rest of a sheet, and its DXF is its outline. Each piece has a number (OC-0001 and up): print its label for the 4″ × 6″ label printer. <a href="/admin/offcuts${all ? '' : '?all=1'}">${all ? 'Show only available' : 'Show used and discarded too'}</a> · <a href="/admin/offcuts.json">JSON</a></p>
     ${list.length ? `<table><tr><th>Id</th><th>Material</th><th>Size</th><th>From</th><th>Status</th><th></th></tr>${rows}</table>` : '<div class="card">No offcuts here yet. They are added when you mark a batch cut, or by hand below.</div>'}
     <form method="post" class="card" style="margin-top:16px"><h2 style="margin-top:0">Add a piece by hand</h2><input type="hidden" name="add" value="1"><div class="grid">
@@ -385,7 +514,13 @@ async function offcutsPage(env, url, msg = '') {
       <label>Width (inches)<input type="text" name="w" inputmode="decimal" placeholder="24"></label>
       <label>Length (inches)<input type="text" name="h" inputmode="decimal" placeholder="48"></label>
       <label>Note<input type="text" name="note" placeholder="optional"></label></div>
-      <div class="row" style="margin-top:12px"><button>Add</button><span class="muted">Measure the clean, square part of the piece. Keep at least: ${esc(mins.join('; '))}.</span></div></form>`, 'offcuts');
+      <div class="row" style="margin-top:12px"><button>Add</button><span class="muted">Measure the clean, square part of the piece. Keep at least: ${esc(mins.join('; '))}.</span></div></form>
+    <form method="post" class="card" id="bulk"><h2 style="margin-top:0">Add several pieces</h2><input type="hidden" name="bulk" value="1"><input type="hidden" name="token" value="${esc(url.searchParams.get('token') || crypto.randomUUID())}">
+      <p class="muted" style="margin-top:0">One piece per line, in inches. <span class="mono">21 x 96</span> is a rectangle. <span class="mono">48 x 96 minus 26.29 x 80.99</span> is the rest of a sheet after one part was cut from its corner: it is kept whole, as one L-shaped piece, and we allow ${'1/2″'} from the sheet edge plus the bit around the part, the way the weekly batch lays parts out. Add a note after a comma: <span class="mono">21 x 96, panel D01</span>.</p>
+      <div class="grid"><label>Material<select name="mat">${matOptions(url.searchParams.get('mat') || '')}</select></label>
+      <label>From (job or source)<input type="text" name="from" value="${esc(url.searchParams.get('from') || '')}" placeholder="e.g. Berta Ribaudi job"></label></div>
+      <label style="margin-top:10px">Pieces<textarea name="lines" rows="8" class="mono" placeholder="21 x 96">${esc(url.searchParams.get('lines') || '')}</textarea></label>
+      <div class="row" style="margin-top:12px"><button>Add these pieces</button><span class="muted">Then print their labels from the yellow box.</span></div></form>`, 'offcuts');
 }
 // The piece's outline, long side up, for the list and the labels.
 function shapeSvg(o, px, grain = false) {
@@ -424,13 +559,49 @@ async function offcutDxf(env, id) {
   const notes = [`Offcut ${o.id}: ${matLabel(o)}.`, `${o.xIn}" (X) x ${o.yIn}" (Y), ${(offcutArea(o) / 144).toFixed(1)} sq ft. Units: inches. Origin 0,0 at its bottom left corner.`, `Outline on SHEET_OFFCUT_${o.id}. Do not cut.`];
   return new Response(toDxf({ sheets: [sheet], W: o.xIn, H: o.yIn }, `Offcut ${o.id}`, notes, 1), { headers: { 'content-type': 'application/dxf', 'content-disposition': `attachment; filename="offcut-${o.id}.dxf"`, 'cache-control': 'no-store' } });
 }
+// "Add several pieces": one line each, "W x L" or "W x L minus w x l" (the rest of a sheet after one corner part), ", note".
+const BULK_LINE = /^\s*([\d.]+)\s*[x×*]\s*([\d.]+)(?:\s*(?:minus|-)\s*([\d.]+)\s*[x×*]\s*([\d.]+))?\s*(?:,\s*(.*))?$/i;
+export function bulkPieces(text, material, thickness) {
+  const t = parseFloat(thickness);
+  const bit = (ROUTER_BITS.find(([upTo]) => t <= upTo) || ROUTER_BITS[ROUTER_BITS.length - 1])[1];
+  const margin = 0.5, pieces = [], errors = [];
+  String(text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 100).forEach((line, i) => {
+    const m = BULK_LINE.exec(line);
+    if (!m) { errors.push(`Line ${i + 1} (“${line}”): write it as 21 x 96, or 48 x 96 minus 26 x 80.`); return; }
+    let W = +m[1], L = +m[2];
+    const note = (m[5] || '').trim();
+    if (!(W > 0 && L > 0) || Math.min(W, L) > 60.01 || Math.max(W, L) > 96.01) { errors.push(`Line ${i + 1}: sizes go up to 48 x 96 (60 x 60 for poplar and utility birch).`); return; }
+    if (!m[3]) { pieces.push({ w: W, h: L, note }); return; }
+    let pw = +m[3], pl = +m[4];
+    if (W > L) { [W, L] = [L, W]; [pw, pl] = [pl, pw]; }
+    const cw = Math.round((margin + pw + bit) * 1000) / 1000, ch = Math.round((margin + pl + bit) * 1000) / 1000;
+    if (!(pw > 0 && pl > 0)) { errors.push(`Line ${i + 1}: the part needs a width and a length.`); return; }
+    if (cw >= W - 1 || ch >= L - 1) { errors.push(`Line ${i + 1}: that part takes the full ${cw >= W - 1 ? 'width' : 'length'} of the sheet, so what's left is a plain strip. Enter it as a rectangle.`); return; }
+    const outline = [[0, L], [0, ch], [cw, ch], [cw, 0], [W, 0], [W, L]];
+    pieces.push({ w: W, h: L, note, shape: { outline, cutouts: [[0, 0, cw, ch]] } });
+  });
+  return { pieces, errors };
+}
 async function saveOffcutsForm(request, env) {
   const form = await request.formData(), inv = await loadInventory(env);
+  if (form.get('bulk')) {
+    const [material, thickness] = String(form.get('mat') || '').split('~');
+    if (!MATERIALS[material] || !MATERIALS[material].thicknesses[thickness]) return { msg: 'Pick a material.' };
+    const token = String(form.get('token') || '').slice(0, 64);
+    if (token && inv.offcuts.some((o) => o.importId === token)) return { msg: 'Those pieces were already added (the form was sent twice).' };
+    const { pieces, errors } = bulkPieces(form.get('lines'), material, thickness);
+    if (errors.length) return { msg: `Nothing added. ${errors.join(' ')}` };
+    if (!pieces.length) return { msg: 'Nothing added: type at least one piece.' };
+    const from = String(form.get('from') || '').trim().slice(0, 120) || 'added by hand';
+    const ids = pieces.map((pc) => { const o = makeOffcut(inv, { material, thickness, w: pc.w, h: pc.h, shape: pc.shape || null, from, note: pc.note }); if (token) o.importId = token; return o.id; });
+    await saveInventory(env, inv);
+    return { msg: `Added ${ids.length} piece${ids.length > 1 ? 's' : ''}, ${ids[0]}${ids.length > 1 ? ` to ${ids[ids.length - 1]}` : ''}.`, added: ids };
+  }
   if (form.get('add')) {
     const [material, thickness] = String(form.get('mat') || '').split('~');
     const w = parseFloat(form.get('w')), h = parseFloat(form.get('h'));
     if (!MATERIALS[material] || !MATERIALS[material].thicknesses[thickness]) return 'Pick a material.';
-    if (!(w > 0 && h > 0 && Math.min(w, h) <= 60.01 && Math.max(w, h) <= 96.01)) return 'Enter a width and length in inches, up to 48 × 96 (60 × 60 for poplar).';
+    if (!(w > 0 && h > 0 && Math.min(w, h) <= 60.01 && Math.max(w, h) <= 96.01)) return 'Enter a width and length in inches, up to 48 × 96 (60 × 60 for poplar and utility birch).';
     const o = makeOffcut(inv, { material, thickness, w, h, from: 'added by hand', note: String(form.get('note') || '').trim() });
     await saveInventory(env, inv);
     const m = offcutMin(material);
@@ -464,8 +635,36 @@ export async function admin(request, env, url) {
   if (p === '/admin/batch/dxf') return batchDxf(env, url.searchParams.get('g') || '', url.searchParams.get('sheet'));
   if (p === '/admin/batch/cut' && request.method === 'POST') return batchCut(request, env);
   if (p === '/admin/offcuts') {
-    if (request.method === 'POST') { const msg = await saveOffcutsForm(request, env); return redirect(`/admin/offcuts?msg=${encodeURIComponent(msg)}`); }
+    if (request.method === 'POST') {
+      const res = await saveOffcutsForm(request, env), msg = typeof res === 'string' ? res : res.msg;
+      await refreshStock(env);
+      return redirect(`/admin/offcuts?msg=${encodeURIComponent(msg)}${res.added ? `&added=${encodeURIComponent(res.added.join(','))}` : ''}`);
+    }
     return html(await offcutsPage(env, url, url.searchParams.get('msg') || ''));
+  }
+  if (p === '/admin/prices') {
+    if (request.method === 'POST') {
+      const res = await savePrices(request, env);
+      if (res.errors) return html(shell('Prices', await pricesPage(env, url, '', res.posted, res.errors), 'prices'), 400);
+      return redirect(`/admin/prices?msg=${encodeURIComponent(res.msg)}`);
+    }
+    return html(shell('Prices', await pricesPage(env, url, url.searchParams.get('msg') || ''), 'prices'));
+  }
+  if (p === '/admin/prices/add') {
+    if (request.method === 'POST') {
+      const res = await saveAdd(request, env);
+      if (res.error) return html(shell('Add a material', await addPage(env, url, res.error, res.posted), 'prices'), 400);
+      return redirect(res.redirect);
+    }
+    return html(shell('Add a material', await addPage(env, url), 'prices'));
+  }
+  if (p === '/admin/prices/remove') {
+    if (request.method === 'POST') return redirect(`/admin/prices?msg=${encodeURIComponent(await saveRemove(request, env))}`);
+    return html(shell('Remove', await removePage(env, url.searchParams.get('key') || ''), 'prices'));
+  }
+  if (p === '/admin/stock') {
+    if (request.method === 'POST') return redirect(`/admin/stock?msg=${encodeURIComponent(await saveStockForm(request, env))}`);
+    return html(await stockPage(env, url.searchParams.get('msg') || ''));
   }
   if (p === '/admin/offcuts/labels') return offcutLabels(env, (url.searchParams.get('ids') || '').split(',').filter(Boolean).slice(0, 60));
   if (p === '/admin/offcuts/dxf') return offcutDxf(env, url.searchParams.get('id') || '');
@@ -475,7 +674,7 @@ export async function admin(request, env, url) {
   if (m) {
     const o = await getOrder(env, m[1]);
     if (!o) return html(shell('Not found', '<div class="card">No order with that number.</div>'), 404);
-    if (request.method === 'POST') { await saveOrderForm(request, env, o); return redirect(`/admin/order/${o.ref}?saved=1`); }
+    if (request.method === 'POST') { await saveOrderForm(request, env, o); await refreshStock(env); return redirect(`/admin/order/${o.ref}?saved=1`); }
     return html(await orderPage(env, o, site, url.searchParams.has('saved') ? 'Saved.' : ''));
   }
   return html(shell('Not found', '<div class="card">Page not found.</div>'), 404);
