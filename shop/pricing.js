@@ -19,7 +19,10 @@ export const SHOP = {
   gap: 0.125,                // inches between parts, on top of the bit's width
   setup: 8.0,                // per simple part: nesting and machine setup, spread over the quantity
   fileSetup: 15.0,           // per uploaded drawing: file check and cleanup, spread over the quantity
-  drawingFee: 0,             // once per part made without a drawing. Matt 2026-12-06: no fee, the customer approves the generated drawing in the preview. Set above 0 to charge one.
+  drawingFee: 10,            // once per design made without an uploaded drawing, when needsDrawing() says so. Set on /admin/prices; 0 = no fee.
+  // Which parts built in the tool pay the drawing fee: 'holes' = only shapes with holes (plain preset shapes are free),
+  // 'all' = every part made without an uploaded file, 'none' = never. Uploaded SVG and DXF files never pay it.
+  drawingFeeFor: 'holes',
   machineRate: 120,          // dollars per hour of cutting time
   moveFactor: 1.15,          // extra time for ramping in, and slowing down in corners and on curves (15%)
   rapidIpm: 1496,            // rapid moves between cuts: 38 m/min (Matt, 2026-12-05)
@@ -45,18 +48,18 @@ export const SHOP = {
   secondTool: 8.0,           // per part: bit change and setup, spread over the quantity
   secondToolTime: 0.3,       // the cut takes 30% longer
   minPiece: 1.5,             // no single piece costs less than this
-  breaks: [[100, 0.20], [50, 0.15], [25, 0.10], [10, 0.05]],  // [quantity of one part, discount]
+  breaks: [[100, 0.30], [50, 0.15], [25, 0.10], [10, 0.05]],  // [quantity of one part, discount]
   maxQty: 500,
   batch: 'We cut online orders once a week, grouped by material.',
   // First-order discount (Matt asked 2026-12-06). The promotion code itself lives in Stripe (Product catalog > Coupons);
   // this only shows it on the page. Keep the two in step.
-  welcome: { code: 'WELCOME10', percent: 10, min: 75 },
+  welcome: { code: 'WELCOME10', percent: 10, min: 0 },   // no minimum (Matt, 2026-12-09); the Stripe code has none either
 };
 
 // Lead times, shown on the page and at checkout.
 export const LEAD = {
-  stock: { label: 'In stock', text: 'Cut in the next weekly batch. Usually ready 7–10 days after you order.', days: [7, 10] },
-  order: { label: 'Ordered in', text: 'We order this material in for your job. Usually ready in about 2–3 weeks.', days: [14, 21] },
+  stock: { label: 'In stock', text: 'Cut in the next weekly batch, 7–10 days after you order. Shipping adds 2–5 days.', days: [7, 10] },
+  order: { label: 'Ordered in', text: 'We order this material in for your job, so it’s cut in about 2–3 weeks. Shipping adds 2–5 days.', days: [14, 21] },
 };
 
 // Router bits by thickness: [up to this thickness, bit diameter]. Thicker stock needs a bigger bit, which
@@ -358,7 +361,7 @@ export const SHIPPING = {
       { name: 'Medium box', l: 24, w: 24, price: 26, maxLb: 40 },
       { name: 'Large box', l: 36, w: 24, price: 42, maxLb: 50 },
     ],
-    days: [3, 5],            // transit days, added to the lead time
+    days: [2, 5],            // UPS transit days, added to the lead time ("then 2–5 days to ship")
   },
 };
 
@@ -648,6 +651,16 @@ export function pickBox(lines) {
   return box ? { ...box, amount: round2(box.price + ups.perLb * Math.ceil(weight)) } : null;
 }
 
+// True when a part pays the one-time drawing fee (see SHOP.drawingFeeFor). Uploaded drawings never do.
+export function needsDrawing(it) {
+  if (!it || it.kind === 'file' || !(SHOP.drawingFee > 0)) return false;
+  if (SHOP.drawingFeeFor === 'all') return true;
+  if (SHOP.drawingFeeFor === 'holes') return !!it.holes && it.holes !== 'none';
+  return false;
+}
+// The biggest quantity discount, for copy like "Up to 30% off".
+export const maxBreak = () => Math.round(Math.max(0, ...SHOP.breaks.map(([, d]) => d)) * 100);
+
 // Price a whole cart: lines, subtotal, weight, lead time, and the pickup or shipping choices that apply.
 export function priceCart(rawItems) {
   const lines = [], errors = [];
@@ -664,7 +677,7 @@ export function priceCart(rawItems) {
   subtotal = round2(subtotal);
   // Parts made without a drawing pay a one-time fee per design for drawing and checking the cut file.
   const partsTotal = subtotal;
-  const drawings = lines.filter((l) => l.item.kind !== 'file').length;
+  const drawings = lines.filter((l) => needsDrawing(l.item)).length;
   const drawingFee = round2(drawings * SHOP.drawingFee);
   // Small orders are charged the minimum instead of being turned away.
   const minimumCharge = lines.length && partsTotal + drawingFee < SHOP.orderMinimum ? round2(SHOP.orderMinimum - partsTotal - drawingFee) : 0;

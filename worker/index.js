@@ -153,10 +153,11 @@ async function checkout(request, env, url) {
   f.append(`${sr}[fixed_amount][amount]`, String(Math.round(way.amount * 100)));
   f.append(`${sr}[fixed_amount][currency]`, SHOP.currency);
   if (tax) f.append(`${sr}[tax_behavior]`, 'exclusive');
-  f.append(`${sr}[delivery_estimate][minimum][unit]`, 'business_day');
-  f.append(`${sr}[delivery_estimate][minimum][value]`, String(Math.round(way.days[0] * 5 / 7)));
-  f.append(`${sr}[delivery_estimate][maximum][unit]`, 'business_day');
-  f.append(`${sr}[delivery_estimate][maximum][value]`, String(Math.round(way.days[1] * 5 / 7)));
+  // Calendar days, the same numbers the page shows: cut in 7–10 days, then 2–5 days to ship.
+  f.append(`${sr}[delivery_estimate][minimum][unit]`, 'day');
+  f.append(`${sr}[delivery_estimate][minimum][value]`, String(way.days[0]));
+  f.append(`${sr}[delivery_estimate][maximum][unit]`, 'day');
+  f.append(`${sr}[delivery_estimate][maximum][value]`, String(way.days[1]));
 
   const res = await fetch(`${env.STRIPE_API || 'https://api.stripe.com'}/v1/checkout/sessions`, {
     method: 'POST',

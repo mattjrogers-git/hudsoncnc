@@ -57,7 +57,7 @@
 .fld .in input { padding-right: 36px; }
 .fld .in em { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); font: 500 .9rem/1 var(--f-mono); font-style: normal; color: var(--ink-3); pointer-events: none; }
 .fld input:focus, .fld select:focus, .fld textarea:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-2); }
-.fld[hidden] { display: none; }
+.fld[hidden], .dims[hidden] { display: none; }
 .hint { color: var(--ink-3); font-size: .82rem; }
 .proc { display: grid; gap: 8px; position: relative; }
 .proc-head { display: flex; align-items: center; gap: 8px; }
@@ -85,7 +85,7 @@
 .breaks span { font: 500 .72rem/1 var(--f-mono); padding: 7px 9px; border-radius: 999px; border: 1px solid var(--rule-2); color: var(--ink-2); transition: background .25s, color .25s, border-color .25s; }
 .breaks span.on { background: var(--accent); border-color: var(--accent); color: #fff; }
 
-.cc-price { position: sticky; bottom: 12px; z-index: 5; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px 20px; align-items: center; padding: 18px 20px; border-radius: 20px; background: var(--ink); color: #fff; box-shadow: 0 24px 50px -28px rgba(15,19,22,.6); }
+.cc-price { position: relative; z-index: 5; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px 20px; align-items: center; padding: 18px 20px; border-radius: 20px; background: var(--ink); color: #fff; box-shadow: 0 24px 50px -28px rgba(15,19,22,.6); }
 .cc-price .amt { display: grid; gap: 6px; min-width: 0; }
 .cc-price .amt small { font: 500 .66rem/1 var(--f-mono); letter-spacing: .14em; text-transform: uppercase; color: #8a9299; }
 .cc-price .amt b { font: 600 clamp(1.8rem, 3vw, 2.4rem)/1 var(--f-sans); letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
@@ -93,6 +93,21 @@
 .cc-price .btn { --bg-b: #fff; --fg-b: var(--ink); }
 .cc-price .btn:hover { color: #fff; }
 .cc-price .btn[disabled] { opacity: .45; pointer-events: none; }
+.cc-price.empty { background: #fff; color: var(--ink); border: 1px dashed var(--rule-2); box-shadow: none; }
+.cc-price.empty .amt b, .cc-price.empty .lead { display: none; }
+.cc-price.empty .amt span { color: var(--ink-2); font-family: var(--f-sans); font-size: .9rem; }
+.cc-price.empty .btn { --bg-b: var(--ink); --fg-b: #fff; }
+.cc-mini { position: fixed; left: 10px; right: 10px; bottom: 10px; z-index: 40; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px 10px 16px; border-radius: 16px; background: var(--ink); color: #fff; text-decoration: none; box-shadow: 0 18px 40px -18px rgba(15,19,22,.7); transform: translateY(0); transition: transform .3s var(--ease), opacity .3s; }
+.cc-mini[hidden] { display: flex; transform: translateY(140%); opacity: 0; pointer-events: none; }
+.cc-mini > span:first-child { display: grid; gap: 3px; }
+.cc-mini small { font: 500 .6rem/1 var(--f-mono); letter-spacing: .14em; text-transform: uppercase; color: #8a9299; }
+.cc-mini b { font: 600 1.3rem/1 var(--f-sans); letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.cc-mini .go { display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 14px; border-radius: 999px; background: #fff; color: var(--ink); font: 600 .86rem/1 var(--f-sans); }
+@media (min-width: 981px) { .cc-mini { display: none !important; } }
+.cc-ship { margin: 16px 0 0; display: flex; gap: 10px; align-items: flex-start; font-size: .9rem; line-height: 1.45; color: var(--ink-2); }
+.cc-ship svg { width: 22px; height: 22px; flex: none; color: var(--accent); margin-top: 1px; }
+.cc-ship b { color: var(--ink); font-weight: 600; }
+.cc-ship .code { font-family: var(--f-mono); letter-spacing: .04em; }
 .cc-err { grid-column: 1 / -1; margin: 0; color: #ffb4a6; font-size: .88rem; }
 .cc-err:empty { display: none; }
 
@@ -204,8 +219,12 @@
 .cc-mat .lead { margin-top: 2px; color: var(--ink-3); font-size: .6rem; }
 .cc-price .lead { color: #c9d0d5; }
 
-@media (max-width: 980px) { .cc, .cart { grid-template-columns: minmax(0, 1fr); } .cc-stage, .cart-sum { position: relative; top: 0; } .cc-board { aspect-ratio: 16 / 10; } .cc-how ol { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 560px) { .cc-ticket { grid-template-columns: repeat(2, minmax(0, 1fr)); } .dims { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cc-how ol { grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 981px) { .cc-board { aspect-ratio: auto; height: clamp(220px, calc(100vh - var(--head-h) - 390px), 500px); } }
+@media (max-width: 980px) { .cc, .cart { grid-template-columns: minmax(0, 1fr); } .cc-stage, .cart-sum { position: relative; top: 0; } .cc-board { aspect-ratio: 16 / 10; }
+  /* Phones and tablets: the controls come first, then the preview and the price. */
+  .cc-form { order: -1; } html { scroll-padding-bottom: 90px; } .cc-how ol { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .cc-hero .facts div { padding: 10px 0; } .cc-hero .facts b { font-size: 1.1rem; } .cc-hero .facts span { display: none; } .cc-ship { font-size: .86rem; }
+  .cc-ticket { grid-template-columns: repeat(2, minmax(0, 1fr)); } .dims { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cc-how ol { grid-template-columns: minmax(0, 1fr); }
   .cc-price { padding: 14px 16px; gap: 10px 14px; bottom: 8px; } .cc-price .amt b { font-size: 1.6rem; } .cc-price .amt span#p-unit { font-size: .72rem; } .cc-price .lead { display: none; } .cc-price .btn { padding: 0 18px; min-height: 46px; } }
 <!--/style-->
 
@@ -217,13 +236,14 @@
       <h1>Upload a drawing. Get a price. We cut it.</h1>
     </div>
     <div class="side">
-      <p class="lede">Send an SVG or DXF, pick a material, and see your price right away, with quantity breaks built in. No drawing? Type what you need, like a 6″ star or a 4″ × 12″ oval, and we draw it for you. Cut on our laser and 5′ × 10′ router in New Paltz.</p>
+      <p class="lede">Send an SVG or DXF, pick a material, and see your price right away, with quantity breaks built in. No drawing? Type what you need, like a 6″ star or a 4″ × 12″ oval, and we draw it for you. Cut on our laser and CNC router in New Paltz, NY.</p>
       <div class="facts">
-        <div><b>Instant price</b><span>From your SVG or DXF</span></div>
-        <div><b>Up to 4′ × 8′</b><span>Router-cut wood, PVC, and thick acrylic</span></div>
-        <div><b>Up to 20% off</b><span>Quantity breaks from 10 pieces</span></div>
-        <div><b>Weekly cutting</b><span>Ready in 7–10 days, pickup or shipping</span></div>
+        <div><b>Parts up to 4′ × 8′</b><span>Online. Bigger parts are quoted.</span></div>
+        <div><b data-maxbreak>Up to 30% off</b><span>Quantity breaks from 10 pieces</span></div>
+        <div><b>Cut in 7–10 days</b><span>Then 2–5 days to ship, or pick up</span></div>
+        <div><b data-minimum>$40 minimum</b><span>One part is a fine order</span></div>
       </div>
+      <p class="cc-ship"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7z"/><circle cx="7" cy="17.5" r="1.6"/><circle cx="17" cy="17.5" r="1.6"/></svg><span>Ships anywhere in the US by UPS, from about $10. Free pickup in New Paltz. <b>10% off your first order</b> with code <b class="code">WELCOME10</b>.</span></p>
     </div>
   </div>
 </section>
@@ -242,6 +262,11 @@
       <div><dt>Cut length</dt><dd id="t-cut">–</dd></div>
       <div><dt id="t-4l">Weight</dt><dd id="t-wt">–</dd></div>
     </dl>
+    <div class="cc-price empty" id="price" aria-live="polite">
+      <div class="amt"><small id="p-lab">Price</small><b id="p-total">$0.00</b><span id="p-unit"></span><span class="lead" id="p-lead"></span></div>
+      <button class="btn" type="submit" form="cc-form" id="add">Add to order <span class="arr">→</span></button>
+      <p class="cc-err" id="p-err"></p>
+    </div>
   </div>
 
   <form class="cc-form mode-file" id="cc-form" novalidate>
@@ -280,7 +305,7 @@
           <p>If yours needs work, we email you before anything is cut. You can send a fixed file, or we can clean it up or redraw it for you. We quote the drawing time first and only charge it if you say yes. If you'd rather not, we cancel the order and refund it in full.</p>
         </div>
       </details>
-      <p class="quote-alt">Have a PDF, AI, DWG, or STEP file, or a photo or filled-in area to engrave? <a class="link" href="contact.html">Send it for a quote →</a></p>
+      <p class="quote-alt">Have a PDF, AI, DWG, or STEP file, or a photo or filled-in area to engrave? <a class="link" href="contact.html">Ask for a quote →</a></p>
     </fieldset>
 
     <fieldset class="cc-step only-shape">
@@ -343,12 +368,8 @@
       <label class="fld"><span>Note for this part (optional)</span><textarea id="note" maxlength="200" placeholder="Grain direction, which side faces up, or anything else we should know"></textarea></label>
     </fieldset>
 
-    <div class="cc-price" aria-live="polite">
-      <div class="amt"><small id="p-lab">Price</small><b id="p-total">$0.00</b><span id="p-unit"></span><span class="lead" id="p-lead"></span></div>
-      <button class="btn" type="submit" id="add">Add to order <span class="arr">→</span></button>
-      <p class="cc-err" id="p-err"></p>
-    </div>
   </form>
+  <a class="cc-mini" id="mini" href="#price" hidden><span><small>Price</small><b id="m-total">$0.00</b></span><span class="go">See part and add <span class="arr">↓</span></span></a>
 
 </div></section>
 
@@ -374,7 +395,7 @@
       </div>
       <button class="btn" type="button" id="checkout" disabled>Check out securely <span class="arr">→</span></button>
       <p class="welcome" id="s-welcome"></p>
-      <p class="fine" id="s-draw-note" hidden>Parts made without a drawing include a one-time $25 drawing setup per design: we draw the cut file and check it before cutting. Uploading your own SVG or DXF skips it.</p>
+      <p class="fine" id="s-draw-note" hidden></p>
       <p class="fine" id="s-min-note" hidden></p>
       <p class="cc-err" id="c-err" style="color:#b4321f"></p>
       <div class="fallback" id="fallback" hidden>
@@ -382,7 +403,7 @@
         <div class="row"><a class="btn" id="mail-order" href="#">Email this order <span class="arr">→</span></a><button class="btn light" type="button" id="copy-order">Copy order details</button></div>
       </div>
       <p class="fine" id="lead-fine"></p>
-      <p class="fine">Card payment through Stripe. Sales tax is added at checkout where it applies.</p>
+      <p class="fine">Secure checkout through Stripe: card, bank, Cash App, Klarna, and Amazon Pay, plus Apple Pay or Google Pay where your browser supports them. Sales tax is added at checkout where it applies.</p>
       <p class="fine">Every file is checked before cutting. If a drawing has unconnected lines or other problems, we email you to fix it, or we redraw it for a quoted fee, before anything is cut.</p>
     </aside>
   </div>
@@ -391,17 +412,17 @@
 <section class="sec cc-how"><div class="wrap">
   <div class="sec-head">
     <div><span class="eyebrow">How it works</span><h2>From drawing to finished part.</h2></div>
-    <p class="lede">The same machines and people that make our production runs cut your parts. Pick the laser for sharp corners and fine detail in thin acrylic and wood, or the 5′ × 10′ router for clean edges, thick stock, PVC, and large parts.</p>
+    <p class="lede">The same machines and people that make our production runs cut your parts. Pick the laser for sharp corners and fine detail in thin acrylic and wood, or the CNC router for clean edges, thick stock, PVC, and parts up to 4′ × 8′.</p>
   </div>
   <ol>
-    <li><i>01</i><b>Upload and price</b><span>Upload an SVG or DXF, or build a simple shape. Pick the material and quantity, and the price updates as you go.</span></li>
-    <li><i>02</i><b>Check out</b><span>Pay by card, Apple Pay, or Google Pay. Your drawing comes straight to the shop with the order.</span></li>
+    <li><i>01</i><b>Upload and price</b><span>Upload an SVG or DXF, or type what you need. Pick the material and quantity, and the price updates as you go.</span></li>
+    <li><i>02</i><b>Check out</b><span>Pay securely through Stripe by card, and by Apple Pay or Google Pay where your browser supports them. Your drawing comes straight to the shop with the order.</span></li>
     <li><i>03</i><b>We check and cut</b><span>We look over every file before cutting. If one needs fixing, we email you: send a new file, or we redraw it for a quoted fee. Then it's cut in our weekly batch.</span></li>
-    <li><i>04</i><b>Pick up or ship</b><span>Parts are ready in 7–10 days. ColorCore and other special materials are quoted separately. Parts that fit a box can ship by UPS.</span></li>
+    <li><i>04</i><b>Pick up or ship</b><span>Cut in 7–10 days, then 2–5 days to ship by UPS anywhere in the US, or free pickup in New Paltz. ColorCore and other special materials are quoted separately.</span></li>
   </ol>
   <div class="cc-more">
     <p>Need photo or fill engraving, a material that isn't listed, parts bigger than 4′ × 8′, local delivery, or more than 500 pieces? Send your file and we'll quote it.</p>
-    <a class="btn light" href="contact.html">Send a drawing <span class="arr">→</span></a>
+    <a class="btn light" href="contact.html">Ask for a quote <span class="arr">→</span></a>
   </div>
 </div></section>
 <!--/body-->
