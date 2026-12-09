@@ -20,6 +20,7 @@ The shop cuts full 5′ × 10′ sheets on an automatic tool-change router (12-t
 ## Cut to size
 
 - [Parts cut to size](https://hudsoncnc.com/cut-to-size): every material, product, and guide in one place
+- [Rush jobs](https://hudsoncnc.com/rush-cnc-cutting): overnight, weekend, and last-minute CNC cutting, with a Thursday-to-Monday case study
 
 ## Materials
 
