@@ -1,6 +1,6 @@
 // Custom Cut page: reads an uploaded drawing (or builds a simple shape), draws it to scale,
 // prices it live from pricing.js, and keeps the order in this browser until checkout.
-import { SHOP, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, maxPocket, fetchSettings, activeSale, shown as offered, shownThicknesses, stockState, thicknessOut, STOCK } from './pricing.js';
+import { SHOP, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, maxPocket, fetchSettings, needsDrawing, maxBreak, activeSale, shown as offered, shownThicknesses, stockState, thicknessOut, STOCK } from './pricing.js';
 // Reads "3/16", "1 1/2", "2", or "0.25" as inches.
 function inches(v) {
   const t = String(v || '').trim().replace(/["″]|in(ch(es)?)?$/i, '').trim();
@@ -29,7 +29,10 @@ const FRAC = { 0.0625: '1/16″', 0.125: '1/8″', 0.1875: '3/16″', 0.25: '1/4
 const frac = (n) => FRAC[n] || fmtIn(n);
 let cart = [];
 try { cart = JSON.parse(localStorage.getItem(KEY) || '[]').filter((x) => { const n = normalize(x); return n.ok && !(STOCK.mode === 'block' && stockState(n.item) === 'out'); }); } catch { cart = []; }
-let way = 'pickup';
+// Pickup or shipping is remembered with the cart, so coming back doesn't reset it.
+const WAY_KEY = 'hvcnc-way';
+let way = 'pickup', wayUsed = 'pickup';
+try { way = localStorage.getItem(WAY_KEY) || 'pickup'; } catch {}
 
 // ---------- controls ----------
 const radio = (name, value, checked, inner, cls = '') => `<label class="${cls}"><input type="radio" name="${name}" value="${value}"${checked ? ' checked' : ''}>${inner}</label>`;
@@ -170,9 +173,12 @@ let shown = 0, raf = 0;
 function tick(el, to) {
   cancelAnimationFrame(raf);
   const from = shown, t0 = performance.now(), dur = reduce ? 0 : 380;
+  if (!(to >= 0)) to = 0;
   shown = to;
   const step = (t) => {
-    const k = dur ? Math.min(1, (t - t0) / dur) : 1;
+    // A frame's timestamp can be a little older than t0, so clamp k: without it the eased value went negative
+    // and the price flashed below $0 after an upload or a mode switch.
+    const k = dur ? Math.min(1, Math.max(0, (t - t0) / dur)) : 1;
     el.textContent = money(from + (to - from) * (1 - Math.pow(1 - k, 3)));
     if (k < 1) raf = requestAnimationFrame(step);
   };
@@ -216,8 +222,8 @@ function update() {
   if (!spec) {
     emptyBoard('Your drawing appears here');
     $('p-err').textContent = '';
-    $('p-unit').textContent = 'Upload a drawing to see the price.';
-    $('add').disabled = true; tick($('p-total'), 0);
+    $('p-unit').textContent = 'Your price shows here as soon as you upload a drawing.';
+    $('add').disabled = true; tick($('p-total'), 0); setPriced(false);
     return;
   }
   const n = normalize(spec), it = n.item;
@@ -235,14 +241,32 @@ function update() {
   if (n.ok && STOCK.mode === 'block' && stockState(it) === 'out') { n.ok = false; n.errors = [`${th.label.split(' ')[0]} ${m.short} is out of stock for parts this size. Pick another thickness or material, or ask us for a quote.`]; }
   $('p-err').textContent = n.ok ? '' : n.errors.join(' ');
   $('add').disabled = !n.ok;
+  setPriced(n.ok);
   if (n.ok) {
     tick($('p-total'), p.total);
+    $('m-total').textContent = money(p.total);
+    const fee = needsDrawing(it) ? SHOP.drawingFee : 0;
     const next = SHOP.breaks.slice().reverse().find(([b]) => it.qty < b);
     $('p-unit').textContent = `${money(p.unit)} each × ${it.qty}` + (p.discount ? ` · ${Math.round(p.discount * 100)}% off` : '') + (next ? ` · ${next[0]}+ saves ${Math.round(next[1] * 100)}%` : '')
-      + (it.kind !== 'file' && SHOP.drawingFee ? ` · plus ${money(SHOP.drawingFee)} once to draw it` : '')
+      + (fee ? ` · plus ${money(fee)} drawing setup, once` : '')
+      + (p.total + fee < SHOP.orderMinimum ? ` · orders under ${money(SHOP.orderMinimum).replace('.00', '')} are charged ${money(SHOP.orderMinimum).replace('.00', '')}, so add more parts at no extra cost` : '')
       + (p.sale ? ` · sale price, ${Math.round(p.sale.off * 100)}% off ${MATERIALS[it.material].thicknesses[it.thickness].label.split(' ')[0]} ${MATERIALS[it.material].short.toLowerCase()}${p.sale.until ? ` through ${saleDate(p.sale.until)}` : ''}` : '');
   } else $('p-unit').textContent = '';
 }
+
+// The price box stays a quiet placeholder until a part has a price. On phones and tablets a small bar
+// at the bottom shows the price while the customer is in the form, and hides when the real price box is on screen.
+// touched: the customer has done something, so a default shape's price doesn't pop up on its own.
+let priced = false, buildIn = false, priceIn = false, touched = false;
+function setPriced(on) { priced = on; $('price').classList.toggle('empty', !on); miniBar(); }
+function miniBar() { $('mini').hidden = !(priced && touched && buildIn && !priceIn); }
+$('cc-form').addEventListener('input', () => { touched = true; });
+$('cc-form').addEventListener('change', () => { touched = true; });
+if ('IntersectionObserver' in window) {
+  new IntersectionObserver(([e]) => { buildIn = e.isIntersecting; miniBar(); }).observe($('build'));
+  new IntersectionObserver(([e]) => { priceIn = e.isIntersecting; miniBar(); }, { threshold: 0.6 }).observe($('price'));
+}
+$('mini').addEventListener('click', (e) => { e.preventDefault(); $('price').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'center' }); });
 
 // How the part will be cut, in plain words.
 function planText(it, plan) {
@@ -337,6 +361,7 @@ const WARN = {
   block: 'This DXF uses blocks, which we skip. Explode the blocks and upload again.',
 };
 async function loadFile(file) {
+  touched = true;
   $('f-bad').hidden = true; $('f-warn').hidden = true;
   if (!file) return;
   if (file.size > 5 * 1024 * 1024) return fileError('That file is over 5 MB. Simplify it, or send it for a quote.');
@@ -401,21 +426,24 @@ function renderCart() {
   });
   $('cart-empty').hidden = c.lines.length > 0;
 
-  if (!c.shipping.find((s) => s.id === way)) way = 'pickup';
+  // Keep the saved choice when it still applies; fall back to pickup for this render only, so a cart
+  // that's still loading or briefly too big to ship doesn't erase it.
+  const wayNow = wayUsed = c.shipping.find((s) => s.id === way) ? way : 'pickup';
   const note = { pickup: 'We email you when it’s ready.', ups: `About ${Math.max(1, Math.ceil(c.weightLb))} lb, packed flat.` };
   const ways = c.shipping.slice();
   if (c.upsEnabled && c.lines.length && !c.shipping.find((s) => s.id === 'ups')) ways.push({ id: 'ups', label: 'Shipping', off: true });
-  $('ways').innerHTML = ways.map((s) => `<label class="${s.off ? 'off' : ''}"><input type="radio" name="way" value="${s.id}"${s.id === way ? ' checked' : ''}${s.off ? ' disabled' : ''}><b>${esc(s.label)}</b><em>${s.off ? '–' : s.amount ? money(s.amount) : 'Free'}</em><small>${s.off ? 'Parts over 36″ × 24″ or orders over 50 lb are pickup only, or ask us for a freight quote.' : note[s.id] || ''}</small></label>`).join('');
-  const w = c.shipping.find((s) => s.id === way);
+  $('ways').innerHTML = ways.map((s) => `<label class="${s.off ? 'off' : ''}"><input type="radio" name="way" value="${s.id}"${s.id === wayNow ? ' checked' : ''}${s.off ? ' disabled' : ''}><b>${esc(s.label)}</b><em>${s.off ? '–' : s.amount ? money(s.amount) : 'Free'}</em><small>${s.off ? 'Parts over 36″ × 24″ or orders over 50 lb are pickup only, or ask us for a freight quote.' : note[s.id] || ''}</small></label>`).join('');
+  const w = c.shipping.find((s) => s.id === wayNow);
   $('s-sub').textContent = money(c.partsTotal);
   $('s-draw-row').hidden = !c.drawingFee;
   $('s-draw-lab').textContent = `Drawing setup (${c.drawings} design${c.drawings > 1 ? 's' : ''})`;
   $('s-draw').textContent = money(c.drawingFee);
   $('s-draw-note').hidden = !c.drawingFee;
+  $('s-draw-note').textContent = c.drawingFee ? `Parts built here with holes include a one-time ${money(SHOP.drawingFee)} drawing setup per design: we lay out and check the cut file before cutting. Plain shapes and your own SVG or DXF skip it.` : '';
   // First-order code: say how much more it takes to use it, or that it applies.
   { const w = SHOP.welcome, total = c.partsTotal + c.drawingFee + c.minimumCharge;
-    $('s-welcome').innerHTML = !w ? '' : !c.lines.length || total >= w.min
-      ? `First order? Enter <b>${w.code}</b> at checkout for ${w.percent}% off orders of ${money(w.min)} or more.`
+    $('s-welcome').innerHTML = !w ? '' : !c.lines.length || total >= (w.min || 0)
+      ? `First order? Enter <b>${w.code}</b> at checkout for ${w.percent}% off${w.min ? ` orders of ${money(w.min)} or more` : ''}.`
       : `First order? Add ${money(w.min - total)} more and enter <b>${w.code}</b> at checkout for ${w.percent}% off.`; }
   $('s-min-row').hidden = !c.minimumCharge;
   $('s-min').textContent = money(c.minimumCharge);
@@ -430,7 +458,7 @@ function renderCart() {
   return c;
 }
 function orderText(c) {
-  const w = c.shipping.find((s) => s.id === way);
+  const w = c.shipping.find((s) => s.id === wayUsed) || c.shipping[0];
   const files = c.lines.filter((l) => l.item.kind === 'file').map((l) => l.item.fileName);
   return ['Custom cut order from hudsoncnc.com', '',
     ...c.lines.map((l, i) => `${i + 1}. ${l.text}\n   Qty ${l.item.qty} × ${money(l.unit)} = ${money(l.total)}${l.item.kind === 'file' ? `\n   ${l.item.cutLength}″ of cutting, ${l.item.pierces} cut paths, units: ${l.item.units}${l.item.insideRadius != null ? `, tightest inside corner ${l.item.insideRadius}″` : ''}` : ''}${l.item.note ? `\n   Note: ${l.item.note}` : ''}`),
@@ -453,7 +481,7 @@ document.addEventListener('change', (e) => {
     state.sel = g; renderFeatures(); update(); return;
   }
   else if (t.name === 'shape') state.shape = t.value;
-  else if (t.name === 'way') { way = t.value; renderCart(); return; }
+  else if (t.name === 'way') { way = t.value; try { localStorage.setItem(WAY_KEY, way); } catch {} renderCart(); return; }
   else if (t.id === 'file') { loadFile(t.files[0]); t.value = ''; return; }
   else if (t.id === 'units') { remeasure(); return; }
   update();
@@ -564,7 +592,7 @@ $('checkout').addEventListener('click', async () => {
   btn.disabled = true; btn.firstChild.textContent = 'Opening checkout… ';
   $('c-err').textContent = '';
   try {
-    const res = await fetch('api/checkout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items: cart.map(({ preview, ...x }) => x), delivery: way }) });
+    const res = await fetch('api/checkout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items: cart.map(({ preview, ...x }) => x), delivery: wayUsed }) });
     const out = await res.json().catch(() => ({}));
     if (res.ok && out.url) { location.href = out.url; return; }
     if (res.status === 400 && out.error) $('c-err').textContent = out.error;
@@ -580,7 +608,12 @@ document.addEventListener('click', (e) => { if (!info.contains(e.target)) info.c
 document.addEventListener('keydown', (e) => { if (e.key === 'Escape') info.classList.remove('open'); });
 $('proc-tip').querySelector('[data-kerf]').textContent = LASER.kerf;
 
-renderMaterials(); renderThicknesses(); renderStatic(); setMode('file'); update(); renderCart();
+// Numbers in the page copy come from the live prices, so the page and the cart always agree.
+document.querySelectorAll('[data-maxbreak]').forEach((el) => { el.textContent = `Up to ${maxBreak()}% off`; });
+document.querySelectorAll('[data-minimum]').forEach((el) => { el.textContent = `${money(SHOP.orderMinimum).replace('.00', '')} minimum`; });
+// Phones rarely have a DXF on them, so they start on "No drawing? Type what you need".
+const phone = matchMedia('(max-width: 700px)').matches;
+renderMaterials(); renderThicknesses(); renderStatic(); setMode(phone ? 'shape' : 'file'); update(); renderCart();
 
 // ---------- hand-off from the homepage's instant price tool ----------
 // A dropped drawing arrives once in sessionStorage; a typed request arrives as ?ask=.
@@ -592,7 +625,7 @@ renderMaterials(); renderThicknesses(); renderStatic(); setMode('file'); update(
     setMode('file');
     loadFile(new File([h.text], h.name));
   } else if (ask) {
-    setMode('shape');
+    setMode('shape'); touched = true;
     $('ask').value = ask;
     applyAsk();
   }
