@@ -8,7 +8,7 @@ The shop cuts full 5′ × 10′ sheets on an automatic tool-change router (12-t
 
 - [Instant price tool](https://hudsoncnc.com/custom-cut): upload an SVG or DXF, or describe a part, and check out online
 - [Start a project](https://hudsoncnc.com/contact): quotes for larger projects, production runs, and rush orders
-- [FAQ](https://hudsoncnc.com/faq): files, materials, sizes, pricing, timing, and delivery
+- [FAQ](https://hudsoncnc.com/faq): files, materials, sizes, pricing, timing, pickup, and shipping
 
 ## Capabilities
 
@@ -16,6 +16,49 @@ The shop cuts full 5′ × 10′ sheets on an automatic tool-change router (12-t
 - [Laser cutting and engraving](https://hudsoncnc.com/laser): prices, materials, and the rotary
 - [Wall panels](https://hudsoncnc.com/panels): 54 CNC-cut panel designs and a downloadable catalog
 - [Clean Air Woodworks](https://hudsoncnc.com/woodworking): furniture, slab tables, and millwork
+
+## Cut to size
+
+- [Parts cut to size](https://hudsoncnc.com/cut-to-size): every material, product, and guide in one place
+
+## Materials
+
+- [Baltic birch cut to size](https://hudsoncnc.com/baltic-birch-cut-to-size): clear face and utility grade, 3–24 mm, CNC or laser
+- [CNC plywood cutting](https://hudsoncnc.com/plywood-cutting): Baltic birch, Italian poplar, ACX, and hardwood plywood compared
+- [MDF cut to size](https://hudsoncnc.com/mdf-cutting): painted parts, scenery, and templates
+- [Acrylic cut to size](https://hudsoncnc.com/acrylic-cutting): laser and router cut, clear, black, and white, polished edges
+- [PVC board cutting](https://hudsoncnc.com/pvc-board-cutting): Sintra, Palight, and PVC trim board
+- [HDPE cutting](https://hudsoncnc.com/hdpe-cutting): two-color sign HDPE, marine and outdoor parts
+- [ACM panel cutting](https://hudsoncnc.com/acm-panel-cutting): aluminum composite panels for signs and facades
+
+## Products
+
+- [Custom cut letters](https://hudsoncnc.com/cut-letters): dimensional letters for storefronts, lobbies, and events
+- [Custom carved wood signs](https://hudsoncnc.com/custom-signs): CNC signs for Hudson Valley businesses, farms, and trails
+- [PVC arch window trim](https://hudsoncnc.com/arch-trim): arched casing for round-top windows and doors
+- [Custom corbels and brackets](https://hudsoncnc.com/carved-trim): carved architectural trim matched to a sample
+- [CNC routing templates](https://hudsoncnc.com/templates-and-jigs): jigs, fixtures, and curved forms
+- [CNC cut speaker box panels](https://hudsoncnc.com/speaker-boxes): cut from your plans in Baltic birch or MDF
+- [Arcade cabinet parts](https://hudsoncnc.com/arcade-cabinets): full-size and bartop cabinets cut from plans
+- [CNC furniture parts](https://hudsoncnc.com/flat-pack-furniture-parts): prototypes and flat-pack runs for designers
+
+## Guides
+
+- [How to prepare a DXF or SVG for CNC cutting](https://hudsoncnc.com/guide-cnc-file-setup)
+- [Baltic birch grades explained](https://hudsoncnc.com/guide-baltic-birch-grades)
+- [How much does CNC cutting cost](https://hudsoncnc.com/guide-cnc-cutting-cost)
+- [CNC router tolerances, kerf, and inside corners](https://hudsoncnc.com/guide-cnc-tolerances)
+- [Laser cutting vs CNC routing](https://hudsoncnc.com/guide-laser-vs-cnc-router)
+- [Best material for outdoor signs](https://hudsoncnc.com/guide-outdoor-sign-materials)
+
+## Service area
+
+- [Ulster County](https://hudsoncnc.com/cnc-cutting-ulster-county): Kingston, New Paltz, Saugerties, Woodstock
+- [Dutchess County](https://hudsoncnc.com/cnc-cutting-dutchess-county): Poughkeepsie, Beacon, Rhinebeck
+- [Orange County, NY](https://hudsoncnc.com/cnc-cutting-orange-county-ny): Newburgh, Middletown, Goshen, Warwick
+- [Westchester](https://hudsoncnc.com/cnc-cutting-westchester): architects, designers, and millwork shops
+- [Greene and Columbia counties](https://hudsoncnc.com/cnc-cutting-greene-columbia): Hudson, Catskill
+- [New York City](https://hudsoncnc.com/cnc-cutting-nyc): architects, designers, scenic shops, and brands
 
 ## Who we build for
 

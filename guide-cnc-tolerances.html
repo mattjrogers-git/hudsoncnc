@@ -1,0 +1,216 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>CNC Router Tolerances, Kerf, Corners | Hudson Valley CNC</title>
+<meta name="description" content="A design guide to CNC router tolerances, kerf and inside corners: bit diameter, corner radius, T-bone relief, tabs, plywood thickness, and press-fit slots.">
+<link rel="icon" href="badge.svg">
+<link rel="canonical" href="https://hudsoncnc.com/guide-cnc-tolerances">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Hudson Valley CNC">
+<meta property="og:title" content="CNC Router Tolerances, Kerf, Corners | Hudson Valley CNC">
+<meta property="og:description" content="A design guide to CNC router tolerances, kerf and inside corners: bit diameter, corner radius, T-bone relief, tabs, plywood thickness, and press-fit slots.">
+<meta property="og:url" content="https://hudsoncnc.com/guide-cnc-tolerances">
+<meta property="og:image" content="https://hudsoncnc.com/img/mold-panels-toolpath.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"LocalBusiness","@id":"https://hudsoncnc.com/#business","name":"Hudson Valley CNC","description":"Industrial CNC routing, laser cutting and engraving, signs, wall panels, displays, production runs, and finishing in New Paltz, NY.","url":"https://hudsoncnc.com/","telephone":"+1-845-384-2994","email":"hudsonvalleycnc@gmail.com","image":"https://hudsoncnc.com/img/machine-cutting.jpg","logo":"https://hudsoncnc.com/badge.svg","address":{"@type":"PostalAddress","streetAddress":"30 Crispell Lane","addressLocality":"New Paltz","addressRegion":"NY","postalCode":"12561","addressCountry":"US"},"areaServed":[{"@type":"AdministrativeArea","name":"Ulster County, NY"},{"@type":"AdministrativeArea","name":"Dutchess County, NY"},{"@type":"AdministrativeArea","name":"Orange County, NY"},{"@type":"AdministrativeArea","name":"Westchester County, NY"},{"@type":"AdministrativeArea","name":"Greene County, NY"},{"@type":"AdministrativeArea","name":"Columbia County, NY"},{"@type":"City","name":"New York, NY"}],"parentOrganization":{"@type":"Organization","name":"Clean Air Woodworks","legalName":"Clean Air Yurts and Woodworks LLC","foundingDate":"2011"},"foundingDate":"2023","knowsAbout":["CNC routing","Laser cutting","Laser engraving","Sign making","Wall panels","Retail displays","Set fabrication","Furniture making"]},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://hudsoncnc.com/"},{"@type":"ListItem","position":2,"name":"CNC Router Tolerances, Kerf, Corners","item":"https://hudsoncnc.com/guide-cnc-tolerances"}]},{"@type":"FAQPage","@id":"https://hudsoncnc.com/guide-cnc-tolerances#faq","mainEntity":[{"@type":"Question","name":"Do I need to offset my drawing for the bit?","acceptedAnswer":{"@type":"Answer","text":"No. Draw the part at its finished size, and the toolpath is offset to the waste side. Draw holes at finished size too, and allow for the bit's radius at inside corners."}},{"@type":"Question","name":"What is the difference between a dogbone and a T-bone?","acceptedAnswer":{"@type":"Answer","text":"Both are relief cuts that let a square corner seat in a rounded inside corner. A dogbone is a circular notch at the corner, and a T-bone is a straight notch off one edge. We default to a T-bone cut into the tenon, so it is hidden in the joint."}},{"@type":"Question","name":"Will my parts have tab marks?","acceptedAnswer":{"@type":"Answer","text":"Parts may be held by small tabs, which are trimmed after cutting. Tell us which edges must stay clean, and ask for sanding if needed."}},{"@type":"Question","name":"Why is my plywood slot too loose?","acceptedAnswer":{"@type":"Answer","text":"Plywood is sold in metric thicknesses, and the label is a nominal size. Draw to the measured thickness and cut a test strip first."}},{"@type":"Question","name":"Can you review a drawing before cutting?","acceptedAnswer":{"@type":"Answer","text":"Yes. We check every file before cutting. For tight-fit or production parts, send the drawing for review , and programs are kept on file so reorders match."}}]}]}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..800&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<link rel="stylesheet" href="site.css">
+<style>
+.tg-nav { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.tg-nav a { display: inline-block; font: 500 .78rem/1 var(--f-mono); padding: 9px 12px; border: 1px solid var(--rule-2); background: #fff; color: var(--ink); text-decoration: none; }
+.tg-nav a:hover { border-color: var(--ink); }
+.tg-def { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; border-top: 1px solid var(--ink); }
+.tg-def > div { padding: 20px 24px 22px 0; border-bottom: 1px solid var(--rule-2); display: grid; gap: 8px; align-content: start; }
+.tg-def > div:nth-child(even) { padding-left: 24px; padding-right: 0; border-left: 1px solid var(--rule); }
+.tg-def code { font: 500 .74rem/1 var(--f-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+.tg-def h3 { font-size: 1.2rem; }
+.tg-def p { color: var(--ink-2); font-size: .96rem; line-height: 1.55; }
+.tg-tbl { width: 100%; border-collapse: collapse; font-size: .95rem; }
+.tg-tbl th, .tg-tbl td { text-align: left; padding: 14px 16px 14px 0; border-bottom: 1px solid var(--rule-2); vertical-align: top; }
+.tg-tbl th { font: 500 .72rem/1.2 var(--f-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-2); }
+.tg-tbl td:first-child { font-weight: 600; width: 28%; }
+.tg-fix { font: 500 .9rem/1.5 var(--f-mono); background: var(--paper); border-left: 2px solid var(--accent); padding: 14px 18px; margin: 4px 0 0; }
+@media (max-width: 1100px) { .tg-def { grid-template-columns: minmax(0, 1fr); } .tg-def > div:nth-child(even) { padding-left: 0; border-left: 0; } }
+@media (max-width: 560px) { .tg-tbl { font-size: .86rem; } .tg-tbl td, .tg-tbl th { padding-right: 8px; } }
+</style>
+</head>
+<body>
+<div class="util"><div class="wrap"><span>CNC routing · laser · fabrication · finishing</span><span>30 Crispell Lane, New Paltz, NY</span><span>Serving the Hudson Valley to New York City</span><span><b class="mono">845-384-2994</b></span></div></div>
+
+<header class="head" id="top">
+  <div class="wrap">
+    <a class="brand" href="./" aria-label="Hudson Valley CNC home"><img src="badge.svg" alt="" width="46" height="46"><div><b>Hudson Valley CNC</b><span>Precision CNC · New Paltz, NY</span></div></a>
+    <nav class="nav" id="nav" aria-label="Main">
+      <div>
+        <button type="button" aria-haspopup="true">Capabilities <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
+        <div class="mega"><div class="wrap">
+          <a href="services#routing"><b>CNC routing and carving</b><span>Full 5′ × 10′ sheets, 3D relief, 4th-axis rotary.</span></a>
+          <a href="laser"><b>Laser cutting and engraving</b><span>100W CO2, 39″ × 31″ bed, wood, acrylic, leather.</span></a>
+          <a href="services#signs"><b>Signs and wayfinding</b><span>Carved HDU, hardwood, and two-color HDPE.</span></a>
+          <a href="panels"><b>Wall panels and architectural</b><span>Parametric, acoustic, and carved panels.</span></a>
+          <a href="services#displays"><b>Displays and production runs</b><span>Retail displays, demo kits, crates, parts at volume.</span></a>
+          <a href="services#fabrication"><b>Finishing and assembly</b><span>Sanding, paint, sealing, hardware, welding.</span></a>
+          <a href="woodworking"><b>Furniture and millwork</b><span>Tables, islands, and bars by Clean Air Woodworks.</span></a>
+          <a href="services#materials"><b>Materials we cut</b><span>Hardwoods, plywood, MDF, plastics, composites, aluminum.</span></a>
+          <a class="feat" href="./#story"><img src="img/machine-cutting-sm.jpg" alt="" loading="lazy"><div><b>How a part gets made</b><span>Watch a plaque go from drawing to finished piece.</span></div></a>
+        </div></div>
+      </div>
+      <div>
+        <button type="button" aria-haspopup="true">Industries <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
+        <div class="mega"><div class="wrap">
+          <a href="brands"><b>Product brands and retail</b><span>Point-of-purchase displays, demo kits, trade-show builds.</span></a>
+          <a href="film-tv"><b>Film, TV, and live events</b><span>Flats, props, faux finishes, signage on deadline.</span></a>
+          <a href="panels"><b>Architects and designers</b><span>Panels, screens, fixtures, and millwork to drawings.</span></a>
+          <a href="contractors"><b>Contractors and builders</b><span>Cut and drilled panels, trim, curved forms.</span></a>
+          <a href="artists"><b>Artists and makers</b><span>Relief carving, molds, editions, scale models.</span></a>
+          <a href="projects#community"><b>Towns, parks, and institutions</b><span>Trail signs, plaques, donor walls.</span></a>
+          <a class="feat" href="bison-deck-display"><img src="img/bison-deck-shop-sm.jpg" alt="" loading="lazy"><div><b>10,000+ pieces for DAP</b><span>Retail and sales displays since 2020.</span></div></a>
+        </div></div>
+      </div>
+      <div><a href="projects">Work</a></div>
+      <div><a href="woodworking">Woodworking</a></div>
+      <div><a href="about">About</a></div>
+      <div class="m-cta"><a class="btn" href="custom-cut">Instant price tool <span class="arr">→</span></a><a class="btn light" href="contact">Start a project</a></div>
+    </nav>
+    <div class="cta"><span class="phone">845-384-2994</span><a class="btn" href="contact">Start a project</a><a class="btn q-btn" href="custom-cut"><span class="l">Instant price tool</span><span class="s">Price</span> <span class="arr">→</span></a><button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav" id="menu-btn">Menu</button></div>
+  </div>
+</header>
+
+
+<main>
+<section class="page-hero ihero">
+  <div class="wrap">
+    <div class="copy">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="./">Hudson Valley CNC</a><i>/</i><a href="cut-to-size">Cut to size</a><i>/</i><span>Tolerances guide</span></nav>
+      <h1>CNC router tolerances, kerf, and inside corners.</h1>
+    </div>
+    <div class="side">
+      <p class="lede">What to account for when you draw parts to be routed: bit diameter, inside radii, relief cuts, hold-down tabs, sheet thickness, and press-fit slots. Written for designers and engineers who will be dimensioning a drawing.</p>
+      <ul class="tg-nav"><li><a href="#kerf">Kerf</a></li><li><a href="#corners">Inside corners</a></li><li><a href="#tabs">Tabs</a></li><li><a href="#thickness">Thickness</a></li><li><a href="#fit">Press fit</a></li></ul>
+      <div class="actions"><a class="btn" href="contact">Send a drawing for review <span class="arr">→</span></a><a class="btn light" href="custom-cut">Price a file online</a></div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="kerf"><div class="wrap">
+  <div class="sec-head rv"><div><span class="eyebrow">01 · Kerf and bit diameter</span><h2>The router has no fixed kerf</h2></div><p class="lede">On a router the cut width is the bit diameter, and the toolpath is offset from your line to put that width on the waste side.</p></div>
+  <div class="tg-def rv">
+    <div><code>Outside profile</code><h3>Part edge on the line</h3><p>The toolpath runs outside the drawn outline, so the part comes out at the drawn size. Draw the part at finished size. Do not add or subtract half the bit yourself.</p></div>
+    <div><code>Inside profile</code><h3>Hole edge on the line</h3><p>The toolpath runs inside the drawn hole, so the hole comes out at the drawn size. A hole cannot be smaller than the bit that cuts it.</p></div>
+    <div><code>On the line</code><h3>Engraving and grooves</h3><p>The bit is centered on the line, so a groove is as wide as the bit, not as wide as your stroke. Draw grooves as the center line, and state the width.</p></div>
+    <div><code>Laser, for comparison</code><h3>A much narrower cut</h3><p>The laser removes a line only about 0.008″ (0.2 mm) wide, so thin features and tight joints follow the drawing closely. See <a href="guide-laser-vs-cnc-router">laser vs router</a>.</p></div>
+  </div>
+  <div class="rv" style="margin-top:28px;max-width:62ch">
+    <h3>What tolerance to expect</h3>
+    <p>The machine can hold 0.001″. The material usually sets the real limit. Our standard tolerance is about 0.010″ for wood and plywood. For acrylic it's 0.1–0.2% of the length, about 0.024″ on a 12″ part, because acrylic moves so much with temperature: a 12″ piece grows about 0.010″ for every 20°F it warms. If a fit is critical, tell us the temperature the parts will live at.</p>
+  </div>
+</div></section>
+
+<section class="sec paper" id="corners"><div class="wrap rows">
+  <article class="row rv">
+    <figure class="media"><img width="1200" height="1600" src="img/mold-panels-toolpath.jpg" srcset="img/mold-panels-toolpath-sm.jpg 600w, img/mold-panels-toolpath.jpg 1200w" sizes="(max-width: 860px) 100vw, 50vw" alt="CAM software simulation showing a round router bit cutting a rectangular pocket with a rounded inside corner" loading="lazy"><figcaption>A round bit cannot cut a sharp inside corner</figcaption></figure>
+    <div class="copy">
+      <span class="eyebrow">02 · Inside corners and relief cuts</span>
+      <h2>Every inside corner has the bit's radius</h2>
+      <p>A spinning round bit leaves a radius at every inside corner, equal to the bit's radius at the smallest. A square tenon will not seat in a slot with rounded corners. You have three options:</p>
+      <ul class="ticks" style="grid-template-columns:minmax(0,1fr)">
+        <li><b>Round the mating part's corners</b> to the same radius, so the tenon and slot agree.</li>
+        <li><b>Add a relief cut</b>, a dogbone or T-bone, that carries the bit past the corner into the waste.</li>
+        <li><b>Use the laser</b> for small parts, where the beam leaves a nearly square corner.</li>
+      </ul>
+      <p>We use a <b>T-bone relief</b> by default, cut into the tenon side of the joint, not into the surrounding material. The notch ends up inside the assembled joint, so it does not show. If you want a dogbone, or no relief, say so in your notes.</p>
+      <p>Inside corners on router-cut parts come out with at least a 1/16″ radius. Draw them that way, or add the T-bone relief, and the parts will match your model.</p>
+    </div>
+  </article>
+</div></section>
+
+<section class="sec" id="tabs"><div class="wrap">
+  <div class="sec-head rv"><div><span class="eyebrow">03 · Tabs and hold-down</span><h2>How cut parts stay in place</h2></div><p class="lede">A part that is cut free can shift while the bit is still cutting, so small parts and thin material are handled with a few of the following.</p></div>
+  <div class="tg-def rv">
+    <div><code>Vacuum</code><h3>Table hold-down</h3><p>The router holds sheets with a vacuum table. This is enough for large parts, but small parts lose holding area as they are cut free.</p></div>
+    <div><code>Tabs</code><h3>Small bridges left in place</h3><p>A tab is a short uncut section that keeps a part attached to the sheet. After cutting, the tab is trimmed, and a small witness mark may remain on the edge unless it is sanded.</p></div>
+    <div><code>Your call</code><h3>Where tabs may go</h3><p>If an edge is cosmetic or a mating surface, tell us which edges must stay clean and where a tab is acceptable.</p></div>
+    <div><code>Sanding</code><h3>Finishing the edge</h3><p>Sanded edges are an option in the price tool. For anything beyond that, ask with your quote.</p></div>
+  </div>
+</div></section>
+
+<section class="sec paper" id="thickness"><div class="wrap">
+  <div class="sec-head rv"><div><span class="eyebrow">04 · Sheet thickness</span><h2>Plywood is not the thickness on the label</h2></div><p class="lede">Birch plywood is sold in true metric sizes, and any sheet varies a little within itself and from one lot to the next.</p></div>
+  <table class="tg-tbl rv">
+    <thead><tr><th>Label</th><th>True size</th><th>What it means for your drawing</th></tr></thead>
+    <tbody>
+      <tr><td>1/8″</td><td>3 mm</td><td>Draw to metric, not to the inch label.</td></tr>
+      <tr><td>1/4″</td><td>6.35 mm</td><td>Common for laser and router parts.</td></tr>
+      <tr><td>3/8″</td><td>9 mm</td><td>Slots drawn at 3/8″ will be loose.</td></tr>
+      <tr><td>1/2″</td><td>12 mm</td><td>Utility birch is 12.3 mm, so confirm which grade you design for.</td></tr>
+      <tr><td>3/4″</td><td>18 mm</td><td>Slots drawn at 3/4″ will be loose.</td></tr>
+      <tr><td>1″</td><td>24 mm</td><td>Used for thick structural parts.</td></tr>
+    </tbody>
+  </table>
+  <p class="rv" style="margin-top:20px">Design for the thickness of the stock you order, and measure a sheet if a joint is critical. MDF, acrylic, and HDPE have their own thickness variation, so the same check applies. The <a class="link" href="guide-baltic-birch-grades">Baltic birch grade guide <span>→</span></a> covers what the grades mean.</p>
+</div></section>
+
+<section class="sec" id="fit"><div class="wrap">
+  <div class="sec-head rv"><div><span class="eyebrow">05 · Slots and press fit</span><h2>Designing a slot that holds</h2></div><p class="lede">A press fit depends on the sheet, the bit, and the finish, so the reliable method is to test it.</p></div>
+  <ol class="order rv" style="--n:3">
+    <li><span class="k">01 · Start from the real thickness</span><b>Measure the sheet</b><span>Calipers on the stock you will use, at several points. Do not trust the label.</span></li>
+    <li><span class="k">02 · Test coupon</span><b>Cut a slot series</b><span>Draw one strip with slots in small steps around the measured thickness, and cut it in the same material. Pick the slot that holds the way you want. Online, this is a small order (online orders have a $40 minimum).</span></li>
+    <li><span class="k">03 · Allow for finish</span><b>Paint and sealer add thickness</b><span>If the parts will be painted or sealed, assemble the test coupon with the same coating. Wood also moves with humidity, so tune the fit in the conditions it will be used.</span></li>
+  </ol>
+  <p class="tg-fix rv" style="margin-top:24px">Rule of thumb: draw the slot to the measured thickness, tune from the test strip, and never design a press fit from the nominal size.</p>
+</div></section>
+
+<section class="sec paper" id="faq"><div class="wrap">
+  <div class="sec-head rv"><div><span class="eyebrow">Questions</span><h2>Tolerance FAQ</h2></div></div>
+  <div class="qa rv">
+    <details open><summary>Do I need to offset my drawing for the bit?</summary><div><p>No. Draw the part at its finished size, and the toolpath is offset to the waste side. Draw holes at finished size too, and allow for the bit's radius at inside corners.</p></div></details>
+    <details><summary>What is the difference between a dogbone and a T-bone?</summary><div><p>Both are relief cuts that let a square corner seat in a rounded inside corner. A dogbone is a circular notch at the corner, and a T-bone is a straight notch off one edge. We default to a T-bone cut into the tenon, so it is hidden in the joint.</p></div></details>
+    <details><summary>Will my parts have tab marks?</summary><div><p>Parts may be held by small tabs, which are trimmed after cutting. Tell us which edges must stay clean, and ask for sanding if needed.</p></div></details>
+    <details><summary>Why is my plywood slot too loose?</summary><div><p>Plywood is sold in metric thicknesses, and the label is a nominal size. Draw to the measured thickness and cut a test strip first.</p></div></details>
+    <details><summary>Can you review a drawing before cutting?</summary><div><p>Yes. We check every file before cutting. For tight-fit or production parts, <a href="contact">send the drawing for review</a>, and programs are kept on file so reorders match.</p></div></details>
+  </div>
+  <p class="rv" style="margin-top:24px">Related: <a class="link" href="guide-cnc-file-setup">File setup guide <span>→</span></a> · <a class="link" href="templates-and-jigs">Templates and jigs <span>→</span></a> · <a class="link" href="cut-to-size">Cut to size <span>→</span></a></p>
+</div></section>
+
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[
+{"@type":"Question","name":"Do I need to offset my drawing for the bit?","acceptedAnswer":{"@type":"Answer","text":"No. Draw the part at its finished size, and the toolpath is offset to the waste side. Draw holes at finished size too, and allow for the bit's radius at inside corners."}},
+{"@type":"Question","name":"What is the difference between a dogbone and a T-bone?","acceptedAnswer":{"@type":"Answer","text":"Both are relief cuts that let a square corner seat in a rounded inside corner. A dogbone is a circular notch at the corner, and a T-bone is a straight notch off one edge. We default to a T-bone cut into the tenon, so it is hidden in the joint."}},
+{"@type":"Question","name":"Will my parts have tab marks?","acceptedAnswer":{"@type":"Answer","text":"Parts may be held by small tabs, which are trimmed after cutting. Tell us which edges must stay clean, and ask for sanding if needed."}},
+{"@type":"Question","name":"Why is my plywood slot too loose?","acceptedAnswer":{"@type":"Answer","text":"Plywood is sold in metric thicknesses, and the label is a nominal size. Draw to the measured thickness and cut a test strip first."}},
+{"@type":"Question","name":"Can you review a drawing before cutting?","acceptedAnswer":{"@type":"Answer","text":"Yes. We check every file before cutting. For tight-fit or production parts, send the drawing for review, and programs are kept on file so reorders match."}}
+]}
+</script>
+
+<section class="band" id="start" data-carve="band">
+  <canvas aria-hidden="true"></canvas>
+  <span class="hint">Carve the panel</span>
+  <div class="wrap">
+    <h2>Tight fit? Send the drawing.</h2>
+    <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center"><a class="btn" href="contact">Send it for a quote <span class="arr">→</span></a><span class="phone">845-384-2994</span></div>
+  </div>
+</section>
+</main>
+
+<footer class="foot"><div class="wrap">
+  <div class="top">
+    <div><img src="badge.svg" alt="Hudson Valley CNC badge" width="84" height="84"><p>Industrial CNC routing, laser cutting, and fabrication on Crispell Lane, under the Shawangunk Ridge. A division of Clean Air Woodworks.</p></div>
+    <div><h4>Capabilities</h4><ul><li><a href="services#routing">CNC routing</a></li><li><a href="laser">Laser</a></li><li><a href="services#signs">Signs</a></li><li><a href="panels">Wall panels</a></li><li><a href="services#displays">Production runs</a></li><li><a href="woodworking">Furniture</a></li><li><a href="cut-to-size">Parts cut to size</a></li><li><a href="custom-cut">Instant price tool</a></li></ul></div>
+    <div><h4>Company</h4><ul><li><a href="projects">Work</a></li><li><a href="./#industries">Industries</a></li><li><a href="woodworking">Clean Air Woodworks</a></li><li><a href="about">About and history</a></li><li><a href="faq">FAQ</a></li><li><a href="contact">Start a project</a></li></ul></div>
+    <div><h4>Visit</h4><ul><li>30 Crispell Lane</li><li>New Paltz, NY 12561</li><li class="mono">845-384-2994</li><li>hudsonvalleycnc@gmail.com</li><li>Visits by appointment</li></ul></div>
+  </div>
+  <div class="fine"><span>© Hudson Valley CNC, a division of Clean Air Woodworks (Clean Air Yurts and Woodworks LLC)</span><span>New Paltz, New York</span></div>
+</div></footer>
+
+<div class="peek" aria-hidden="true"><img alt=""></div>
+<div class="em hide" aria-hidden="true"><div class="ring"></div><div class="tool"><div class="shank"></div><div class="flutes"></div></div></div>
+
+<script src="site.js"></script>
+
+
+<script data-goatcounter="https://hudsonvalleycnc.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+</body>
+</html>
