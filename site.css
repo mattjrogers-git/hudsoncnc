@@ -760,3 +760,4 @@ html:has(.jump) { scroll-padding-top: calc(var(--head-h) + 84px); }
   .filters button { min-height: 44px; font-size: .9375rem; }
   .filters button sup { font-size: .8125rem; opacity: .75; }
 }
+.ex-file img { width: 120px; height: 120px; margin-bottom: 6px; }

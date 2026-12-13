@@ -111,6 +111,7 @@
     <a class="ex rv" href="custom-cut?ask=10%2012%22%20circles%20in%201/4%22%20Baltic%20birch%20with%20a%201%22%20hole" data-ask="10 12&quot; circles in 1/4&quot; Baltic birch with a 1&quot; hole"><span class="k">Router · clear face Baltic birch</span><b>12″ circle, 1/4″ thick, 1″ center hole</b><span class="ex-p"><strong data-q="10">$12.38</strong> each for 10</span><span class="ex-50"><span data-q="50">$10.39</span> each for 50</span><span class="ex-go">Price this <span class="arr">→</span></span></a>
     <a class="ex rv" href="custom-cut?ask=10%204%22%20circles%20in%201/4%22%20Baltic%20birch" data-ask="10 4&quot; circles in 1/4&quot; Baltic birch"><span class="k">Router · clear face Baltic birch</span><b>4″ round coaster blanks, 1/4″ thick</b><span class="ex-p"><strong data-q="10">$5.00</strong> each for 10</span><span class="ex-50"><span data-q="50">$3.79</span> each for 50</span><span class="ex-go">Price this <span class="arr">→</span></span></a>
     <a class="ex rv" href="custom-cut?ask=10%208%22%20x%2010%22%20rectangles%20in%201/4%22%20clear%20acrylic%20with%204%20corner%20holes" data-ask="10 8&quot; x 10&quot; rectangles in 1/4&quot; clear acrylic with 4 corner holes"><span class="k">Laser · clear cast acrylic</span><b>8″ × 10″ panel, 1/4″ thick, 4 corner holes</b><span class="ex-p"><strong data-q="10">$18.57</strong> each for 10</span><span class="ex-50"><span data-q="50">$15.25</span> each for 50</span><span class="ex-go">Price this <span class="arr">→</span></span></a>
+    <a class="ex ex-file rv" href="custom-cut" data-file="drawings/example-snowflake.svg"><img src="img/example-snowflake.svg" width="160" height="160" alt="Drawing of a 12 inch snowflake with a hexagon cut out of the center" loading="lazy"><span class="k">Your drawing · router · clear face Baltic birch</span><b>12″ × 12″ snowflake from an SVG, 1/4″ thick</b><span class="ex-p"><strong data-fq="10">$15.87</strong> each for 10</span><span class="ex-50"><span data-fq="50">$12.92</span> each for 50</span><span class="ex-go">Price this drawing <span class="arr">→</span></span></a>
   </div>
   <p class="ex-note">Orders under <span data-min>$40</span> are charged the <span data-min>$40</span> minimum. <span data-draw-note>A part with holes that you describe in words, rather than upload as a drawing, adds a one-time $10 drawing fee per design.</span> Pickup in New Paltz is free; UPS shipping is added at checkout.</p>
 </div></section>
@@ -263,6 +264,21 @@ if (cards.length || tbl) {
       const q = Number(el.dataset.q), cart = priceCart([{ ...base, qty: q }]);
       if (!cart.errors.length && cart.lines[0]) el.textContent = money(cart.lines[0].total / q);
     }
+  }
+  // The example drawing: measured and priced the way the tool prices an upload; tapping it hands the file to the tool.
+  const fc = document.querySelector('.ex[data-file]');
+  if (fc) {
+    try {
+      const { parseDrawing, measure } = await import('./shop/drawing.js');
+      const name = fc.dataset.file.split('/').pop(), text = await (await fetch(fc.dataset.file)).text();
+      const m = measure(parseDrawing(text, name), 'auto');
+      const base = { kind: 'file', fileName: name, units: 'auto', width: m.width, height: m.height, cutLength: m.cutLength, pierces: m.pierces, insideRadius: m.insideRadius, groups: m.groups, ops: m.groups.map(() => 't'), material: 'baltic-birch', thickness: '0.25', process: 'router' };
+      for (const el of fc.querySelectorAll('[data-fq]')) {
+        const q = Number(el.dataset.fq), cart = priceCart([{ ...base, qty: q }]);
+        if (!cart.errors.length && cart.lines[0]) el.textContent = money(cart.lines[0].total / q);
+      }
+      fc.addEventListener('click', () => { try { sessionStorage.setItem('hvcnc-quote', JSON.stringify({ kind: 'file', name, text })); } catch {} });
+    } catch { /* keep the printed prices */ }
   }
   document.querySelectorAll('[data-min]').forEach((el) => { el.textContent = '$' + SHOP.orderMinimum; });
   const dn = document.querySelector('[data-draw-note]');
