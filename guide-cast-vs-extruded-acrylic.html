@@ -1,0 +1,163 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Cast vs Extruded Acrylic for CNC | Hudson Valley CNC</title>
+<meta name="description" content="Cast vs extruded acrylic compared: machining, laser edges, polishing, stress cracking, thickness tolerance, and cost, and when to pick each.">
+<link rel="icon" href="badge.svg">
+<link rel="canonical" href="https://hudsoncnc.com/guide-cast-vs-extruded-acrylic">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Hudson Valley CNC">
+<meta property="og:title" content="Cast vs Extruded Acrylic for CNC | Hudson Valley CNC">
+<meta property="og:description" content="Cast vs extruded acrylic compared: machining, laser edges, polishing, stress cracking, thickness tolerance, and cost, and when to pick each.">
+<meta property="og:url" content="https://hudsoncnc.com/guide-cast-vs-extruded-acrylic">
+<meta property="og:image" content="https://hudsoncnc.com/img/machine-cutting.jpg">
+<meta name="twitter:card" content="summary_large_image">
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"LocalBusiness","@id":"https://hudsoncnc.com/#business","name":"Hudson Valley CNC","description":"Industrial CNC routing, laser cutting and engraving, signs, wall panels, displays, production runs, and finishing in New Paltz, NY.","url":"https://hudsoncnc.com/","telephone":"+1-845-384-2994","email":"hudsonvalleycnc@gmail.com","image":"https://hudsoncnc.com/img/machine-cutting.jpg","logo":"https://hudsoncnc.com/badge.svg","address":{"@type":"PostalAddress","streetAddress":"30 Crispell Lane","addressLocality":"New Paltz","addressRegion":"NY","postalCode":"12561","addressCountry":"US"},"areaServed":[{"@type":"AdministrativeArea","name":"Ulster County, NY"},{"@type":"AdministrativeArea","name":"Dutchess County, NY"},{"@type":"AdministrativeArea","name":"Orange County, NY"},{"@type":"AdministrativeArea","name":"Westchester County, NY"},{"@type":"AdministrativeArea","name":"Greene County, NY"},{"@type":"AdministrativeArea","name":"Columbia County, NY"},{"@type":"City","name":"New York, NY"}],"parentOrganization":{"@type":"Organization","name":"Clean Air Woodworks","legalName":"Clean Air Yurts and Woodworks LLC","foundingDate":"2011"},"foundingDate":"2023","knowsAbout":["CNC routing","Laser cutting","Laser engraving","Sign making","Wall panels","Retail displays","Set fabrication","Furniture making"]},{"@type":"BreadcrumbList","itemListElement":[{"@type":"ListItem","position":1,"name":"Home","item":"https://hudsoncnc.com/"},{"@type":"ListItem","position":2,"name":"Cast vs Extruded Acrylic for CNC","item":"https://hudsoncnc.com/guide-cast-vs-extruded-acrylic"}]},{"@type":"FAQPage","@id":"https://hudsoncnc.com/guide-cast-vs-extruded-acrylic#faq","mainEntity":[{"@type":"Question","name":"Is cast or extruded acrylic better for laser cutting?","acceptedAnswer":{"@type":"Answer","text":"Both cut well. Cast engraves to a brighter frosted white, so it is the usual choice when engraving matters."}},{"@type":"Question","name":"Which acrylic does Hudson Valley CNC use?","acceptedAnswer":{"@type":"Answer","text":"We stock cast acrylic in clear, black, and white, and 1/8″ extruded. See the acrylic page ."}},{"@type":"Question","name":"Why did my acrylic crack after cutting?","acceptedAnswer":{"@type":"Answer","text":"Cutting and polishing leave stress in the edge. Solvents, alcohol cleaners, and adhesives can then craze or crack it. Cast resists this better."}},{"@type":"Question","name":"Does acrylic change size with temperature?","acceptedAnswer":{"@type":"Answer","text":"Yes. A 12 inch piece moves about 0.010 inch for every 20°F, so our acrylic tolerance is about 0.1–0.2% of the length."}}]}]}</script>
+<link rel="preload" href="fonts/archivo-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="stylesheet" href="site.css">
+<style>
+.tg-nav { display: flex; flex-wrap: wrap; gap: 8px; list-style: none; margin: 0; padding: 0; }
+.tg-nav a { display: inline-block; font: 500 .78rem/1 var(--f-mono); padding: 9px 12px; border: 1px solid var(--rule-2); background: #fff; color: var(--ink); text-decoration: none; }
+.tg-nav a:hover { border-color: var(--ink); }
+.tg-def { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0; border-top: 1px solid var(--ink); }
+.tg-def > div { padding: 20px 24px 22px 0; border-bottom: 1px solid var(--rule-2); display: grid; gap: 8px; align-content: start; }
+.tg-def > div:nth-child(even) { padding-left: 24px; padding-right: 0; border-left: 1px solid var(--rule); }
+.tg-def code { font: 500 .74rem/1 var(--f-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+.tg-def h3 { font-size: 1.2rem; }
+.tg-def p { color: var(--ink-2); font-size: .96rem; line-height: 1.55; }
+.tg-tbl { width: 100%; border-collapse: collapse; font-size: .95rem; }
+.tg-tbl th, .tg-tbl td { text-align: left; padding: 14px 16px 14px 0; border-bottom: 1px solid var(--rule-2); vertical-align: top; }
+.tg-tbl th { font: 500 .72rem/1.2 var(--f-mono); letter-spacing: .12em; text-transform: uppercase; color: var(--ink-2); }
+.tg-tbl td:first-child { font-weight: 600; width: 28%; }
+.tg-fix { font: 500 .9rem/1.5 var(--f-mono); background: var(--paper); border-left: 2px solid var(--accent); padding: 14px 18px; margin: 4px 0 0; }
+@media (max-width: 1100px) { .tg-def { grid-template-columns: minmax(0, 1fr); } .tg-def > div:nth-child(even) { padding-left: 0; border-left: 0; } }
+@media (max-width: 560px) { .tg-tbl { font-size: .86rem; } .tg-tbl td, .tg-tbl th { padding-right: 8px; } }
+</style>
+</head>
+<body>
+<div class="util"><div class="wrap"><span>CNC routing · laser · fabrication · finishing</span><span>30 Crispell Lane, New Paltz, NY</span><span>Serving New York and beyond</span><span><b class="mono">845-384-2994</b></span></div></div>
+
+<header class="head" id="top">
+  <div class="wrap">
+    <a class="brand" href="./" aria-label="Hudson Valley CNC home"><img src="badge.svg" alt="" width="46" height="46"><div><b>Hudson Valley CNC</b><span>New Paltz, NY</span></div></a>
+    <nav class="nav" id="nav" aria-label="Main">
+      <div>
+        <button type="button" aria-haspopup="true">Capabilities <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
+        <div class="mega"><div class="wrap">
+          <a href="services#routing"><b>CNC routing and carving</b><span>Full 5′ × 10′ sheets, 3D relief, 4th-axis rotary.</span></a>
+          <a href="laser"><b>Laser cutting and engraving</b><span>100W CO2, 39″ × 31″ bed, wood, acrylic, leather.</span></a>
+          <a href="services#signs"><b>Signs and wayfinding</b><span>Carved HDU, hardwood, and two-color HDPE.</span></a>
+          <a href="panels"><b>Wall panels and architectural</b><span>Parametric, acoustic, and carved panels.</span></a>
+          <a href="services#displays"><b>Displays and production runs</b><span>Retail displays, demo kits, crates, parts at volume.</span></a>
+          <a href="services#fabrication"><b>Finishing and assembly</b><span>Sanding, paint, sealing, hardware, welding.</span></a>
+          <a href="woodworking"><b>Furniture and millwork</b><span>Tables, islands, and bars by Clean Air Woodworks.</span></a>
+          <a href="services#materials"><b>Materials we cut</b><span>Hardwoods, plywood, MDF, plastics, composites, aluminum.</span></a>
+          <a class="feat" href="./#story"><img src="img/machine-cutting-sm.jpg" width="720" height="540" alt="" loading="lazy"><div><b>How a part gets made</b><span>Five steps, with real shop footage.</span></div></a>
+        </div></div>
+      </div>
+      <div>
+        <button type="button" aria-haspopup="true">Industries <svg viewBox="0 0 10 10" aria-hidden="true"><path d="M1 3l4 4 4-4" fill="none" stroke="currentColor" stroke-width="1.6"/></svg></button>
+        <div class="mega"><div class="wrap">
+          <a href="brands"><b>Product brands and retail</b><span>Point-of-purchase displays, demo kits, trade-show builds.</span></a>
+          <a href="film-tv"><b>Film, TV, and live events</b><span>Flats, props, faux finishes, signage on deadline.</span></a>
+          <a href="panels"><b>Architects and designers</b><span>Panels, screens, fixtures, and millwork to drawings.</span></a>
+          <a href="contractors"><b>Contractors and builders</b><span>Cut and drilled panels, trim, curved forms.</span></a>
+          <a href="artists"><b>Artists and makers</b><span>Relief carving, molds, editions, scale models.</span></a>
+          <a href="projects#community"><b>Towns, parks, and institutions</b><span>Trail signs, plaques, donor walls.</span></a>
+          <a class="feat" href="bison-deck-display"><img src="img/bison-deck-shop-sm.jpg" width="800" height="600" alt="" loading="lazy"><div><b>10,000+ pieces for DAP</b><span>Retail and sales displays since 2020.</span></div></a>
+        </div></div>
+      </div>
+      <div><a href="projects">Work</a></div>
+      <div><a href="woodworking">Woodworking</a></div>
+      <div><a href="about">About</a></div>
+      <div class="m-cta"><a class="btn" href="custom-cut">Get an instant price <span class="arr">→</span></a><a class="btn light" href="contact">Start a project</a></div>
+    </nav>
+    <div class="cta"><span class="phone">845-384-2994</span><a class="btn" href="contact">Start a project</a><a class="btn q-btn" href="custom-cut"><span class="l">Get an instant price</span><span class="s">Price</span> <span class="arr">→</span></a><button class="menu-btn" type="button" aria-expanded="false" aria-controls="nav" id="menu-btn">Menu</button></div>
+  </div>
+</header>
+
+
+<main>
+<section class="page-hero ihero">
+  <div class="wrap">
+    <div class="copy">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="./">Hudson Valley CNC</a><i>/</i><a href="cut-to-size">Cut to size</a><i>/</i><span>Cast vs extruded acrylic</span></nav>
+      <h1>Cast vs. extruded acrylic: which should you cut?</h1>
+    </div>
+    <div class="side">
+      <p class="lede">Cast and extruded acrylic look alike but cut, engrave, and polish differently. This guide covers the differences and when to choose each.</p>
+      <ul class="tg-nav"><li><a href="#diff">Difference</a></li><li><a href="#compare">Compare</a></li><li><a href="#machining">Cutting</a></li><li><a href="#tolerance">Tolerance</a></li><li><a href="#pick">Which to pick</a></li><li><a href="#faq">FAQ</a></li></ul>
+      <div class="actions"><a class="btn" href="custom-cut">Get an instant price <span class="arr">→</span></a><a class="btn light" href="contact">Ask a question</a></div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="diff"><div class="wrap">
+  <div class="sec-head rv"><div><span class="eyebrow">01 · The difference</span><h2>Cast and extruded are made differently</h2></div><p class="lede">Both are PMMA, and both look the same on the shelf. The way they are made changes how they cut.</p></div>
+  <div class="rv" style="max-width:62ch;display:grid;gap:14px"><p><b>Cast acrylic</b> is poured between two plates and cured, one sheet at a time. <b>Extruded acrylic</b> is pushed through a die as a continuous sheet. Cast has a higher molecular weight and fewer built-in stresses.</p><p>We stock cast acrylic in clear, black, and white, and 1/8″ extruded acrylic. Cast cuts and engraves cleanly and polishes well. For extruded in other thicknesses, <a href="contact">ask us</a>.</p></div>
+</div></section>
+<section class="sec paper" id="compare"><div class="wrap">
+  <div class="sec-head rv"><div><span class="eyebrow">02 · Side by side</span><h2>Cast vs. extruded at a glance</h2></div><p class="lede">General properties. Brands vary, so ask for the data sheet when a spec matters.</p></div>
+  <table class="tg-tbl rv"><thead><tr><th></th><th>Cast</th><th>Extruded</th></tr></thead><tbody><tr><td>Thickness tolerance</td><td>Looser, up to about 10%</td><td>Tighter, often about 5%</td></tr><tr><td>Machining</td><td>Chips clean, resists gumming</td><td>Softer, can melt and gum the bit</td></tr><tr><td>Laser cutting</td><td>Clean edge, strong frosted engraving</td><td>Clean edge, lower-contrast engraving</td></tr><tr><td>Solvents and stress</td><td>More resistant to crazing</td><td>More prone to crazing and cracking</td></tr><tr><td>Thermoforming</td><td>Needs higher heat</td><td>Forms at lower heat</td></tr><tr><td>Cost</td><td>Higher</td><td>Lower</td></tr></tbody></table>
+</div></section>
+<section class="sec" id="machining"><div class="wrap">
+  <div class="sec-head rv"><div><span class="eyebrow">03 · Cutting and edges</span><h2>What each does under the cutter and the laser</h2></div><p class="lede">The edge is what people see and touch.</p></div>
+  <div class="tg-def rv"><div><code>Router</code><h3>Cast cuts cleaner</h3><p>A router bit makes chips from cast acrylic. Extruded is softer and can melt onto the bit, which leaves a rougher edge. Slower feeds and sharp tools help either one.</p></div><div><code>Laser</code><h3>Both cut, with different engraving</h3><p>The laser leaves a smooth, glossy edge on clear acrylic of either type. Cast engraves to a bright frosted white. Extruded engraving is fainter. See <a href="acrylic-cutting">acrylic cutting</a>.</p></div><div><code>Polishing</code><h3>Edges can be polished</h3><p>A routed edge is matte, so display edges are polished. We flame-polish to a glass-clear edge: pick Polished in the <a href="custom-cut">instant price tool</a>. Extruded also takes a solvent or flame polish easily.</p></div><div><code>Stress cracking</code><h3>Cracks start at stress</h3><p>Cutting heat and polishing leave stress in the edge. Cleaners with alcohol or ammonia, adhesives, and solvents can then craze or crack it. Cast tolerates this better.</p></div></div>
+</div></section>
+<section class="sec paper" id="tolerance"><div class="wrap">
+  <div class="sec-head rv"><div><span class="eyebrow">04 · Size and fit</span><h2>Thickness tolerance and temperature</h2></div><p class="lede">Two things move: the sheet thickness, and the part itself.</p></div>
+  <div class="rv" style="max-width:62ch;display:grid;gap:14px"><p>Cast sheet varies in thickness more than extruded sheet. Our cast 1/4″ sheet is 5.5 mm (0.217″), not 6.35 mm, and any cast sheet can vary by up to 10%. Leave room in tight slots. If a part slots into another, measure the sheet. This is the same issue as in <a href="guide-plywood-actual-thickness">plywood actual vs. nominal thickness</a>.</p><p>Acrylic also grows and shrinks with temperature. A 12″ piece moves about 0.010″ for every 20°F. Our tolerance on acrylic is about 0.1–0.2% of the length, not the 0.010″ we hold in wood. See the <a href="guide-cnc-tolerances">tolerance guide</a>.</p></div>
+</div></section>
+<section class="sec" id="pick"><div class="wrap">
+  <div class="sec-head rv"><div><span class="eyebrow">05 · Which to pick</span><h2>Choose by the job</h2></div><p class="lede">A short rule for each.</p></div>
+  <div class="tg-def rv"><div><code>Pick cast</code><h3>Display, engraving, and polished edges</h3><p>Signs, awards, shelves, light panels, and anything that will be engraved, routed, or polished and then handled.</p></div><div><code>Pick extruded</code><h3>Bent or budget parts</h3><p>Parts that will be thermoformed or line bent, jobs where price matters most, and flat parts with no visible machined edge.</p></div></div>
+  <p class="rv" style="margin-top:20px">Not sure? <a class="link" href="contact">Describe the part <span>→</span></a> and we will recommend one.</p>
+</div></section>
+
+<section class="sec" id="faq"><div class="wrap">
+  <div class="sec-head rv"><div><span class="eyebrow">Questions</span><h2>FAQ</h2></div></div>
+  <div class="qa rv">
+    <details open><summary>Is cast or extruded acrylic better for laser cutting?</summary><div><p>Both cut well. Cast engraves to a brighter frosted white, so it is the usual choice when engraving matters.</p></div></details><details><summary>Which acrylic does Hudson Valley CNC use?</summary><div><p>We stock cast acrylic in clear, black, and white, and 1/8″ extruded. <a href="acrylic-cutting">See the acrylic page</a>.</p></div></details><details><summary>Why did my acrylic crack after cutting?</summary><div><p>Cutting and polishing leave stress in the edge. Solvents, alcohol cleaners, and adhesives can then craze or crack it. Cast resists this better.</p></div></details><details><summary>Does acrylic change size with temperature?</summary><div><p>Yes. A 12 inch piece moves about 0.010 inch for every 20°F, so our acrylic tolerance is about 0.1–0.2% of the length.</p></div></details>
+  </div>
+</div></section>
+
+<script type="application/ld+json">
+{"@context":"https://schema.org","@type":"FAQPage","mainEntity":[
+{"@type":"Question","name":"Is cast or extruded acrylic better for laser cutting?","acceptedAnswer":{"@type":"Answer","text":"Both cut well. Cast engraves to a brighter frosted white, so it is the usual choice when engraving matters."}},
+{"@type":"Question","name":"Which acrylic does Hudson Valley CNC use?","acceptedAnswer":{"@type":"Answer","text":"We stock cast acrylic in clear, black, and white, and 1/8″ extruded. See the acrylic page."}},
+{"@type":"Question","name":"Why did my acrylic crack after cutting?","acceptedAnswer":{"@type":"Answer","text":"Cutting and polishing leave stress in the edge. Solvents, alcohol cleaners, and adhesives can then craze or crack it. Cast resists this better."}},
+{"@type":"Question","name":"Does acrylic change size with temperature?","acceptedAnswer":{"@type":"Answer","text":"Yes. A 12 inch piece moves about 0.010 inch for every 20°F, so our acrylic tolerance is about 0.1–0.2% of the length."}}
+]}
+</script>
+
+<section class="band" id="start" data-carve="band">
+  <canvas aria-hidden="true"></canvas>
+  <span class="hint">Carve the panel</span>
+  <div class="wrap">
+    <h2>Acrylic job? Get a price.</h2>
+    <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center"><a class="btn" href="custom-cut">Get an instant price <span class="arr">→</span></a><span class="phone">845-384-2994</span></div>
+  </div>
+</section>
+</main>
+
+<footer class="foot"><div class="wrap">
+  <div class="top">
+    <div><img src="badge.svg" alt="Hudson Valley CNC badge" width="84" height="84"><p>Industrial CNC routing, laser cutting, and fabrication on Crispell Lane, under the Shawangunk Ridge. A division of Clean Air Woodworks.</p></div>
+    <div><p class="fh">Capabilities</p><ul><li><a href="services#routing">CNC routing</a></li><li><a href="laser">Laser</a></li><li><a href="services#signs">Signs</a></li><li><a href="panels">Wall panels</a></li><li><a href="services#displays">Production runs</a></li><li><a href="woodworking">Furniture</a></li><li><a href="cut-to-size">Parts cut to size</a></li><li><a href="rush-cnc-cutting">Rush jobs</a></li><li><a href="custom-cut">Instant price tool</a></li></ul></div>
+    <div><p class="fh">Company</p><ul><li><a href="projects">Work</a></li><li><a href="./#industries">Industries</a></li><li><a href="woodworking">Clean Air Woodworks</a></li><li><a href="about">About and history</a></li><li><a href="faq">FAQ</a></li><li><a href="contact">Start a project</a></li></ul></div>
+    <div><p class="fh">Visit</p><ul><li>30 Crispell Lane</li><li>New Paltz, NY 12561</li><li class="mono">845-384-2994</li><li>hudsonvalleycnc@gmail.com</li><li>Visits by appointment</li></ul></div>
+  </div>
+  <div class="fine"><span>© Hudson Valley CNC, a division of Clean Air Woodworks (Clean Air Yurts and Woodworks LLC)</span><span>New Paltz, New York</span></div>
+</div></footer>
+
+<div class="peek" aria-hidden="true"><img alt=""></div>
+<div class="em hide" aria-hidden="true"><div class="ring"></div><div class="tool"><div class="shank"></div><div class="flutes"></div></div></div>
+
+<script src="site.js"></script>
+
+
+<script data-goatcounter="https://hudsonvalleycnc.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
+</body>
+</html>

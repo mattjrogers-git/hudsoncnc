@@ -226,6 +226,57 @@
 @media (max-width: 560px) { .cc-hero .facts div { padding: 10px 0; } .cc-hero .facts b { font-size: 1.1rem; } .cc-hero .facts span { display: none; } .cc-ship { font-size: .86rem; }
   .cc-ticket { grid-template-columns: repeat(2, minmax(0, 1fr)); } .dims { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cc-how ol { grid-template-columns: minmax(0, 1fr); }
   .cc-price { padding: 14px 16px; gap: 10px 14px; bottom: 8px; } .cc-price .amt b { font-size: 1.6rem; } .cc-price .amt span#p-unit { font-size: .72rem; } .cc-price .lead { display: none; } .cc-price .btn { padding: 0 18px; min-height: 46px; } }
+
+/* readability pass 2 (Dec 2026): nothing under 13px, running text 14-15px+, inputs 16px */
+.cc-hero .facts span { font-size: .9375rem; }
+.cc-board .tag, .cc-board .scale { font-size: .8125rem; letter-spacing: .06em; }
+.cc-board .scale { bottom: 6px; right: 10px; }
+.cc-ticket dt { font-size: .8125rem; letter-spacing: .08em; line-height: 1.2; }
+.cc-ticket dd { font-size: .9375rem; }
+.cc-step legend i, .cc-step > .lab i { font-size: .8125rem; letter-spacing: .08em; }
+.cc-mat { align-content: start; }
+.cc-mat small { font-size: .8125rem; letter-spacing: .05em; line-height: 1.2; }
+.cc-mat b { font-size: 1rem; }
+.cc-mat .lead, .lead { font-size: .8125rem; letter-spacing: .04em; line-height: 1.2; }
+.cc-blurb { font-size: .9375rem; }
+.seg span { font-size: .9375rem; }
+.seg em.sale { font-size: .75rem; padding: 4px 8px; }
+.fld > span, .proc-head > span:first-child, .ask-or { font-size: .8125rem; letter-spacing: .08em; line-height: 1.2; }
+.fld textarea, .ask textarea { font-size: 1rem; }
+.hint { font-size: .9375rem; }
+.info > button { width: 32px; height: 32px; font-size: .875rem; }
+.tip { font-size: .9375rem; }
+.tip p { font-size: .8125rem; letter-spacing: .06em; line-height: 1.4; }
+.tight { font-size: .9375rem; }
+.plan { font-size: .875rem; }
+.breaks span { font-size: .8125rem; padding: 8px 10px; }
+.cc-price .amt small { font-size: .8125rem; letter-spacing: .08em; line-height: 1.2; }
+.cc-price .amt span { font-size: .875rem; }
+.cc-price.empty .amt span { font-size: .9375rem; }
+.cc-mini small { font-size: .8125rem; letter-spacing: .08em; line-height: 1.2; }
+.cc-mini .go { font-size: .9375rem; min-height: 44px; }
+.cc-ship, .cc-err { font-size: .9375rem; }
+.cart-list .meta { font-size: .875rem; }
+.cart-list .acts button { font-size: .9375rem; min-height: 40px; padding: 0 4px; }
+.ways small { font-size: .875rem; }
+.welcome, .cart-sum .fine { font-size: .9375rem; }
+.cc-how li i { font-size: .8125rem; letter-spacing: .1em; }
+.cc-how li span { font-size: .9375rem; }
+.cc-tabs small { font-size: .875rem; }
+.drop span, .fmsg, .quote-alt, .ask-out, .fcheck { font-size: .9375rem; }
+.drop .swap { font-size: .9375rem; }
+.feats-head span, .feats li .fd { font-size: .9375rem; }
+.feats li .fd small { font-size: .8125rem; }
+.feats select { font-size: 1rem; min-height: 40px; }
+.ask-fix { font-size: .875rem; }
+.ask-fix button { min-height: 40px; padding: 0 2px; }
+@media (max-width: 560px) {
+  .cc-ship { font-size: .9375rem; }
+  .cc-price .amt span#p-unit { font-size: .875rem; }
+  .info > button { width: 40px; height: 40px; }
+  .seg span { min-height: 44px; }
+  .cc-mats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 <!--/style-->
 
 <!--body-->

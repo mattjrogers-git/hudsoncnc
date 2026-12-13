@@ -36,6 +36,16 @@
 @media (max-width: 760px) { .pns { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px 12px; } .pn h3 { font-size: 1.02rem; } .pn p { font-size: .84rem; } .pn .fam { display: none; } .pn .code { top: 8px; left: 8px; font-size: .62rem; padding: 6px 7px; } }
 @media (max-width: 600px) { #more .caps { grid-template-columns: minmax(0, 1fr); } #more .cap { aspect-ratio: 4 / 4.3; } }
 @media (max-width: 420px) { .pn p { display: none; } }
+
+/* readability pass 2 (Dec 2026) */
+.pn-hero .facts span { font-size: .9375rem; }
+.pn .code, .pn .fam { font-size: .8125rem; letter-spacing: .04em; padding: 6px 8px; }
+.pn .d { font-size: .8125rem; }
+.pn p { font-size: .9375rem; }
+.pn .link { font-size: .9375rem; display: inline-flex; align-items: center; min-height: 40px; }
+.render-note { font-size: .9375rem; }
+@media (max-width: 760px) { .pn h3 { font-size: 1.05rem; } .pn p { font-size: .875rem; } .pn .code { font-size: .8125rem; padding: 5px 7px; top: 8px; left: 8px; } }
+@media (max-width: 420px) { .pn .pt { gap: 2px 8px; } }
 <!--/style-->
 
 <!--body-->
@@ -423,10 +433,10 @@
 <section class="sec" id="more"><div class="wrap">
   <div class="sec-head rv"><div><span class="eyebrow">More products</span><h2>Beyond panels</h2></div><p class="lede">The same router and shop make the rest of the room, from dimensional signs to doors and trim.</p></div>
   <div class="caps">
-    <a class="cap rv" href="services.html#signs"><img src="img/weldwood-sign-sm.jpg" alt="Dimensional Weldwood 100 years sign" loading="lazy"><div class="in"><span class="k">01 · Signs</span><h3>3D letters and dimensional signs</h3><div class="specs"><span>Uses <em>lobbies · logos · word clouds</em></span></div><span class="more">Signs and wayfinding →</span></div></a>
-    <a class="cap rv" href="contact.html"><img src="img/panels/HV-C02.jpg" alt="Board and batten panel rendering" loading="lazy"><div class="in"><span class="k">02 · Doors</span><h3>Barn and sliding doors</h3><div class="specs"><span>Faces <em>carved · grooved · patterned</em></span></div><span class="more">Ask about a door →</span></div></a>
-    <a class="cap rv" href="laser.html"><img src="img/library-plaque-detail-sm.jpg" alt="Engraved donor plaques for the Gardiner Library" loading="lazy"><div class="in"><span class="k">03 · Engraving</span><h3>Inlays and engraving</h3><div class="specs"><span>Uses <em>plaques · logos · awards</em></span></div><span class="more">Laser engraving →</span></div></a>
-    <a class="cap rv" href="woodworking.html"><img src="img/mahogany-strip-sm.jpg" alt="A profiled molding strip on the CNC router" loading="lazy"><div class="in"><span class="k">04 · Millwork</span><h3>Carved architectural details</h3><div class="specs"><span>Uses <em>dentil · corbels · gable trim</em></span></div><span class="more">Millwork →</span></div></a>
+    <a class="cap rv" href="services.html#signs"><img src="img/weldwood-sign-sm.jpg" width="540" height="720" alt="Dimensional Weldwood 100 years sign" loading="lazy"><div class="in"><span class="k">01 · Signs</span><h3>3D letters and dimensional signs</h3><div class="specs"><span>Uses <em>lobbies · logos · word clouds</em></span></div><span class="more">Signs and wayfinding →</span></div></a>
+    <a class="cap rv" href="contact.html"><img src="img/panels/HV-C02.jpg" width="600" height="600" alt="Board and batten panel rendering" loading="lazy"><div class="in"><span class="k">02 · Doors</span><h3>Barn and sliding doors</h3><div class="specs"><span>Faces <em>carved · grooved · patterned</em></span></div><span class="more">Ask about a door →</span></div></a>
+    <a class="cap rv" href="laser.html"><img src="img/library-plaque-detail-sm.jpg" width="647" height="720" alt="Engraved donor plaques for the Gardiner Library" loading="lazy"><div class="in"><span class="k">03 · Engraving</span><h3>Inlays and engraving</h3><div class="specs"><span>Uses <em>plaques · logos · awards</em></span></div><span class="more">Laser engraving →</span></div></a>
+    <a class="cap rv" href="woodworking.html"><img src="img/mahogany-strip-sm.jpg" width="540" height="720" alt="A profiled molding strip on the CNC router" loading="lazy"><div class="in"><span class="k">04 · Millwork</span><h3>Carved architectural details</h3><div class="specs"><span>Uses <em>dentil · corbels · gable trim</em></span></div><span class="more">Millwork →</span></div></a>
   </div>
 </div></section>
 
@@ -435,7 +445,7 @@
   <span class="hint">Carve the panel</span>
   <div class="wrap">
     <h2>Have a wall in mind?</h2>
-    <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center"><a class="btn" href="contact.html">Start a project <span class="arr">→</span></a><span class="phone">845-384-2994</span></div>
+    <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center"><a class="btn" href="contact.html">Start a project <span class="arr">→</span></a><span class="phone">845-384-2994</span><span class="band-note">We usually reply within 24 hours.</span></div>
   </div>
 </section>
 <!--/body-->

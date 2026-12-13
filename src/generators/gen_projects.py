@@ -104,6 +104,7 @@ STORIES = [
  ('rh-boxwood-banquettes.html', 'rh-boxwood-finished', 'Preserved boxwood on an RH restaurant banquette', '06 · Contractors', 'Boxwood banquettes for RH', ''),
  ('gardiner-library-brick-project.html', 'library-plaque-detail', 'Gardiner Library donor wall', '07 · Institutions', 'Gardiner Library brick wall', ''),
  ('wildflower-farms.html', 'wildflower-shuffleboard-logo', 'The Wildflower Farms logo inlaid in a maple tabletop', '08 · Hospitality', 'Work for Wildflower Farms', ''),
+ ('rush-cnc-cutting.html#soho', 'rush-acrylic-frames', 'Clear acrylic panels set into wood frames at the Paloma Wool store in SoHo', '09 · Retail', 'Rush acrylic panels for Paloma Wool', ''),
 ]
 stories = []
 for href, img, alt, k, h, _ in STORIES:
@@ -135,7 +136,7 @@ page = '''<!--title: Work | Signs, displays, production runs, and art | Hudson V
 </section>
 
 <section class="sec" id="stories" style="padding-top:0"><div class="wrap">
-  <div class="sec-head rv"><div><span class="eyebrow">Project stories</span><h2>How eight jobs came together</h2></div><p class="lede">The brief, the build, and what we'd tell the next client, from a national retail brand to a Manhattan landmark, a resort, and a town library.</p></div>
+  <div class="sec-head rv"><div><span class="eyebrow">Project stories</span><h2>How nine jobs came together</h2></div><p class="lede">The brief, the build, and what we'd tell the next client, from a national retail brand to a Manhattan landmark, a resort, and a town library.</p></div>
   <div class="caps stories">
 %s
   </div>
@@ -155,7 +156,7 @@ page = '''<!--title: Work | Signs, displays, production runs, and art | Hudson V
   <span class="hint">Carve the panel</span>
   <div class="wrap">
     <h2>Your project could be next.</h2>
-    <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center"><a class="btn" href="contact.html">Start a project <span class="arr">→</span></a><span class="phone">845-384-2994</span></div>
+    <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center"><a class="btn" href="contact.html">Start a project <span class="arr">→</span></a><span class="phone">845-384-2994</span><span class="band-note">We usually reply within 24 hours.</span></div>
   </div>
 </section>
 <!--/body-->
