@@ -1,8 +1,20 @@
-<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"}}</script>
-<script type="module">
-import { initHero } from './hero.js';
-const el = document.getElementById('story');
-initHero(el, { badgeUrl: 'badge.svg', routerUrl: 'router-model.json' }).catch((e) => { console.error(e); el.classList.add('no-webgl'); });
+<script>
+// How a part gets made: each visitor sees one shop clip, picked at random and kept for their visit.
+// To add a clip, put the mp4 and its poster in video/ and add a line here.
+{
+  const clips = [
+    { src: 'video/wildflower-out-of-order-carving.mp4', poster: 'video/wildflower-out-of-order-carving-poster.jpg', cap: 'Carving the Out of Order signs for Wildflower Farms' },
+  ];
+  const v = document.querySelector('video[data-clips]');
+  if (v && clips.length > 1) {
+    let i = -1;
+    try { i = parseInt(sessionStorage.getItem('hvcnc-clip'), 10); } catch {}
+    if (!(i >= 0 && i < clips.length)) { i = Math.floor(Math.random() * clips.length); try { sessionStorage.setItem('hvcnc-clip', String(i)); } catch {} }
+    const c = clips[i];
+    v.poster = c.poster; v.querySelector('source').src = c.src; v.setAttribute('aria-label', 'Our router: ' + c.cap); v.load();
+    const cap = document.querySelector('[data-clip-cap]'); if (cap) cap.textContent = c.cap;
+  }
+}
 </script>
 <script>
 // Instant price tool in the hero: a dropped or chosen SVG/DXF is passed to custom-cut.html in sessionStorage
