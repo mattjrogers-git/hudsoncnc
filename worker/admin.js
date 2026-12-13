@@ -19,7 +19,7 @@ import { pricesPage, savePrices, addPage, saveAdd, removePage, saveRemove } from
 import { loadStock, saveStock, quarter } from './stock.js';
 import { usePricing } from './settings.js';
 import { itemGeometry, layout, toDxf, partSvg, layoutSvg, sheetFor, LAYERS, zonesUsed, ZONES, offcutArea } from './nest.js';
-import { loadInventory, saveInventory, available, keeper, offcutMin, makeOffcut, setStatus, blankSizes, KEEP_WHOLE } from './offcuts.js';
+import { loadInventory, saveInventory, available, keeper, offcutMin, makeOffcut, setStatus, blankSizes, KEEP_WHOLE, pieceRects } from './offcuts.js';
 
 const COOKIE = 'hv_admin';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -271,16 +271,9 @@ function sheetsUsed(g, lay) {
   }
   return lay.sheets.filter((x) => !x.offcut).length;
 }
-// The rectangles a stock offcut can still give: the whole piece, or for a shaped one (the rest of a sheet) the full-width
-// part above its cutouts and, when the cutouts all sit on the left, the full-length strip to their right.
-function offcutRects(o) {
-  const cut = Array.isArray(o.cutouts) ? o.cutouts : [];
-  if (!cut.length) return [[o.xIn, o.yIn]];
-  const top = Math.max(...cut.map((c) => c[1] + c[3])), right = Math.max(...cut.map((c) => c[0] + c[2]));
-  const out = [[o.xIn, Math.max(0, o.yIn - top)]];
-  if (cut.every((c) => c[0] < 0.01)) out.push([Math.max(0, o.xIn - right), o.yIn]);
-  return out.filter(([w, h]) => w >= 3 && h >= 3);
-}
+// The rectangles a stock offcut can still give: the whole piece, or for a shaped one (the rest of a sheet) every
+// biggest rectangle that fits in it, whichever side its missing corners are on.
+const offcutRects = (o) => pieceRects(o).map((r) => [r.w, r.h]).filter(([w, h]) => w >= 3 && h >= 3);
 // Work out what's free for every tracked material and thickness: open orders (paid and waiting to cut, or on hold) are
 // laid out the way the weekly batch will cut them, offcuts first. Saves stock.avail, which the quote page reads.
 export async function recomputeStock(env) {
@@ -406,7 +399,7 @@ function batchNotes(it, lay, sh, only = 0) {
   const nb = sheets.flatMap((s) => s.blanks || []);
   if (nb.length) n.push(`CUT_BLANK: ${nb.length} square blank${nb.length > 1 ? 's' : ''} from the waste (${[...new Set(nb.map((b) => b.size))].map((z) => `${nb.filter((b) => b.size === z).length} x ${z}"`).join(', ')}). Cut through, outside the line, after the parts; tabs on blanks under ${SHOP.tabsUnder}". They go into Offcuts.`);
   if (sheets.some((s) => s.trims && s.trims.length)) n.push('TRIM: square-off cuts, cut last, on the line, down to the onion skin. OFFCUT_NEW: the pieces to keep. Print their labels after Mark all cut.');
-  if (sheets.some((s) => s.remnant)) n.push(`No trim cut on ${only ? 'this sheet' : `sheet ${sheets.map((s, i) => (s.remnant ? i + 1 : 0)).filter(Boolean).join(', ')}`}: more than ${KEEP_WHOLE.area / 144} sq ft is left with a section at least ${KEEP_WHOLE.side}" wide, so the rest of the sheet goes back whole. OFFCUT_NEW is its shape. Print its label after Mark all cut.`);
+  if (sheets.some((s) => s.remnant)) n.push(`No square-off cuts on ${only ? 'this sheet' : `sheet ${sheets.map((s, i) => (s.remnant ? i + 1 : 0)).filter(Boolean).join(', ')}`}: more than ${KEEP_WHOLE.area / 144} sq ft is left with a section at least ${KEEP_WHOLE.side}" wide, so the rest of the sheet goes back whole. OFFCUT_NEW is its shape; it is stored turned so the bulk of it starts at 0,0.${sheets.some((s) => s.remnant && s.remnant.trims.length) ? ' A short TRIM line cuts off the narrow strip beside the parts, so the rest keeps a real corner at 0,0.' : ''} Print its label after Mark all cut.`);
   n.push('LABELS, SHEET, OFFCUT_NEW, and NOTES: for reference only. Do not cut.');
   return n;
 }
@@ -432,7 +425,7 @@ async function batchPage(env) {
   const groups = await openGroups(env);
   const inv = await loadInventory(env);
   const legend = `<div class="legend card"><b>Layers in each DXF:</b><br><span><i style="border-color:#c0392b"></i>CUT_OUTSIDE (red)</span><span><i style="border-color:#8e44ad"></i>CUT_INSIDE (magenta)</span><span><i style="border-color:#27ae60"></i>POCKET_… one layer per depth (green)</span><span><i style="border-color:#1d4fd0;border-top-style:dashed"></i>ENGRAVE (blue)</span><span><i style="border-color:#00a5b8"></i>VCARVE_MAX_… (cyan)</span><span><i style="border-color:#d47c17"></i>CUT_BLANK square blanks from the waste (orange)</span><span><i style="border-color:#d4a017;border-top-style:dashed"></i>TRIM square-off cuts (yellow, cut last, to the onion skin)</span><span><i style="border-color:#9aa1a6"></i>SHEET or SHEET_OFFCUT_&lt;id&gt;, OFFCUT_NEW, LABELS, and NOTES (gray, don't cut)</span>
-    <p class="muted" style="margin:8px 0 0">Each sheet is its own DXF, in inches, with 0,0 at the sheet's bottom left corner. Parts fill the sheet from the bottom up, so a small batch only needs the vacuum zones nearest the origin. Notes beside the sheet give each layer's depth, the bit, and which parts need tabs. Router groups use matching offcuts first (smallest first), then full sheets, and each sheet ends with square-off cuts that leave pieces worth keeping, or, when more than ${KEEP_WHOLE.area / 144} sq ft is left with a section at least ${KEEP_WHOLE.side}″ wide, goes back whole as one shaped offcut. Blanks are cut only from sheets too small to keep whole. Labels like 1A2F-1 are the last four of the order number and the part number. <b>Mark all cut</b> also uses up those offcuts and adds the new ones to <a href="/admin/offcuts">Offcuts</a>.</p></div>`;
+    <p class="muted" style="margin:8px 0 0">Each sheet is its own DXF, in inches, with 0,0 at the sheet's bottom left corner. Parts fill the sheet from the bottom up, so a small batch only needs the vacuum zones nearest the origin. Notes beside the sheet give each layer's depth, the bit, and which parts need tabs. Router groups use matching offcuts first (smallest first), then full sheets, and each sheet ends with square-off cuts that leave pieces worth keeping, or, when more than ${KEEP_WHOLE.area / 144} sq ft is left with a section at least ${KEEP_WHOLE.side}″ wide, goes back whole as one shaped offcut, stored turned so the bulk of it starts at 0,0. Blanks are cut only from sheets too small to keep whole. Labels like 1A2F-1 are the last four of the order number and the part number. <b>Mark all cut</b> also uses up those offcuts and adds the new ones to <a href="/admin/offcuts">Offcuts</a>.</p></div>`;
   const blocks = await Promise.all(groups.map(async (g) => {
     const { lay, missing, sh } = await groupLayout(env, g, inv);
     const orders = new Set(g.entries.map((e) => e.o.ref)).size;
@@ -470,7 +463,7 @@ async function batchCut(request, env) {
     lay.sheets.forEach((s, si) => {
       if (s.offcut) setStatus(inv, s.offcut, 'used', `batch ${day} ${title}`);
       for (const b of s.blanks || []) added.push(makeOffcut(inv, { material: g.item.material, thickness: g.item.thickness, w: b.size, h: b.size, grainX: !!s.grainX, from: `blank from batch ${day} ${title}, sheet ${si + 1}` }).id);
-      if (s.remnant) added.push(makeOffcut(inv, { material: g.item.material, thickness: g.item.thickness, w: s.W, h: s.H, shape: s.remnant, grainX: !!s.grainX, from: `rest of sheet, batch ${day} ${title}, sheet ${si + 1}${s.offcut ? ` (offcut ${s.offcut})` : ''}` }).id);
+      if (s.remnant) added.push(makeOffcut(inv, { material: g.item.material, thickness: g.item.thickness, w: s.remnant.piece.w, h: s.remnant.piece.h, shape: s.remnant.piece, grainX: !!s.grainX, from: `rest of sheet, batch ${day} ${title}, sheet ${si + 1}${s.offcut ? ` (offcut ${s.offcut})` : ''}` }).id);
       for (const k of s.keep || []) added.push(makeOffcut(inv, { material: g.item.material, thickness: g.item.thickness, w: k.w, h: k.h, grainX: !!s.grainX, from: `batch ${day} ${title}, sheet ${si + 1}${s.offcut ? ` (offcut ${s.offcut})` : ''}` }).id);
     });
     if (lay.sheets.some((s) => s.offcut) || added.length) await saveInventory(env, inv);
@@ -501,13 +494,17 @@ async function offcutsPage(env, url, msg = '') {
   const list = inv.offcuts.filter((o) => all || o.status === 'available').sort((a, b) => a.material.localeCompare(b.material) || a.thickness.localeCompare(b.thickness) || offcutArea(a) - offcutArea(b));
   const btn = (o, st, label) => `<form method="post" style="display:inline"><input type="hidden" name="id" value="${esc(o.id)}"><input type="hidden" name="status" value="${st}"><button class="light">${label}</button></form>`;
   const rows = list.map((o) => `<tr${added.has(o.id) ? ' style="background:#fff7e0"' : ''}><td class="mono"><b>${esc(o.id)}</b></td><td>${esc(matLabel(o))}</td><td class="mono"><div class="row" style="flex-wrap:nowrap;align-items:flex-start">${shapeSvg(o, 54)}<div>${esc(o.xIn)}″ × ${esc(o.yIn)}″${o.cutouts && o.cutouts.length ? ' shaped' : ''}<div class="muted">${(offcutArea(o) / 144).toFixed(1)} sq ft</div><div><a href="/admin/offcuts/labels?ids=${encodeURIComponent(o.id)}">Label</a> · <a href="/admin/offcuts/dxf?id=${encodeURIComponent(o.id)}">DXF</a></div></div></div></td>
-    <td>${esc(o.from || '')}${o.note ? `<div class="muted">${esc(o.note)}</div>` : ''}<div class="muted mono">${esc((o.added || '').slice(0, 10))}</div></td>
+    <td>${esc(o.from || '')}${o.note ? `<div class="muted">${esc(o.note)}</div>` : ''}<div class="muted mono">${esc((o.added || '').slice(0, 10))}</div>${o.reoriented && o.status === 'available' ? `<div class="muted">Turned ${esc(o.reoriented)} so it starts at 0,0: reprint its label</div>` : ''}</td>
     <td>${o.status === 'available' ? 'Available' : `${o.status === 'used' ? 'Used' : 'Discarded'} ${esc((o.usedOn || '').slice(0, 10))}${o.usedFor ? `<div class="muted">${esc(o.usedFor)}</div>` : ''}`}</td>
     <td class="row">${o.status === 'available' ? btn(o, 'used', 'Used') + btn(o, 'discarded', 'Discard') : btn(o, 'available', 'Back in stock')}</td></tr>`).join('');
   const mins = ['12″ × 12″ in every material'];
+  // Shaped pieces stored the old way are turned when the inventory loads (offcuts.js orientStored): their printed labels
+  // are drawn the other way round, so offer to reprint them for a month.
+  const turned = inv.offcuts.filter((o) => o.status === 'available' && o.reoriented && Date.now() - Date.parse(o.reoriented) < 31 * 864e5).map((o) => o.id);
   return shell('Offcuts', `${msg ? `<div class="card" style="background:#e3f5e8;border-color:#bfe3c9">${esc(msg)}</div>` : ''}
+    ${turned.length ? `<div class="card" style="background:#fff7e0;border-color:#f0dca8">${turned.length} shaped piece${turned.length > 1 ? 's were' : ' was'} turned around so the bulk of ${turned.length > 1 ? 'each' : 'it'} starts at 0,0 (${esc(turned.join(', '))}). The labels on ${turned.length > 1 ? 'them' : 'it'} show the old way round. <a class="btn" href="/admin/offcuts/labels?ids=${encodeURIComponent(turned.join(','))}">Print ${turned.length} new label${turned.length > 1 ? 's' : ''}</a></div>` : ''}
     ${added.size ? `<div class="card" style="background:#fff7e0;border-color:#f0dca8">${added.size} new piece${added.size > 1 ? "s" : ""} to keep, highlighted below. <a class="btn" href="/admin/offcuts/labels?ids=${encodeURIComponent([...added].join(','))}">Print ${added.size} label${added.size > 1 ? 's' : ''}</a> and stick one on each piece so the next batch can find it.</div>` : ''}
-    <h1>Offcuts</h1><p class="sub">${all ? 'Every offcut, including used and discarded ones.' : 'Pieces in stock.'} The weekly batch cuts router parts from these first, smallest first. Sizes are X × Y with the long side on Y; a shaped piece is the rest of a sheet, and its DXF is its outline. Each piece has a number (OC-0001 and up): print its label for the 4″ × 6″ label printer. <a href="/admin/offcuts${all ? '' : '?all=1'}">${all ? 'Show only available' : 'Show used and discarded too'}</a> · <a href="/admin/offcuts.json">JSON</a></p>
+    <h1>Offcuts</h1><p class="sub">${all ? 'Every offcut, including used and discarded ones.' : 'Pieces in stock.'} The weekly batch cuts router parts from these first, smallest first. Sizes are X × Y with the long side on Y; a shaped piece is the rest of a sheet, turned so the bulk of it starts at 0,0 (its missing corner is usually at the top right), and its DXF is its outline. Each piece has a number (OC-0001 and up): print its label for the 4″ × 6″ label printer. <a href="/admin/offcuts${all ? '' : '?all=1'}">${all ? 'Show only available' : 'Show used and discarded too'}</a> · <a href="/admin/offcuts.json">JSON</a></p>
     ${list.length ? `<table><tr><th>Id</th><th>Material</th><th>Size</th><th>From</th><th>Status</th><th></th></tr>${rows}</table>` : '<div class="card">No offcuts here yet. They are added when you mark a batch cut, or by hand below.</div>'}
     <form method="post" class="card" style="margin-top:16px"><h2 style="margin-top:0">Add a piece by hand</h2><input type="hidden" name="add" value="1"><div class="grid">
       <label>Material<select name="mat">${matOptions(url.searchParams.get('mat') || '')}</select></label>
@@ -516,7 +513,7 @@ async function offcutsPage(env, url, msg = '') {
       <label>Note<input type="text" name="note" placeholder="optional"></label></div>
       <div class="row" style="margin-top:12px"><button>Add</button><span class="muted">Measure the clean, square part of the piece. Keep at least: ${esc(mins.join('; '))}.</span></div></form>
     <form method="post" class="card" id="bulk"><h2 style="margin-top:0">Add several pieces</h2><input type="hidden" name="bulk" value="1"><input type="hidden" name="token" value="${esc(url.searchParams.get('token') || crypto.randomUUID())}">
-      <p class="muted" style="margin-top:0">One piece per line, in inches. <span class="mono">21 x 96</span> is a rectangle. <span class="mono">48 x 96 minus 26.29 x 80.99</span> is the rest of a sheet after one part was cut from its corner: it is kept whole, as one L-shaped piece, and we allow ${'1/2″'} from the sheet edge plus the bit around the part, the way the weekly batch lays parts out. Add a note after a comma: <span class="mono">21 x 96, panel D01</span>.</p>
+      <p class="muted" style="margin-top:0">One piece per line, in inches. <span class="mono">21 x 96</span> is a rectangle. <span class="mono">48 x 96 minus 26.29 x 80.99</span> is the rest of a sheet after one part was cut from its corner: it is kept whole, as one L-shaped piece turned so its full-width end is at 0,0 (the missing corner goes to the top right), and we allow ${'1/2″'} from the sheet edge plus the bit around the part, the way the weekly batch lays parts out. Add a note after a comma: <span class="mono">21 x 96, panel D01</span>.</p>
       <div class="grid"><label>Material<select name="mat">${matOptions(url.searchParams.get('mat') || '')}</select></label>
       <label>From (job or source)<input type="text" name="from" value="${esc(url.searchParams.get('from') || '')}" placeholder="e.g. Berta Ribaudi job"></label></div>
       <label style="margin-top:10px">Pieces<textarea name="lines" rows="8" class="mono" placeholder="21 x 96">${esc(url.searchParams.get('lines') || '')}</textarea></label>

@@ -3,6 +3,7 @@
 // VCarve and LightBurn both read the layers and colors, so toolpaths can be set per layer.
 import { parseDrawing, measure } from '../shop/drawing.js';
 import { MATERIALS, vDepth, HOLE_LAYOUTS, routerPlan, fmtFrac, holeSpots, shapePoints, LASER } from '../shop/pricing.js';
+import { shapeGrid, gridPiece, orientPiece, cornerGone } from './offcuts.js';
 
 // Layer name -> DXF color (1 red, 2 yellow, 3 green, 4 cyan, 5 blue, 6 magenta, 8 gray).
 // TRIM: square-off cuts after the parts (open lines, cut on the line, down to the onion skin).
@@ -87,8 +88,10 @@ export function zonesUsed(sheet) {
 // opts.bit: the router bit diameter, so kept pieces are measured inside the cut.
 // opts.keepWhole: { area, side }: the rest of the sheet is kept whole when it is more than `area` square inches and
 //   a `side` x `side` square fits in it (Matt, 2026-12-06: 2 sq ft and 12"). Then the sheet gets no square-off cuts and no blanks: the remnant goes back as one
-//   shaped offcut, its outline stepping around the cut parts (s.remnant = { outline, cutouts, area }).
-// Shaped offcuts carry cutouts, [[x, y, w, h], ...] inches: the parts of their bounding box that are gone.
+//   shaped offcut, its outline stepping around the cut parts (s.remnant = { outline, area, label, piece }).
+// Shaped offcuts carry cutouts, [[x, y, w, h], ...] inches: the parts of their bounding box that are gone. They are
+//   stored turned to start at 0,0 (offcuts.js orientPiece), so the cutouts are usually at the top (the far end), and the
+//   parts fill the full-width end at 0,0 first, like on a full sheet.
 export function layout(parts, W, H, spacing, margin = 0.5, fill = FILL, opts = {}) {
   const copies = [];
   for (const p of parts) for (let c = 0; c < p.qty; c++) copies.push({ part: p, copy: c + 1, sp: Math.max(spacing, p.gap || 0) });
@@ -140,7 +143,7 @@ export function layout(parts, W, H, spacing, margin = 0.5, fill = FILL, opts = {
   const used = sheets.filter((s) => s.placed.length);
   for (const s of used) {
     s.remnant = opts.keepWhole && !s.alone && s.W <= s.H + 1e-9 ? remnant(s, opts.bit || 0, opts.keepWhole) : null;
-    if (s.remnant) { Object.assign(s, { trims: [], keep: [], blanks: [] }); continue; }
+    if (s.remnant) { Object.assign(s, { trims: s.remnant.trims, keep: [], blanks: [] }); continue; }
     Object.assign(s, opts.keep && !s.alone ? squareOff(s, opts.bit || 0, opts.keep) : { trims: [], keep: [] });
     s.blanks = opts.blanks && !s.alone ? blanks(s, inset, spacing, opts.blanks, opts.tabGap || spacing) : [];
   }
@@ -172,12 +175,23 @@ function blanks(s, inset, spacing, sizes, tabGap) {
 // are measured inside the cut (half a bit off the cut edge). Lines run 1/4" past the sheet edge so the piece comes free.
 // One full-width cut above the parts, plus at most one side piece: right of all the parts, or right of the top row.
 function squareOff(s, bit, keep) {
-  // A shaped offcut's missing corners count as parts here, so the cuts stay clear of them.
+  // A shaped offcut's missing corners along the bottom count as parts here, so the cuts stay clear of them. Its other
+  // missing corners (the stepped far end, at the top once it's turned to start at 0,0) cap the full-width piece above
+  // the parts: that piece gets a second cut just under them, and there's no side piece.
   const { W, H } = s, out = { trims: [], keep: [] };
-  const placed = [...s.placed, ...(s.cutouts || []).map(([x, y, w, h]) => ({ x, y, w, h, sp: 0 }))];
+  const cut = s.cutouts || [], high = cut.filter((c) => c[1] >= 1e-6);
+  const placed = [...s.placed, ...cut.filter((c) => c[1] < 1e-6).map(([x, y, w, h]) => ({ x, y, w, h, sp: 0 }))];
   const r = bit / 2, ext = 0.25;
   const g = Math.max(...placed.map((c) => c.sp)) / 2;
   const yCut = Math.max(...placed.map((c) => c.y + c.h)) + g;
+  if (high.length) {
+    const roof = Math.min(...high.map((c) => c[1])), piece = { x: 0, y: yCut + r, w: W, h: roof - r - yCut - r };
+    if (piece.h > 0 && keep(piece.w, piece.h)) {
+      out.trims.push([[-ext, yCut], [W + ext, yCut]], [[-ext, roof], [W + ext, roof]]);
+      out.keep.push(Object.fromEntries(Object.entries(piece).map(([k, v]) => [k, Math.round(v * 1000) / 1000])));
+    }
+    return out;
+  }
   if (yCut + r >= H) return out;
   const right = Math.max(...placed.map((c) => c.x + c.w)) + g;
   // The top row: parts whose top is within a gap of the highest one.
@@ -200,12 +214,13 @@ function squareOff(s, bit, keep) {
   return out;
 }
 // The rest of a sheet kept whole: everything above the cut parts, stepping down around them. Each part takes the
-// sheet up to one bit width past its edge (the slot); notches under 3" wide are left with the waste.
-// Returns null when it is too small to keep (rule: { area, side }).
+// sheet up to one bit width past its edge (the slot); notches under 3" wide are left with the waste. On a shaped offcut
+// its own missing corners stay missing. The biggest connected run of what's left is kept, cropped to its own box.
+// Returns null when it is too small to keep (rule: { area, side }), else { outline (on the sheet), area, label, trims, piece }:
+// piece is the shape measured from its own bottom left corner, for makeOffcut, which turns it to start at 0,0.
 function remnant(s, bit, rule) {
-  const { W, H } = s;
-  const obs = [...s.placed.map((c) => { const o = bit || c.sp / 2; return [c.x - o, c.x + c.w + o, c.y + c.h + o]; }), ...(s.cutouts || []).map(([x, y, w, h]) => [x, x + w, y + h])];
-  const top = Math.max(...obs.map((o) => o[2]));
+  const { W, H } = s, cut = s.cutouts || [];
+  const obs = [...s.placed.map((c) => { const o = bit || c.sp / 2; return [c.x - o, c.x + c.w + o, c.y + c.h + o]; }), ...cut.filter((c) => c[1] < 1e-6).map(([x, y, w, h]) => [x, x + w, y + h])];
   const xs = [...new Set([0, W, ...obs.flatMap(([a, b]) => [a, b]).map((x) => Math.max(0, Math.min(W, x)))])].sort((a, b) => a - b);
   let iv = [];
   for (let i = 0; i + 1 < xs.length; i++) {
@@ -221,23 +236,38 @@ function remnant(s, bit, rule) {
     });
     iv = iv.reduce((m, v) => { const l = m[m.length - 1]; if (l && Math.abs(l.h - v.h) < 1e-9) l.b = v.b; else m.push({ ...v }); return m; }, []);
   }
-  const r3 = (n) => Math.round(n * 1000) / 1000;
-  const pts = [[0, H]];
-  for (const v of iv) pts.push([v.a, v.h], [v.b, v.h]);
-  pts.push([W, H]);
-  const outline = pts.map(([x, y]) => [r3(x), r3(y)]).filter((p, i, a) => !i || p[0] !== a[i - 1][0] || p[1] !== a[i - 1][1])
-    .filter((p, i, a) => { const q = a[(i - 1 + a.length) % a.length], n = a[(i + 1) % a.length]; return !((q[0] === p[0] && p[0] === n[0]) || (q[1] === p[1] && p[1] === n[1])); });
-  const cutouts = iv.filter((v) => v.h > 0).map((v) => [r3(v.a), 0, r3(v.b - v.a), r3(v.h)]);
-  const area = W * H - cutouts.reduce((t, c) => t + c[2] * c[3], 0);
-  if (area <= rule.area + 1e-9) return null;
-  // The widest-open section: a run of steps at least `side` wide with at least `side` clear above its highest step.
-  let best = null;
-  for (let i = 0; i < iv.length; i++) for (let j = i; j < iv.length; j++) {
-    const w = iv[j].b - iv[i].a, hi = Math.max(...iv.slice(i, j + 1).map((v) => v.h)), clear = H - hi;
-    if (w >= rule.side - 1e-9 && clear >= rule.side - 1e-9 && (!best || w * clear > best.w * best.clear)) best = { x: iv[i].a, w, y: hi, clear };
+  // What's left, and its widest-open section (for the label): the biggest rectangle that a side x side square fits in.
+  const rest = (steps) => {
+    const gone = [...steps.filter((v) => v.h > 0).map((v) => [v.a, 0, v.b - v.a, v.h]), ...cut.filter((c) => c[1] >= 1e-6)];
+    const p = gridPiece(shapeGrid(W, H, gone));
+    if (!p || p.area <= rule.area + 1e-9) return null;
+    p.best = p.rects.filter((q) => Math.min(q.w, q.h) >= rule.side - 1e-9).sort((a, b) => b.w * b.h - a.w * a.h)[0];
+    return p.best ? p : null;
+  };
+  // No real corner at 0,0 whichever way it's turned (a shaped offcut used again: its old missing corner at the top,
+  // the new parts at the bottom).
+  const cornerless = (p) => cornerGone(orientPiece(p).cutouts);
+  let p = rest(iv), trims = [];
+  if (p && cornerless(p)) {
+    // A strip narrower than `side` beside the parts at either end then holds the rest off 0,0. One short trim line
+    // just above the parts next to it cuts it off, so the rest starts with a real corner at 0,0 (Matt, 2026-12-13).
+    const ends = [...new Set([0, iv.length - 1])].filter((i) => { const n = iv[i ? i - 1 : 1]; return n && iv[i].b - iv[i].a < rule.side - 1e-9 && n.h > iv[i].h + 1e-9; });
+    const steps = iv.map((v) => ({ ...v })), lines = [];
+    for (const i of ends) {
+      const y = iv[i ? i - 1 : 1].h;
+      steps[i].h = y;
+      lines.push(i ? [[iv[i].a, y], [W + 0.25, y]] : [[-0.25, y], [iv[i].b, y]]);
+    }
+    const q = ends.length ? rest(steps) : null;
+    if (q && !cornerless(q)) { p = q; trims = lines; }
   }
-  if (!best) return null;
-  return { outline, cutouts, area, label: { x: best.x + best.w / 2, y: best.y + best.clear / 2, size: Math.min(best.w, best.clear) } };
+  if (!p) return null;
+  const r3 = (n) => Math.round(n * 1000) / 1000, best = p.best;
+  return {
+    outline: p.outline.map(([x, y]) => [r3(x + p.x), r3(y + p.y)]), area: p.area, trims,
+    label: { x: p.x + best.x + best.w / 2, y: p.y + best.y + best.h / 2, size: Math.min(best.w, best.h) },
+    piece: { w: p.w, h: p.h, outline: p.outline, cutouts: p.cutouts },
+  };
 }
 // Usable area of an inventory offcut (its box less any cutouts), square inches.
 export const offcutArea = (o) => o.xIn * o.yIn - (Array.isArray(o.cutouts) ? o.cutouts.reduce((t, c) => t + c[2] * c[3], 0) : 0);
@@ -302,7 +332,7 @@ export function toDxf(lay, title, notes = [], sheet = 0) {
       const r = s.remnant;
       poly(r.outline.map(([x, y]) => [ox + x, y]), true, 'OFFCUT_NEW');
       const L = r.label, th = Math.min(1, L.size / 28);
-      text('OFFCUT_NEW', ox + L.x, L.y, th, 'keep the rest of the sheet whole (no trim)');
+      text('OFFCUT_NEW', ox + L.x, L.y, th, (s.trims || []).length ? 'keep the rest whole (cut the short TRIM line)' : 'keep the rest of the sheet whole (no trim)');
       text('OFFCUT_NEW', ox + L.x, L.y - 1.6 * th, th * 0.6, `${(r.area / 144).toFixed(1)} sq ft, label it after Mark all cut`);
     }
     text('NOTES', ox + W / 2, H + 1, Math.min(1, W / 40), `${title} - sheet ${si + 1} of ${lay.sheets.length}${s.offcut ? ` (offcut ${s.offcut})` : ''}`);
