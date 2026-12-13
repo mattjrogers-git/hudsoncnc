@@ -717,3 +717,19 @@ html:has(.jump) { scroll-padding-top: calc(var(--head-h) + 84px); }
 .make-steps b { font-weight: 600; font-size: 1.05rem; }
 .make-steps span { color: var(--ink-2); }
 @media (max-width: 900px) { .make-grid { grid-template-columns: 1fr; } }
+
+/* ---------- readability pass 2 (Dec 2026): six hardest pages ---------- */
+.foot { font-size: .9375rem; }
+.brand span { font-size: .8125rem; letter-spacing: .04em; }
+.ilist p, .ind p, .door span, .tile p, .sec-head p { font-size: .9375rem; }
+.cap .more { font-size: 1rem; }
+.cap .specs span, .cap .specs span em { font-size: .875rem; }
+.sheet-cap, .masonry span, .masonry span em { font-size: .9375rem; }
+.masonry span em { font-size: .8125rem; }
+.pj .tag { font-size: .8125rem; }
+@media (max-width: 800px) {
+  .foot li a, .crumbs a { display: inline-flex; align-items: center; min-height: 40px; padding: 0; }
+  :not(p) > a.link { display: inline-flex; align-items: center; min-height: 40px; }
+  .filters button { min-height: 44px; font-size: .9375rem; }
+  .filters button sup { font-size: .8125rem; opacity: .75; }
+}
