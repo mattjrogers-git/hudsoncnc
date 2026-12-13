@@ -10,8 +10,7 @@ const out = repoMode ? path.resolve(args[repoIdx + 1]) : path.resolve(S, '../pre
 
 // The live site's GoatCounter analytics, added to the GitHub Pages build only (the preview leaves it out).
 const GOAT = '<script data-goatcounter="https://hudsonvalleycnc.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>';
-const FONTS = '<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>\n' +
-  '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@62..125,300..800&family=IBM+Plex+Mono:wght@400;500&display=swap">\n' +
+const FONTS = '<link rel="preload" href="fonts/archivo-latin-wdth-normal.woff2" as="font" type="font/woff2" crossorigin>\n' +
   '<link rel="stylesheet" href="site.css">';
 
 function section(src, tag) {
