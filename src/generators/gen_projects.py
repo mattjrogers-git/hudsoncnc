@@ -37,9 +37,9 @@ P = [
   [('relief-carving-2', 'Relief panel'), ('r2/c05-relief-carving-horse-rider', 'Horse and rider relief'), ('relief-carving', 'Relief detail'), ('relief-carving-3', 'A finished panel')]),
  ('art', 'Art and carving', 'Replacement sword handle', 'A new grip for a client\'s sword, carved in ipe from a 3D model. Both halves were cut from one blank, with a lotus-leaf pommel and a flare that meets the original brass guard.', '',
   [('sword-handle', 'The finished handle'), ('sword-handle-top', 'From above'), ('sword-handle-pommel', 'The lotus-leaf pommel'), ('sword-handle-carving', 'Carving the halves')]),
- ('signs', 'Signs', 'Wildflower Farms service sign', 'A carved wood sign for Wildflower Farms in Gardiner, with deep-cut serif lettering painted pale blue-gray.', '',
+ ('signs', 'Signs', 'Wildflower Farms service sign', 'A carved wood sign for Wildflower Farms in Gardiner, with deep-cut serif lettering painted pale blue-gray.', 'wildflower-farms.html',
   [('wildflower-sign', 'The sign on the router'), ('wildflower-sign-2', 'The finished sign')]),
- ('signs', 'Signs', 'Wildflower Farms out-of-order signs', 'A set of walnut plywood signs for Wildflower Farms in Gardiner, V-carved with the resort\'s flower logo and lettering in its house typeface.', '',
+ ('signs', 'Signs', 'Wildflower Farms out-of-order signs', 'A set of walnut plywood signs for Wildflower Farms in Gardiner, V-carved with the resort\'s flower logo and lettering in its house typeface.', 'wildflower-farms.html',
   [('wildflower-out-of-order-2', 'Logo and lettering up close'), ('wildflower-out-of-order', 'The finished set'), ('wildflower-out-of-order-3', 'Carving a batch on the router'), ('wildflower-out-of-order-4', 'V-carving the logo')]),
  ('contractors', 'Contractors', 'Curved forms for a round house', 'CNC-cut curved plywood forms for a concrete walkway around a round home.', '',
   [('curved-forms', 'Curved forms in place'), ('curved-forms-2', 'The forms around the house')]),
@@ -103,6 +103,8 @@ STORIES = [
  ('full-circle-community-loom.html', 'loom-tapestry', 'The Full Circle community tapestry', '05 · Community', 'A 22-foot community loom', ''),
  ('rh-boxwood-banquettes.html', 'rh-boxwood-finished', 'Preserved boxwood on an RH restaurant banquette', '06 · Contractors', 'Boxwood banquettes for RH', ''),
  ('gardiner-library-brick-project.html', 'library-plaque-detail', 'Gardiner Library donor wall', '07 · Institutions', 'Gardiner Library brick wall', ''),
+ ('wildflower-farms.html', 'wildflower-shuffleboard-logo', 'The Wildflower Farms logo inlaid in a maple tabletop', '08 · Hospitality', 'Work for Wildflower Farms', ''),
+ ('rush-cnc-cutting.html#soho', 'rush-acrylic-frames', 'Clear acrylic panels set into wood frames at the Paloma Wool store in SoHo', '09 · Retail', 'Rush acrylic panels for Paloma Wool', ''),
 ]
 stories = []
 for href, img, alt, k, h, _ in STORIES:
@@ -134,7 +136,7 @@ page = '''<!--title: Work | Signs, displays, production runs, and art | Hudson V
 </section>
 
 <section class="sec" id="stories" style="padding-top:0"><div class="wrap">
-  <div class="sec-head rv"><div><span class="eyebrow">Project stories</span><h2>How seven jobs came together</h2></div><p class="lede">The brief, the build, and what we'd tell the next client, from a national retail brand to a Manhattan landmark and a town library.</p></div>
+  <div class="sec-head rv"><div><span class="eyebrow">Project stories</span><h2>How nine jobs came together</h2></div><p class="lede">The brief, the build, and what we'd tell the next client, from a national retail brand to a Manhattan landmark, a resort, and a town library.</p></div>
   <div class="caps stories">
 %s
   </div>
@@ -154,7 +156,7 @@ page = '''<!--title: Work | Signs, displays, production runs, and art | Hudson V
   <span class="hint">Carve the panel</span>
   <div class="wrap">
     <h2>Your project could be next.</h2>
-    <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center"><a class="btn" href="contact.html">Start a project <span class="arr">→</span></a><span class="phone">845-384-2994</span></div>
+    <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center"><a class="btn" href="contact.html">Start a project <span class="arr">→</span></a><span class="phone">845-384-2994</span><span class="band-note">We usually reply within 24 hours.</span></div>
   </div>
 </section>
 <!--/body-->

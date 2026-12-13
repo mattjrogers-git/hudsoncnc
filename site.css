@@ -1,8 +1,15 @@
+/* Fonts are served from this site (fonts/, SIL Open Font License) so pages don't wait on Google Fonts */
+@font-face { font-family: "Archivo"; font-style: normal; font-display: swap; font-weight: 100 900; font-stretch: 62% 125%; src: url(fonts/archivo-latin-wdth-normal.woff2) format("woff2"); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: "Archivo"; font-style: normal; font-display: swap; font-weight: 100 900; font-stretch: 62% 125%; src: url(fonts/archivo-latin-ext-wdth-normal.woff2) format("woff2"); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C0,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: "IBM Plex Mono"; font-style: normal; font-display: swap; font-weight: 400; src: url(fonts/ibm-plex-mono-latin-400-normal.woff2) format("woff2"); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: "IBM Plex Mono"; font-style: normal; font-display: swap; font-weight: 500; src: url(fonts/ibm-plex-mono-latin-500-normal.woff2) format("woff2"); unicode-range: U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD; }
+@font-face { font-family: "IBM Plex Mono"; font-style: normal; font-display: swap; font-weight: 400; src: url(fonts/ibm-plex-mono-latin-ext-400-normal.woff2) format("woff2"); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF; }
+@font-face { font-family: "IBM Plex Mono"; font-style: normal; font-display: swap; font-weight: 500; src: url(fonts/ibm-plex-mono-latin-ext-500-normal.woff2) format("woff2"); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF; }
 /* Direction C, "Bright precision": a gallery-white industrial site. One semi-expanded grotesk, hairline rules,
    spec data in mono like a job ticket, router-bed blue as the single accent, and the shop's own end mill as the cursor. */
 :root {
   --bg: #ffffff; --paper: #f4f5f3; --paper-2: #eceeeb; --rule: #e1e4e2; --rule-2: #cdd2cf;
-  --ink: #0f1316; --ink-2: #545c63; --ink-3: #8a9299;
+  --ink: #0f1316; --ink-2: #545c63; --ink-3: #5f676e;
   --accent: #1d4fd0; --accent-2: #e8eefc; --gold: #b0844a;
   --f-sans: "Archivo", "Helvetica Neue", Arial, sans-serif;
   --f-mono: "IBM Plex Mono", ui-monospace, Menlo, monospace;
@@ -15,6 +22,7 @@
 html { -webkit-text-size-adjust: 100%; scroll-padding-top: calc(var(--head-h) + 16px); }
 body { margin: 0; background: var(--bg); color: var(--ink); font: 400 17px/1.6 var(--f-sans); font-variation-settings: "wdth" 100; }
 img { max-width: 100%; display: block; }
+:where(img[height]) { height: auto; } /* width/height attrs only reserve aspect ratio; CSS sizes images */
 a { color: inherit; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 60; background: var(--bg); }
@@ -332,7 +340,7 @@ section.sec { padding-block: clamp(72px, 10vw, 140px); }
 .foot { background: var(--ink); color: #a8b1b8; padding-block: 72px calc(40px + env(safe-area-inset-bottom, 0px)); font-size: .93rem; }
 .foot .top { display: grid; grid-template-columns: minmax(0, 1.4fr) repeat(3, minmax(0, 1fr)); gap: 40px; }
 .foot img { width: 84px; margin-bottom: 18px; }
-.foot h4 { margin: 0 0 14px; font: 500 .7rem/1 var(--f-mono); letter-spacing: .14em; text-transform: uppercase; color: #fff; }
+.foot h4, .foot .fh { margin: 0 0 14px; font: 500 .7rem/1 var(--f-mono); letter-spacing: .14em; text-transform: uppercase; color: #fff; }
 .foot ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .foot a { text-decoration: none; }
 .foot a:hover { color: #fff; }
@@ -341,7 +349,7 @@ section.sec { padding-block: clamp(72px, 10vw, 140px); }
 
 /* ---------- reveal (content is visible at rest; motion only adds) ---------- */
 .rv { transition: transform .9s var(--ease), opacity .9s var(--ease); }
-.js .rv.pre { transform: translateY(18px); opacity: .001; }
+.js .rv.pre { transform: none; opacity: 1; }
 @media (prefers-reduced-motion: reduce) { .js .rv.pre { transform: none; opacity: 1; } }
 
 /* ---------- end mill cursor ---------- */
@@ -685,3 +693,71 @@ html:has(.jump) { scroll-padding-top: calc(var(--head-h) + 84px); }
 .pager b { display: block; margin-top: 8px; font-size: 1.02rem; line-height: 1.3; }
 @media (max-width: 900px) { .cs-hero .wrap, .cs { grid-template-columns: minmax(0, 1fr); } .cs-card { position: static; } }
 @media (max-width: 640px) { .pager { grid-template-columns: minmax(0, 1fr); } .pager a[rel="next"] { grid-template-columns: 96px minmax(0, 1fr); text-align: left; } .pager a[rel="next"] img { order: 0; } .pager a { grid-template-columns: 96px minmax(0, 1fr); } .pager img { width: 96px; height: 72px; } .years > div { grid-template-columns: minmax(0, 1fr); gap: 12px; } }
+
+/* ---------- readability pass (Dec 2026): bigger labels, captions and fine print; darker grey; easier taps ---------- */
+.eyebrow, .util, .door .k, .cap .k, .path li i, .ind .n, .caw-mark span, .band .hint, .foot h4, .foot .fh, .crumbs, .steps .k, .spec th,
+.jump .wrap > span, .row .media .n, .tile .k, .pj .tag, .order .k, .tag-concept, .cs-card dt, .pager span, .work figcaption span, .masonry span em {
+  font-size: .8125rem; letter-spacing: .08em; line-height: 1.3;
+}
+.spec th { color: var(--ink-3); }
+.brand span { font-size: .72rem; letter-spacing: .06em; color: var(--ink-2); }
+.work figcaption, .strip figcaption, .feature .ph figcaption, .ph-cap, .row .media figcaption, .wide-media figcaption,
+.cs-media figcaption, .cs-single figcaption, .masonry span { font-size: .875rem; line-height: 1.4; }
+.qfine, .qor, .qbad, .sheet-cap, .machines li span:last-child, .foot .fine, .note, .ihero .facts span, .mega a span, .prose blockquote cite { font-size: .9375rem; }
+.cap .specs span, .chips li, .chips span, .filters button, .jump a, .sheet .reset { font-size: .875rem; }
+.path li span { font-size: 1rem; }
+@media (max-width: 800px) {
+  .jump a, .filters button { min-height: 40px; display: inline-flex; align-items: center; }
+  .foot li a, .crumbs a { display: inline-block; padding: 6px 0; }
+}
+
+/* ---------- how a part gets made: shop video + five steps (replaced the 3D scroll story) ---------- */
+.make { background: var(--paper); }
+.make-grid { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); gap: clamp(24px, 4vw, 56px); align-items: start; }
+.make-video { margin: 0; }
+.make-video video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 18px; background: #1a1f23; }
+.make-video figcaption { display: flex; justify-content: space-between; gap: 12px; margin-top: 12px; font-size: .9375rem; color: var(--ink-2); }
+.make-video figcaption .mono { font: 500 .8125rem/1.6 var(--f-mono); letter-spacing: .08em; text-transform: uppercase; white-space: nowrap; }
+.make-steps { list-style: none; margin: 0; padding: 0; display: grid; }
+.make-steps li { display: grid; grid-template-columns: 44px minmax(0, 1fr); gap: 4px 12px; padding: 16px 0; border-top: 1px solid var(--rule-2); }
+.make-steps li:first-child { border-top: 0; padding-top: 0; }
+.make-steps i { grid-row: span 2; font: 500 .875rem/1.6 var(--f-mono); font-style: normal; color: var(--accent); }
+.make-steps b { font-weight: 600; font-size: 1.05rem; }
+.make-steps span { color: var(--ink-2); }
+@media (max-width: 900px) { .make-grid { grid-template-columns: 1fr; } }
+
+.band-note { flex-basis: 100%; font-size: .9375rem; color: #2a1f12; }
+
+/* ---------- example prices (cut to size page): live prices from the instant price tool ---------- */
+.ex-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 16px; }
+.ex { display: flex; flex-direction: column; gap: 6px; padding: 22px; border: 1px solid var(--rule-2); border-radius: 16px; background: #fff; color: var(--ink); text-decoration: none; transition: border-color .2s, box-shadow .2s; }
+.ex:hover { border-color: var(--accent); box-shadow: 0 6px 24px rgba(20,30,40,.08); }
+.ex .k { font: 500 .8125rem/1.3 var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); }
+.ex b { font-size: 1.1rem; line-height: 1.3; }
+.ex .ex-p { margin-top: 8px; font-size: 1rem; color: var(--ink-2); }
+.ex .ex-p strong { font-size: 1.8rem; font-weight: 600; color: var(--ink); font-variant-numeric: tabular-nums; }
+.ex .ex-50 { font-size: .9375rem; color: var(--ink-2); }
+.ex .ex-go { margin-top: 10px; font-weight: 600; color: var(--accent); }
+.ex-note { margin-top: 18px; font-size: .9375rem; color: var(--ink-2); max-width: 70ch; }
+.table-scroll { overflow-x: auto; -webkit-overflow-scrolling: touch; border: 1px solid var(--rule-2); border-radius: 16px; }
+.cut-table { width: 100%; min-width: 720px; border-collapse: collapse; font-size: .9375rem; }
+.cut-table th, .cut-table td { padding: 12px 16px; text-align: left; vertical-align: top; border-top: 1px solid var(--rule); }
+.cut-table thead th { border-top: 0; background: var(--paper); font: 500 .8125rem/1.3 var(--f-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--ink-2); }
+.cut-table tbody th { font-weight: 600; }
+
+/* ---------- readability pass 2 (Dec 2026): six hardest pages ---------- */
+.foot { font-size: .9375rem; }
+.brand span { font-size: .8125rem; letter-spacing: .04em; }
+.ilist p, .ind p, .door span, .tile p { font-size: .9375rem; }
+.cap .more { font-size: 1rem; }
+.cap .specs span, .cap .specs span em { font-size: .875rem; }
+.sheet-cap, .masonry span, .masonry span em { font-size: .9375rem; }
+.masonry span em { font-size: .8125rem; }
+.pj .tag { font-size: .8125rem; }
+@media (max-width: 800px) {
+  .foot li a, .crumbs a { display: inline-flex; align-items: center; min-height: 40px; padding: 0; }
+  :not(p) > a.link { display: inline-flex; align-items: center; min-height: 40px; }
+  .filters button { min-height: 44px; font-size: .9375rem; }
+  .filters button sup { font-size: .8125rem; opacity: .75; }
+}
+.ex-file img { width: 120px; height: 120px; margin-bottom: 6px; }
