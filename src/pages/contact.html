@@ -36,6 +36,15 @@
 .q-design a { color: var(--ink); font-weight: 600; }
 .q-alt a { color: var(--ink); font-weight: 600; }
 @media (max-width: 600px) { .q-paths { grid-template-columns: minmax(0, 1fr); } }
+
+/* readability pass 2 (Dec 2026) */
+.q-card dt { font-size: .8125rem; letter-spacing: .08em; }
+.q-card dd { font-size: 1rem; }
+.q-card ol li i { font-size: .875rem; }
+.q-card ol li span, .q-path span:last-child, .q-alt, .q-design { font-size: 1rem; }
+.q-path .k { font-size: .8125rem; letter-spacing: .08em; }
+.q-card dd a, .q-alt a, .q-design a { display: inline-block; padding: 8px 0; }
+.q-alt a, .q-design a { display: inline; padding: 0; }
 <!--/style-->
 
 <!--body-->
