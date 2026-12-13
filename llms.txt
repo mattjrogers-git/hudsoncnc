@@ -51,6 +51,9 @@ The shop cuts full 5′ × 10′ sheets on an automatic tool-change router (12-t
 - [CNC router tolerances, kerf, and inside corners](https://hudsoncnc.com/guide-cnc-tolerances)
 - [Laser cutting vs CNC routing](https://hudsoncnc.com/guide-laser-vs-cnc-router)
 - [Best material for outdoor signs](https://hudsoncnc.com/guide-outdoor-sign-materials)
+- [Plywood actual vs nominal thickness](https://hudsoncnc.com/guide-plywood-actual-thickness)
+- [Cast vs extruded acrylic](https://hudsoncnc.com/guide-cast-vs-extruded-acrylic)
+- [Smallest holes, slots, and inside corners](https://hudsoncnc.com/guide-smallest-features)
 
 ## Service area
 

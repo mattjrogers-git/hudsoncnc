@@ -28,7 +28,7 @@
       <h1>How to prepare a DXF or SVG for CNC cutting.</h1>
     </div>
     <div class="side">
-      <p class="lede">A cuttable file is a set of clean, closed outlines drawn at true size. This guide covers the seven checks that fix most problems, then the export steps for Inkscape, Illustrator, Fusion 360, SketchUp, and Affinity.</p>
+      <p class="lede">A cuttable file is a set of clean, closed outlines drawn at true size. This guide covers the seven checks that fix most problems, then the export steps for Inkscape, Illustrator, Fusion, SketchUp, and Affinity.</p>
       <ul class="fs-toc"><li><a href="#checks">The checks</a></li><li><a href="#layers">Layers</a></li><li><a href="#export">Export by program</a></li><li><a href="#faq">FAQ</a></li></ul>
       <div class="actions"><a class="btn" href="custom-cut.html">Upload a file for a price <span class="arr">→</span></a><a class="btn light" href="contact.html">Send a sketch instead</a></div>
     </div>
@@ -63,28 +63,28 @@
 </div></section>
 
 <section class="sec" id="export"><div class="wrap">
-  <div class="sec-head rv"><div><span class="eyebrow">Export steps</span><h2>Export a DXF or SVG from your program</h2></div><p class="lede">Menu names change between versions, so treat these as a guide. SVG is fine for flat artwork. DXF is better when exact dimensions matter.</p></div>
+  <div class="sec-head rv"><div><span class="eyebrow">Export steps</span><h2>Export a DXF or SVG from your program</h2></div><p class="lede">Menu names change between versions, so treat these as a guide. SVG is fine for flat artwork. DXF is better when exact dimensions matter, and works better than DWG.</p></div>
   <div class="fs-apps rv">
     <div class="fs-app"><h3>Inkscape</h3><ol>
-      <li>Set units in <b>Document Properties</b> and draw at 1:1.</li>
+      <li>Open <b>File → Document Properties</b>, set the display and document units to inches or millimeters, and draw at 1:1.</li>
       <li>Select text and choose <b>Path → Object to Path</b>.</li>
-      <li>Use <b>Path → Union</b> for overlapping shapes and <b>Combine</b> to make holes.</li>
-      <li><b>Save As</b> Plain SVG, or choose the AutoCAD DXF R14 type for DXF.</li></ol></div>
+      <li>Use <b>Path → Union</b> for overlapping shapes. Switch to <b>View → Display Mode → Outline</b> to find open paths, and join their end nodes.</li>
+      <li>Choose <b>File → Save As</b>, not Export. Pick the Desktop Cutting Plotter (R14) DXF type, set the base unit to match your document, and click OK. For SVG, pick Plain SVG.</li></ol></div>
     <div class="fs-app"><h3>Adobe Illustrator</h3><ol>
       <li>Check that the artboard and units are real size, not scaled.</li>
-      <li>Select text and choose <b>Type → Create Outlines</b>.</li>
-      <li>Use <b>Object → Path → Outline Stroke</b> if a stroke's width is part of the shape.</li>
-      <li><b>File → Save As</b> SVG, or <b>Export As</b> DXF, and keep the scale at 1:1.</li></ol></div>
-    <div class="fs-app"><h3>Fusion 360</h3><ol>
+      <li>Select text and choose <b>Type → Create Outlines</b>. Use <b>Object → Path → Outline Stroke</b> if a stroke's width is part of the shape.</li>
+      <li>For DXF, choose <b>File → Export → Export As</b> and pick AutoCAD Interchange File (.dxf). In the options, choose the oldest AutoCAD version offered, turn on <b>Outline Text</b>, and set the scale to 1:1 in the unit you drew in. Choose <b>Maximum Editability</b> to keep paths as paths.</li>
+      <li>For SVG, use <b>File → Save As</b> or <b>Export As</b> and pick SVG.</li></ol></div>
+    <div class="fs-app"><h3>Fusion</h3><ol>
       <li>Sketch the flat profile on a plane, or project a part face into a sketch.</li>
       <li>Check that every profile in the sketch is closed.</li>
-      <li>In the browser, right-click the sketch and choose <b>Save as DXF</b>.</li>
-      <li>Open the DXF once to confirm the size before sending it.</li></ol></div>
+      <li>In the browser, right-click the sketch and choose <b>Export DXF</b>.</li>
+      <li>In the dialog, pick the unit. It defaults to the design's units. Leave projected, construction, and point geometry off unless it is part of the cut, then click OK and Save. Open the DXF once to confirm the size.</li></ol></div>
     <div class="fs-app"><h3>SketchUp</h3><ol>
-      <li>Look straight at the face, with <b>Parallel Projection</b> on.</li>
-      <li>In SketchUp Pro, use <b>File → Export → 2D Graphic</b> and choose DXF.</li>
-      <li>In the export options, set the scale to full size (1:1).</li>
-      <li>No 2D export? <a href="contact.html">Send the .skp file</a> with a note on which parts you need, and ask for a quote.</li></ol></div>
+      <li>Use <b>Camera → Standard Views</b> to look straight at the face, and turn on <b>Camera → Parallel Projection</b>.</li>
+      <li>Choose <b>File → Export → 2D Graphic</b> and pick AutoCAD DXF.</li>
+      <li>Click <b>Options</b>, set the drawing scale to <b>Full Scale</b>, then OK and Export. The file uses your model's current unit.</li>
+      <li>Trouble? <a href="contact.html">Send the .skp file</a> with a note on which parts you need, and ask for a quote.</li></ol></div>
     <div class="fs-app"><h3>Affinity Designer</h3><ol>
       <li>Use real-size document units and draw at 1:1.</li>
       <li>Select text and choose <b>Layer → Convert to Curves</b>.</li>
@@ -96,6 +96,7 @@
       <li>We can <a href="contact.html">turn it into a cut file</a>, and we will confirm the dimensions with you.</li>
       <li>Then <a href="custom-cut.html">price it online</a>, or ask for a quote.</li></ol></div>
   </div>
+  <p class="rv" style="margin-top:20px"><b>After any export:</b> reopen the file in a free viewer, measure one dimension, and check that nothing is doubled. The measured size should match your drawing at 1:1. Features also have limits, so see <a href="guide-smallest-features.html">smallest holes, slots, and corners</a>, and draw joints to the <a href="guide-plywood-actual-thickness.html">real sheet thickness</a>.</p>
 </div></section>
 
 <section class="sec paper" id="faq"><div class="wrap">
@@ -106,7 +107,7 @@
     <details><summary>What happens if my file has open paths or overlapping lines?</summary><div><p>We check every file before cutting and will tell you what we find. Open paths and duplicates are the usual problems, and fixing them up front avoids a delay.</p></div></details>
     <details><summary>I only have a sketch or a photo. Can you still cut it?</summary><div><p>Yes. We can turn sketches into cut files for bigger jobs. <a href="contact.html">Send it for a quote</a>, with dimensions if you have them.</p></div></details>
   </div>
-  <p class="rv" style="margin-top:24px">More guides: <a class="link" href="guide-cnc-tolerances.html">CNC tolerances <span>→</span></a> · <a class="link" href="guide-laser-vs-cnc-router.html">Laser vs router <span>→</span></a> · <a class="link" href="cut-to-size.html">All cut-to-size materials <span>→</span></a></p>
+  <p class="rv" style="margin-top:24px">More guides: <a class="link" href="guide-cnc-tolerances.html">CNC tolerances <span>→</span></a> · <a class="link" href="guide-smallest-features.html">Smallest features <span>→</span></a> · <a class="link" href="guide-laser-vs-cnc-router.html">Laser vs router <span>→</span></a> · <a class="link" href="cut-to-size.html">All cut-to-size materials <span>→</span></a></p>
 </div></section>
 
 <script type="application/ld+json">
