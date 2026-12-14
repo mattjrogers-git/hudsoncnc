@@ -73,7 +73,7 @@
         <label class="qdrop" id="qdrop">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <span><b>Drop an SVG or DXF</b> or choose a file</span>
-          <input id="qfile" type="file" accept=".svg,.dxf,image/svg+xml">
+          <input id="qfile" type="file">
         </label>
         <p class="qbad" id="qbad" role="alert" hidden></p>
         <div class="qor"><span>or describe it</span></div>
@@ -275,6 +275,10 @@
 {
   const drop = document.getElementById('qdrop'), input = document.getElementById('qfile'), bad = document.getElementById('qbad');
   const fail = (msg) => { bad.textContent = msg; bad.hidden = false; };
+  // Phones and tablets: no type filter on the picker. iOS and Android grey out .dxf (and often .svg) files they
+  // can't map to a type, so the filter blocks the very files we want. The name check below still rejects other files.
+  // Computers with a mouse keep the filter so the picker opens on SVG and DXF files.
+  if (matchMedia('(pointer: fine)').matches && !/iPhone|iPad|iPod|Android/i.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform))) input.accept = '.svg,.dxf,image/svg+xml';
   const send = async (file) => {
     bad.hidden = true;
     if (!file) return;
