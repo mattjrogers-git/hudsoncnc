@@ -537,6 +537,10 @@ function applyAsk() {
 }
 
 const drop = $('drop');
+// Phones and tablets: no type filter on the picker. iOS and Android grey out .dxf (and often .svg) files they
+// can't map to a type, so the filter blocks the very files we want. The name check in loadFile still rejects other files.
+// Computers with a mouse keep the filter so the picker opens on SVG and DXF files.
+if (matchMedia('(pointer: fine)').matches && !/iPhone|iPad|iPod|Android/i.test(navigator.userAgent) && !(navigator.maxTouchPoints > 1 && /Mac/.test(navigator.platform))) $('file').accept = '.svg,.dxf,image/svg+xml';
 ['dragenter', 'dragover'].forEach((ev) => drop.addEventListener(ev, (e) => { e.preventDefault(); drop.classList.add('over'); }));
 ['dragleave', 'drop'].forEach((ev) => drop.addEventListener(ev, () => drop.classList.remove('over')));
 drop.addEventListener('drop', (e) => { e.preventDefault(); loadFile(e.dataTransfer.files[0]); });
