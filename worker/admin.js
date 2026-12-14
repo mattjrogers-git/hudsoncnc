@@ -5,7 +5,10 @@
 //   /admin/order/<ref>      one order: customer, parts, drawings, notes, status, and email templates
 //   /admin/batch            open parts grouped by material, thickness, and machine, with sheet layouts
 //   /admin/batch/dxf?g=...  one DXF for a group: every copy laid out, layers by cut type and pocket depth
-//   /admin/batch/cut        "Mark all cut": ticks the group's parts, uses up its offcuts, and stores the new ones
+//   /admin/batch/finish?g=  "Mark all cut": first asks "Anything to recut?" (tap bad parts on the sheet picture or type
+//                           their labels) and makes recut files; then ticks the group's parts, uses up its offcuts,
+//                           and stores the new ones
+//   /admin/batch/recut?g=&round=N  one recut's DXF;  /admin/batch/unlock (POST) lays a locked group out again
 //   /admin/offcuts          the offcut inventory: view, mark used or discarded, add by hand (?all=1 for old ones)
 //   /admin/offcuts.json     the inventory as stored (R2 offcuts/inventory.json)
 //   /admin/prices           every pricing number: sheet prices, markups, minimum, rates, sales (worker/prices.js)
@@ -18,7 +21,7 @@ import { MATERIALS, SHOP, LASER, ROUTER_BITS, describe, fmtFrac, fmtBit, vDepth,
 import { pricesPage, savePrices, addPage, saveAdd, removePage, saveRemove } from './prices.js';
 import { loadStock, saveStock, quarter } from './stock.js';
 import { usePricing } from './settings.js';
-import { itemGeometry, layout, toDxf, partSvg, layoutSvg, sheetFor, LAYERS, zonesUsed, ZONES, offcutArea } from './nest.js';
+import { itemGeometry, layout, toDxf, partSvg, layoutSvg, sheetFor, LAYERS, zonesUsed, ZONES, offcutArea, recutSheet } from './nest.js';
 import { loadInventory, saveInventory, available, keeper, offcutMin, makeOffcut, setStatus, blankSizes, KEEP_WHOLE, pieceRects } from './offcuts.js';
 
 const COOKIE = 'hv_admin';
@@ -170,7 +173,7 @@ async function orderPage(env, o, site, msg = '') {
     const pl = l.plan;
     return `<div class="card part"><div>${pic}</div><div>
       <div class="row" style="justify-content:space-between"><h2 style="margin:0">Part ${i + 1}: ${esc(it.qty)} × ${esc(it.kind === 'file' ? it.fileName : 'simple shape')}</h2>
-        <label class="row" style="color:#0f1316;font-size:14px"><input type="checkbox" name="cut${i}" form="f" ${l.cut ? 'checked' : ''}> Cut</label></div>
+        <label class="row" style="color:#0f1316;font-size:14px"><input type="checkbox" name="cut${i}" form="f" ${l.cut ? 'checked' : ''}> Cut</label>${l.recut && !l.cut ? `<div class="muted">${esc(l.recut.qty)} to recut in the next batch (${esc(WHY[l.recut.reason] || l.recut.reason)})</div>` : ''}</div>
       <p style="margin:6px 0">${esc(l.text)}</p>
       <dl class="kv"><dt>Material</dt><dd>${esc(mat.name)}, ${esc(th.label)}${it.color ? `, ${esc(it.color)}` : ''}</dd>
       <dt>Machine</dt><dd>${it.process === 'laser' ? 'Laser' : `Router${pl ? `: ${fmtBit(pl.bit)} bit, ${pl.passes} passes${pl.secondBit ? `, then ${fmtBit(pl.secondBit)} for tight corners` : ''}${pl.tabs ? ', tabs' : ''}` : ''}`}</dd>
@@ -216,7 +219,7 @@ async function saveOrderForm(request, env, o) {
   const before = o.status;
   o.lines.forEach((l, i) => {
     const want = form.get(`cut${i}`) === 'on';
-    if (want && !l.cut) { l.cut = new Date().toISOString(); o.log.push({ at: l.cut, text: `Part ${i + 1} marked cut` }); }
+    if (want && !l.cut) { l.cut = new Date().toISOString(); delete l.recut; o.log.push({ at: l.cut, text: `Part ${i + 1} marked cut` }); }
     if (!want && l.cut) { delete l.cut; o.log.push({ at: new Date().toISOString(), text: `Part ${i + 1} marked not cut` }); }
   });
   const st = String(form.get('status') || o.status);
@@ -229,16 +232,74 @@ async function saveOrderForm(request, env, o) {
 
 // ---------- weekly batch ----------
 const groupKey = (it) => `${it.material}~${it.thickness}~${it.process || 'router'}`;
-async function openGroups(env, statuses = ['new']) {
-  const orders = (await listOrders(env)).filter((o) => statuses.includes(o.status));
+// Each entry is one order line: label, and qty, the pieces to cut (only the ones still to recut, when a recut didn't
+// fit last time).
+const entryOf = (o, l, i, qty) => ({ o, l, i, qty: qty || (l.recut && l.recut.qty) || l.item.qty, label: `${o.number.slice(-4)}-${i + 1}` });
+async function openGroups(env, statuses = ['new'], all = null) {
+  const orders = (all || await listOrders(env)).filter((o) => statuses.includes(o.status));
   const groups = new Map();
   for (const o of orders) o.lines.forEach((l, i) => {
     if (l.cut) return;
     const k = groupKey(l.item);
     if (!groups.has(k)) groups.set(k, { key: k, item: l.item, entries: [] });
-    groups.get(k).entries.push({ o, l, i, label: `${o.number.slice(-4)}-${i + 1}` });
+    groups.get(k).entries.push(entryOf(o, l, i));
   });
   return [...groups.values()].sort((a, b) => a.key.localeCompare(b.key));
+}
+// ---------- batch locks and recuts ----------
+// A group's layout is locked the first time one of its DXFs is downloaded (Matt, 2026-12-13): the parts and the
+// offcuts it was laid out with are saved, so the cut file, the recut files and Mark all cut all see the same sheets,
+// and parts paid for after that wait for the next batch. R2 batch/locks/<group key>.json:
+//   { schema, key, item, at, entries: [{ ref, i, qty }], offcuts: [inventory pieces as they were], recuts: [round] }
+//   round: { at, sheet (index), reason ('flaw' or 'cut'), items: [{ label, n }] }: copies to cut again, nested into
+//   what's left of that sheet where it sits (nest.js recutSheet). Rounds replay in order.
+const LOCKS = 'batch/locks/';
+const WHY = { flaw: 'material flaw', cut: 'cut went wrong' };
+const lockPath = (key) => `${LOCKS}${encodeURIComponent(key)}.json`;
+async function loadLocks(env) {
+  const keys = [];
+  let cursor;
+  do {
+    const page = await env.FILES.list({ prefix: LOCKS, cursor });
+    for (const o of page.objects) keys.push(o.key);
+    cursor = page.truncated ? page.cursor : undefined;
+  } while (cursor);
+  return (await Promise.all(keys.map(async (k) => { const f = await env.FILES.get(k); return f ? f.json() : null; }))).filter(Boolean);
+}
+const saveLock = (env, lock) => env.FILES.put(lockPath(lock.key), JSON.stringify(lock));
+const dropLock = (env, key) => env.FILES.delete(lockPath(key));
+// The weekly batch: open parts grouped as usual, except that a locked group is what it was locked with. g.lock is the
+// lock; g.waiting, the open parts that came in after it (they go in the next batch).
+async function batchGroups(env) {
+  const [orders, locks] = await Promise.all([listOrders(env), loadLocks(env)]);
+  const byRef = new Map(orders.map((o) => [o.ref, o]));
+  const out = new Map((await openGroups(env, ['new'], orders)).map((g) => [g.key, g]));
+  for (const lock of locks) {
+    const entries = lock.entries.map((x) => { const o = byRef.get(x.ref), l = o && o.lines[x.i]; return l ? entryOf(o, l, x.i, x.qty) : null; }).filter(Boolean);
+    const inLock = new Set(lock.entries.map((x) => `${x.ref}:${x.i}`)), open = out.get(lock.key);
+    out.set(lock.key, { key: lock.key, item: lock.item, entries, lock, waiting: open ? open.entries.filter((e) => !inLock.has(`${e.o.ref}:${e.i}`)) : [] });
+  }
+  return [...out.values()].sort((a, b) => a.key.localeCompare(b.key));
+}
+async function ensureLock(env, g, inv) {
+  if (g.lock) return g.lock;
+  const laser = (g.item.process || 'router') === 'laser';
+  g.lock = { schema: 'hvcnc-batch/1', key: g.key, item: g.item, at: new Date().toISOString(), entries: g.entries.map((e) => ({ ref: e.o.ref, i: e.i, qty: e.qty })), offcuts: laser ? [] : available(inv, g.item.material, g.item.thickness), recuts: [] };
+  g.waiting = [];
+  await saveLock(env, g.lock);
+  return g.lock;
+}
+// One recut as its own sheet, for its DXF and picture: the copies to cut, and on DONE_NOCUT what was cut before it.
+// When the sheet had been kept whole, it also carries what's left now (and any new trim cuts or blanks to cut).
+function recutView(s, res, round, n) {
+  const prev = s.recut.slice(0, s.recut.length - res.placed.length);
+  return {
+    W: s.W, H: s.H, offcut: s.offcut, outline: s.outline, cutouts: s.cutouts, grainX: s.grainX,
+    title: `recut ${n} (${WHY[round.reason] || round.reason}) on sheet ${round.sheet + 1}`,
+    placed: res.placed, done: [...s.placed, ...prev], doneLines: res.before.trims,
+    doneRects: [...res.before.keep, ...res.before.blanks.map((b) => ({ x: b.x, y: b.y, w: b.size, h: b.size }))],
+    trims: res.fresh ? s.trims : [], keep: res.fresh ? s.keep : [], blanks: res.fresh ? s.blanks : [], remnant: res.fresh ? s.remnant : null,
+  };
 }
 // Router groups cut from matching offcuts first, then full sheets, and end each sheet with square-off cuts that
 // leave keepable pieces. inv is the offcut inventory (loadInventory).
@@ -253,12 +314,20 @@ async function groupLayout(env, g, inv) {
     const second = !sh.laser && e.l.plan && e.l.plan.secondBit ? e.l.plan.secondBit : 0;
     // Plywood parts more than twice as long as they are wide don't turn: the grain runs along their length (Matt, 2026-12-06).
     const grain = /plywood/i.test(MATERIALS[g.item.material].name) && Math.max(geo.w, geo.h) > 2 * Math.min(geo.w, geo.h);
-    parts.push({ label: e.label, w: geo.w, h: geo.h, contours: geo.contours, qty: e.l.item.qty, gap: tabs ? SHOP.tabExtra : 0, tabs, second, grain, tight: !!e.l.item.tight });
+    parts.push({ label: e.label, w: geo.w, h: geo.h, contours: geo.contours, qty: e.qty, gap: tabs ? SHOP.tabExtra : 0, tabs, second, grain, tight: !!e.l.item.tight });
   }
-  const opts = !sh.laser && inv ? { offcuts: available(inv, g.item.material, g.item.thickness), keep: keeper(g.item.material), bit: sh.bit, blanks: blankSizes(g.item.material), tabGap: SHOP.tabExtra, keepWhole: KEEP_WHOLE } : {};
+  const opts = !sh.laser && inv ? { offcuts: g.lock ? g.lock.offcuts : available(inv, g.item.material, g.item.thickness), keep: keeper(g.item.material), bit: sh.bit, blanks: blankSizes(g.item.material), tabGap: SHOP.tabExtra, keepWhole: KEEP_WHOLE } : {};
   const lay = layout(parts, sh.W, sh.H, sh.spacing, 0.5, undefined, opts);
   lay.zones = !sh.laser;
-  return { lay, missing, sh };
+  // Recuts, in order, each into what's left of its sheet.
+  const rounds = ((g.lock && g.lock.recuts) || []).map((r, k) => {
+    const ps = r.items.map((x) => { const q = parts.find((y) => y.label === x.label); return q && { ...q, qty: x.n }; }).filter(Boolean);
+    const s = lay.sheets[r.sheet];
+    if (!s) return { ...r, placed: [], missed: ps.flatMap((q) => Array.from({ length: q.qty }, () => ({ part: q }))), view: null };
+    const res = recutSheet(s, ps, sh.spacing, 0.5, opts);
+    return { ...r, placed: res.placed, missed: res.missed, view: recutView(s, res, r, k + 1) };
+  });
+  return { lay, missing, sh, rounds };
 }
 // ---------- sheet stock ----------
 // What a group takes from stock: router groups, the full sheets their layout uses (offcuts go first, so those aren't
@@ -266,7 +335,7 @@ async function groupLayout(env, g, inv) {
 function sheetsUsed(g, lay) {
   const th = MATERIALS[g.item.material].thicknesses[g.item.thickness];
   if ((g.item.process || 'router') === 'laser') {
-    const area = g.entries.reduce((t, e) => t + (e.l.item.width || 0) * (e.l.item.height || 0) * (e.l.item.qty || 1), 0);
+    const area = g.entries.reduce((t, e) => t + (e.l.item.width || 0) * (e.l.item.height || 0) * (e.qty || 1), 0);
     return Math.ceil(area * (1 + SHOP.waste) / (sheetSqFt(th) * 144) * 4) / 4;
   }
   return lay.sheets.filter((x) => !x.offcut).length;
@@ -422,63 +491,189 @@ function sheetSummary(lay, laser) {
   return parts.join(' · ');
 }
 async function batchPage(env) {
-  const groups = await openGroups(env);
+  const groups = await batchGroups(env);
   const inv = await loadInventory(env);
-  const legend = `<div class="legend card"><b>Layers in each DXF:</b><br><span><i style="border-color:#c0392b"></i>CUT_OUTSIDE (red)</span><span><i style="border-color:#8e44ad"></i>CUT_INSIDE (magenta)</span><span><i style="border-color:#27ae60"></i>POCKET_… one layer per depth (green)</span><span><i style="border-color:#1d4fd0;border-top-style:dashed"></i>ENGRAVE (blue)</span><span><i style="border-color:#00a5b8"></i>VCARVE_MAX_… (cyan)</span><span><i style="border-color:#d47c17"></i>CUT_BLANK square blanks from the waste (orange)</span><span><i style="border-color:#d4a017;border-top-style:dashed"></i>TRIM square-off cuts (yellow, cut last, to the onion skin)</span><span><i style="border-color:#9aa1a6"></i>SHEET or SHEET_OFFCUT_&lt;id&gt;, OFFCUT_NEW, LABELS, and NOTES (gray, don't cut)</span>
-    <p class="muted" style="margin:8px 0 0">Each sheet is its own DXF, in inches, with 0,0 at the sheet's bottom left corner. Parts fill the sheet from the bottom up, so a small batch only needs the vacuum zones nearest the origin. Notes beside the sheet give each layer's depth, the bit, and which parts need tabs. Router groups use matching offcuts first (smallest first), then full sheets, and each sheet ends with square-off cuts that leave pieces worth keeping, or, when more than ${KEEP_WHOLE.area / 144} sq ft is left with a section at least ${KEEP_WHOLE.side}″ wide, goes back whole as one shaped offcut, stored turned so the bulk of it starts at 0,0. Blanks are cut only from sheets too small to keep whole. Labels like 1A2F-1 are the last four of the order number and the part number. <b>Mark all cut</b> also uses up those offcuts and adds the new ones to <a href="/admin/offcuts">Offcuts</a>.</p></div>`;
+  const legend = `<div class="legend card"><b>Layers in each DXF:</b><br><span><i style="border-color:#c0392b"></i>CUT_OUTSIDE (red)</span><span><i style="border-color:#8e44ad"></i>CUT_INSIDE (magenta)</span><span><i style="border-color:#27ae60"></i>POCKET_… one layer per depth (green)</span><span><i style="border-color:#1d4fd0;border-top-style:dashed"></i>ENGRAVE (blue)</span><span><i style="border-color:#00a5b8"></i>VCARVE_MAX_… (cyan)</span><span><i style="border-color:#d47c17"></i>CUT_BLANK square blanks from the waste (orange)</span><span><i style="border-color:#d4a017;border-top-style:dashed"></i>TRIM square-off cuts (yellow, cut last, to the onion skin)</span><span><i style="border-color:#9aa1a6"></i>SHEET or SHEET_OFFCUT_&lt;id&gt;, OFFCUT_NEW, LABELS, and NOTES (gray, don't cut)</span><span><i style="border-color:#b5bbc0"></i>DONE_NOCUT, in recut files: what was already cut (don't cut)</span>
+    <p class="muted" style="margin:8px 0 0">Each sheet is its own DXF, in inches, with 0,0 at the sheet's bottom left corner. Parts fill the sheet from the bottom up, so a small batch only needs the vacuum zones nearest the origin. Notes beside the sheet give each layer's depth, the bit, and which parts need tabs. Router groups use matching offcuts first (smallest first), then full sheets, and each sheet ends with square-off cuts that leave pieces worth keeping, or, when more than ${KEEP_WHOLE.area / 144} sq ft is left with a section at least ${KEEP_WHOLE.side}″ wide, goes back whole as one shaped offcut, stored turned so the bulk of it starts at 0,0. Blanks are cut only from sheets too small to keep whole. Labels like 1A2F-1 are the last four of the order number and the part number. Downloading a DXF locks that group's layout, so parts paid for after that wait for the next batch. <b>Mark all cut</b> first asks if anything needs recutting: tap the bad parts and it makes a recut file that nests them into what's left of the sheet, right where it sits. Then it uses up the offcuts and adds the new ones to <a href="/admin/offcuts">Offcuts</a>.</p></div>`;
   const blocks = await Promise.all(groups.map(async (g) => {
-    const { lay, missing, sh } = await groupLayout(env, g, inv);
+    const { lay, missing, sh, rounds } = await groupLayout(env, g, inv);
     const orders = new Set(g.entries.map((e) => e.o.ref)).size;
-    const pieces = g.entries.reduce((s, e) => s + e.l.item.qty, 0);
+    const pieces = g.entries.reduce((t, e) => t + e.qty, 0);
     const ordered = MATERIALS[g.item.material].lead === 'order';
+    const k = encodeURIComponent(g.key);
+    const waiting = g.waiting || [];
     return `<div class="card"><div class="row" style="justify-content:space-between"><div><h2 style="margin:0">${esc(groupTitle(g.item))}</h2>
         <p class="sub" style="margin:4px 0 0">${pieces} piece${pieces > 1 ? 's' : ''} from ${orders} order${orders > 1 ? 's' : ''} · ${sheetSummary(lay, sh.laser)}${ordered ? ' · <b>ordered-in material: check it has arrived</b>' : ''}</p></div>
-        <div class="row">${lay.sheets.length > 1 ? lay.sheets.map((_, i) => `<a class="btn" href="/admin/batch/dxf?g=${encodeURIComponent(g.key)}&amp;sheet=${i + 1}">Sheet ${i + 1} DXF</a>`).join('') + `<a class="btn light" href="/admin/batch/dxf?g=${encodeURIComponent(g.key)}">All sheets</a>` : `<a class="btn" href="/admin/batch/dxf?g=${encodeURIComponent(g.key)}&amp;sheet=1">Download DXF</a>`}
-        <form method="post" action="/admin/batch/cut" onsubmit="return confirm('Mark every part in this group as cut? Offcuts it used are marked used, and the pieces it leaves are added to the inventory.')"><input type="hidden" name="g" value="${esc(g.key)}"><button class="light">Mark all cut</button></form></div></div>
+        <div class="row">${lay.sheets.length > 1 ? lay.sheets.map((_, i) => `<a class="btn" href="/admin/batch/dxf?g=${k}&amp;sheet=${i + 1}">Sheet ${i + 1} DXF</a>`).join('') + `<a class="btn light" href="/admin/batch/dxf?g=${k}">All sheets</a>` : `<a class="btn" href="/admin/batch/dxf?g=${k}&amp;sheet=1">Download DXF</a>`}
+        <a class="btn light" href="/admin/batch/finish?g=${k}">Mark all cut…</a></div></div>
+      ${g.lock ? `<div class="row muted" style="margin-top:8px">Layout locked ${esc(g.lock.at.slice(0, 16).replace('T', ' '))} UTC, when its DXF was downloaded.${waiting.length ? ` ${waiting.reduce((t, e) => t + e.qty, 0)} piece${waiting.reduce((t, e) => t + e.qty, 0) > 1 ? 's' : ''} paid for since then (${esc(waiting.map((e) => e.label).join(', '))}) wait for the next batch.` : ''}
+        <form method="post" action="/admin/batch/unlock" onsubmit="return confirm('Lay this group out again with every open part? Only do this before cutting it.${rounds.length ? ' Its recuts are dropped too.' : ''}')"><input type="hidden" name="g" value="${esc(g.key)}"><button class="light">Start over</button></form></div>` : ''}
+      ${rounds.length ? `<div style="margin-top:8px">${rounds.map((r, i) => recutLine(g, r, i)).join('')}</div>` : ''}
       ${missing.length ? `<p style="color:#8a2b1d">Drawings missing for ${esc(missing.join(', '))}.</p>` : ''}
       ${lay.warnings.map((w) => `<p style="color:#8a2b1d">${esc(w)}</p>`).join('')}
       <div style="margin:12px 0">${layoutSvg(lay)}</div>
-      <table><tr><th>Label</th><th>Order</th><th>Part</th><th>Qty</th><th>Notes</th></tr>${g.entries.map((e) => `<tr><td class="mono"><b>${esc(e.label)}</b></td><td><a href="/admin/order/${e.o.ref}">${esc(e.o.number)}</a><div class="muted">${esc(customer(e.o).name || '')} · ${shipping(e.o) ? 'ship' : 'pickup'} · ${ago(e.o.created)}</div></td><td>${esc(e.l.text)}</td><td class="mono">${esc(e.l.item.qty)}</td><td>${esc(e.l.item.note || '')}</td></tr>`).join('')}</table></div>`;
+      <table><tr><th>Label</th><th>Order</th><th>Part</th><th>Qty</th><th>Notes</th></tr>${g.entries.map((e) => `<tr><td class="mono"><b>${esc(e.label)}</b></td><td><a href="/admin/order/${e.o.ref}">${esc(e.o.number)}</a><div class="muted">${esc(customer(e.o).name || '')} · ${shipping(e.o) ? 'ship' : 'pickup'} · ${ago(e.o.created)}</div></td><td>${esc(e.l.text)}</td><td class="mono">${esc(e.qty)}${e.l.recut && !g.lock ? ` <span class="muted">(recut of ${esc(e.l.item.qty)})</span>` : ''}</td><td>${esc(e.l.item.note || '')}</td></tr>`).join('')}</table></div>`;
   }));
   return shell('Weekly batch', `<h1>Weekly batch</h1><p class="sub">Every paid part not yet cut, grouped by material, thickness, and machine. Orders on hold are left out.</p>
     ${groups.length ? legend + blocks.join('') : '<div class="card">Nothing waiting to be cut.</div>'}`, 'batch');
 }
+// One recut, as a line: when, why, which parts, its DXF, and what didn't fit.
+function recutLine(g, r, i) {
+  const count = (list) => { const m = new Map(); for (const c of list) m.set(c.part.label, (m.get(c.part.label) || 0) + 1); return [...m].map(([l, n]) => `${l}${n > 1 ? ` ×${n}` : ''}`).join(', '); };
+  return `<div class="row" style="margin:4px 0"><b>Recut ${i + 1}</b><span class="muted">${esc(r.at.slice(0, 16).replace('T', ' '))} UTC · ${esc(WHY[r.reason] || r.reason)} · sheet ${r.sheet + 1}</span>
+    ${r.placed.length ? `<span>${esc(count(r.placed))}</span><a class="btn" href="/admin/batch/recut?g=${encodeURIComponent(g.key)}&amp;round=${i + 1}">Recut ${i + 1} DXF</a>` : ''}
+    ${r.missed.length ? `<span style="color:#8a2b1d">No room on the sheet for ${esc(count(r.missed))}: ${r.missed.length > 1 ? 'they go' : 'it goes'} in the next batch.</span>` : ''}</div>`;
+}
 async function batchDxf(env, key, sheet) {
-  const g = (await openGroups(env)).find((x) => x.key === key);
+  const g = (await batchGroups(env)).find((x) => x.key === key);
   if (!g) return html(shell('Not found', '<div class="card">That group has nothing left to cut.</div>', 'batch'), 404);
-  const { lay, sh } = await groupLayout(env, g, await loadInventory(env));
+  const inv = await loadInventory(env);
+  await ensureLock(env, g, inv);
+  const { lay, sh } = await groupLayout(env, g, inv);
   const n = Math.max(0, Math.min(lay.sheets.length, parseInt(sheet, 10) || 0));
   const it = g.item, name = `batch-${new Date().toISOString().slice(0, 10)}-${it.material}-${it.thickness}in-${it.process || 'router'}${n ? `-sheet${n}of${lay.sheets.length}` : '-all'}.dxf`;
-  return new Response(toDxf(lay, groupTitle(it), batchNotes(it, lay, sh, n), n), { headers: { 'content-type': 'application/dxf', 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'no-store' } });
+  // The sheets as first cut: recuts change what's left of a sheet, not the first cut file.
+  const first = g.lock.recuts.length ? (await groupLayout(env, { ...g, lock: { ...g.lock, recuts: [] } }, inv)).lay : lay;
+  return new Response(toDxf(first, groupTitle(it), batchNotes(it, first, sh, n), n), { headers: { 'content-type': 'application/dxf', 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'no-store' } });
+}
+async function recutDxf(env, key, round) {
+  const g = (await batchGroups(env)).find((x) => x.key === key);
+  const { sh, rounds } = g ? await groupLayout(env, g, await loadInventory(env)) : {};
+  const r = rounds && rounds[(parseInt(round, 10) || 0) - 1];
+  if (!r || !r.placed.length) return html(shell('Not found', '<div class="card">No such recut. <a href="/admin/batch">Back to the weekly batch</a></div>', 'batch'), 404);
+  const it = g.item, n = rounds.indexOf(r) + 1, v = r.view, vlay = { W: sh.W, H: sh.H, spacing: sh.spacing, sheets: [v], zones: !sh.laser, warnings: [] };
+  const notes = [`RECUT ${n} (${WHY[r.reason] || r.reason}): put what's left of sheet ${r.sheet + 1} back exactly where it was cut, 0,0 at the same corner.`, 'DONE_NOCUT: what was already cut, for reference only. Do not cut it.', '',
+    ...batchNotes(it, vlay, sh, 1).map((l) => (l.startsWith('Vacuum:') ? `Vacuum: the same zones as the first cut, 1-${zonesUsed({ placed: [...v.done, ...v.placed] })} (of ${ZONES.count}, zone 1 at the origin).` : l))];
+  const name = `recut-${new Date().toISOString().slice(0, 10)}-${it.material}-${it.thickness}in-${it.process || 'router'}-sheet${r.sheet + 1}-recut${n}.dxf`;
+  return new Response(toDxf(vlay, groupTitle(it), notes, 1), { headers: { 'content-type': 'application/dxf', 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'no-store' } });
+}
+// "Anything to recut?": the group's sheets as cut (and any recuts so far), each part tappable; or type labels.
+async function finishPage(env, key, msg = '', made = 0) {
+  const g = (await batchGroups(env)).find((x) => x.key === key);
+  if (!g) return shell('Not found', '<div class="card">That group has nothing left to cut. <a href="/admin/batch">Back to the weekly batch</a></div>', 'batch');
+  const { lay, sh, rounds } = await groupLayout(env, g, await loadInventory(env));
+  const k = encodeURIComponent(g.key), last = lay.sheets.length - 1, r = made ? rounds[made - 1] : null;
+  const boxes = lay.sheets.flatMap((s, si) => [...s.placed, ...(s.recut || [])].map((c, n) => `<input type="checkbox" name="p" value="${si}:${n}" id="p${si}-${n}">`)).join('');
+  return shell('Anything to recut?', `<p><a href="/admin/batch">← Weekly batch</a></p><h1>Anything to recut?</h1>
+    <p class="sub">${esc(groupTitle(g.item))} · ${sheetSummary(lay, sh.laser)}. Tap any part that came out bad, or type its label. The recut file nests those parts into what's left of the sheet, right where it sits on the table, with what you already cut on a DONE_NOCUT layer for reference. Recut parts are marked R.</p>
+    ${msg ? `<div class="card" style="background:#fdecea;border-color:#f5c6c0">${esc(msg)}</div>` : ''}
+    ${r ? `<div class="card" style="background:#e3f5e8;border-color:#bfe3c9"><div class="row" style="justify-content:space-between"><b>Recut ${made} is ready.</b>${r.placed.length ? `<a class="btn" href="/admin/batch/recut?g=${k}&amp;round=${made}">Download recut ${made} DXF</a>` : ''}</div>
+      ${r.view && r.placed.length ? `<div style="margin:10px 0;max-width:420px">${layoutSvg({ W: sh.W, H: sh.H, sheets: [r.view], zones: false }, 420, 520)}</div>` : ''}
+      ${r.missed.length ? `<p style="color:#8a2b1d;margin:6px 0 0">No room on sheet ${r.sheet + 1} for ${esc([...new Set(r.missed.map((c) => c.part.label))].map((l) => `${l} ×${r.missed.filter((c) => c.part.label === l).length}`).join(', '))}: it goes in the next batch when you mark this group cut.</p>` : ''}
+      <p class="muted" style="margin:6px 0 0">Cut it, then check those parts too: anything else to recut, tap it below. When it's all good, mark it all cut.</p></div>` : ''}
+    ${rounds.length && !r ? `<div class="card">${rounds.map((x, i) => recutLine(g, x, i)).join('')}</div>` : ''}
+    <form method="post" action="/admin/batch/finish" class="card"><input type="hidden" name="g" value="${esc(g.key)}">
+      <div class="pick">${layoutSvg(lay, 900, 620, { pick: true })}</div>
+      <p id="picked" class="muted" style="margin:8px 0">Nothing checked. Tap a part on the sheet to check it.</p>
+      <div hidden>${boxes}</div>
+      <div class="grid">
+        <label>Or type labels and counts<input type="text" name="typed" placeholder="1A2F-3 x2, 7C10-1" autocomplete="off"></label>
+        ${lay.sheets.length > 1 ? `<label>Nest the recuts into<select name="sheet">${lay.sheets.map((s, i) => `<option value="${i}"${i === last ? ' selected' : ''}>Sheet ${i + 1}${i === last ? ' (cut last)' : ''}${s.offcut ? `, offcut ${esc(s.offcut)}` : ''}</option>`).join('')}</select></label>` : '<input type="hidden" name="sheet" value="0">'}
+      </div>
+      <div class="row" style="margin:12px 0"><b>Why:</b><label class="row"><input type="radio" name="reason" value="flaw" required> Material flaw</label><label class="row"><input type="radio" name="reason" value="cut" required> Cut went wrong</label></div>
+      <div class="row"><button name="action" value="recut">Make recut file</button>
+        <button name="action" value="done" class="light" formnovalidate onclick="return confirm('Mark every part in this group as cut? Offcuts it used are marked used, and the pieces it leaves are added to the inventory.')">${rounds.length ? 'Nothing else to recut' : 'Nothing to recut'}: mark all cut</button>
+        ${rounds.length ? '<button name="action" value="undo" class="light" formnovalidate>Undo the last recut</button>' : ''}</div>
+    </form>
+    <style>.pick svg{touch-action:manipulation}.pk{cursor:pointer}.pk.on .hit{fill:rgba(192,57,43,.38)}</style>
+    <script>
+      const picked = document.getElementById('picked');
+      const show = () => {
+        const on = [...document.querySelectorAll('.pk.on')].map((g) => g.dataset.label), n = {};
+        for (const l of on) n[l] = (n[l] || 0) + 1;
+        picked.textContent = on.length ? 'To recut: ' + Object.entries(n).map(([l, c]) => c > 1 ? l + ' x' + c : l).join(', ') : 'Nothing checked. Tap a part on the sheet to check it.';
+      };
+      document.querySelectorAll('.pk').forEach((g) => g.addEventListener('click', () => {
+        const box = document.getElementById('p' + g.dataset.id.replace(':', '-'));
+        box.checked = !box.checked; g.classList.toggle('on', box.checked); show();
+      }));
+    </script>`, 'batch');
+}
+async function finishPost(request, env) {
+  const form = await request.formData(), key = String(form.get('g') || ''), action = String(form.get('action') || '');
+  const back = (q = '') => redirect(`/admin/batch/finish?g=${encodeURIComponent(key)}${q}`);
+  const g = (await batchGroups(env)).find((x) => x.key === key);
+  if (!g) return redirect('/admin/batch');
+  const inv = await loadInventory(env);
+  if (action === 'done') return markGroupCut(env, g, inv);
+  if (action === 'undo') {
+    if (g.lock && g.lock.recuts.length) { g.lock.recuts.pop(); await saveLock(env, g.lock); }
+    return back();
+  }
+  // A recut: tapped parts, and typed labels like "1A2F-3 x2, 7C10-1".
+  const { lay } = await groupLayout(env, g, inv);
+  const want = new Map(), add = (l, n) => want.set(l, (want.get(l) || 0) + n);
+  for (const id of form.getAll('p')) {
+    const [si, n] = String(id).split(':').map(Number), sh = lay.sheets[si], c = sh && [...sh.placed, ...(sh.recut || [])][n];
+    if (c) add(c.part.label, 1);
+  }
+  const typed = String(form.get('typed') || ''), unknown = [];
+  for (const m of typed.matchAll(/([0-9a-z]{4}-\d+)(?:\s*[x×*]\s*(\d+))?/gi)) {
+    const label = m[1].toUpperCase();
+    if (g.entries.some((e) => e.label === label)) add(label, Math.max(1, parseInt(m[2] || '1', 10))); else unknown.push(label);
+  }
+  const junk = typed.replace(/([0-9a-z]{4}-\d+)(?:\s*[x×*]\s*(\d+))?/gi, '').replace(/[\s,;]+/g, '');
+  const fail = async (msg) => html(await finishPage(env, key, msg), 400);
+  if (unknown.length) return fail(`No part ${unknown.join(', ')} in this group. Labels look like 1A2F-3: the last four of the order number and the part number.`);
+  if (junk) return fail(`Couldn't read "${typed.trim()}". Type labels like 1A2F-3, with a count after an x if it's more than one: 1A2F-3 x2, 7C10-1.`);
+  if (!want.size) return fail('Tap a part on the sheet, or type its label, to recut it.');
+  for (const [label, n] of want) { const e = g.entries.find((x) => x.label === label); if (e && n > e.qty) return fail(`${label} has ${e.qty} piece${e.qty > 1 ? 's' : ''}: recut at most that many at a time.`); }
+  const lock = await ensureLock(env, g, inv);
+  const sheet = Math.max(0, Math.min(lay.sheets.length - 1, Number.isFinite(parseInt(form.get('sheet'), 10)) ? parseInt(form.get('sheet'), 10) : lay.sheets.length - 1));
+  lock.recuts.push({ at: new Date().toISOString(), sheet, reason: form.get('reason') === 'cut' ? 'cut' : 'flaw', items: [...want].map(([label, n]) => ({ label, n })) });
+  await saveLock(env, lock);
+  return back(`&made=${lock.recuts.length}`);
+}
+// Mark all cut: uses up the offcuts the group used, adds what's left of each sheet (after any recuts) to the
+// inventory, takes the full sheets off the shelf, and ticks the parts. A part whose recut didn't fit on its sheet stays
+// open with just those pieces to cut (line.recut), so it comes back in the next batch.
+async function markGroupCut(env, g, inv) {
+  const { lay, rounds } = await groupLayout(env, g, inv);
+  const day = new Date().toISOString().slice(0, 10), title = groupTitle(g.item), added = [];
+  lay.sheets.forEach((s, si) => {
+    if (s.offcut) setStatus(inv, s.offcut, 'used', `batch ${day} ${title}`);
+    for (const b of s.blanks || []) added.push(makeOffcut(inv, { material: g.item.material, thickness: g.item.thickness, w: b.size, h: b.size, grainX: !!s.grainX, from: `blank from batch ${day} ${title}, sheet ${si + 1}` }).id);
+    if (s.remnant) added.push(makeOffcut(inv, { material: g.item.material, thickness: g.item.thickness, w: s.remnant.piece.w, h: s.remnant.piece.h, shape: s.remnant.piece, grainX: !!s.grainX, from: `rest of sheet, batch ${day} ${title}, sheet ${si + 1}${s.offcut ? ` (offcut ${s.offcut})` : ''}` }).id);
+    for (const k of s.keep || []) added.push(makeOffcut(inv, { material: g.item.material, thickness: g.item.thickness, w: k.w, h: k.h, grainX: !!s.grainX, from: `batch ${day} ${title}, sheet ${si + 1}${s.offcut ? ` (offcut ${s.offcut})` : ''}` }).id);
+  });
+  if (lay.sheets.some((s) => s.offcut) || added.length) await saveInventory(env, inv);
+  // Take the full sheets this group used off the shelf (only for tracked stock).
+  const st = await loadStock(env, true), sk = `${g.item.material}/${g.item.thickness}`;
+  if (sk in (st.counts || {})) {
+    const used = sheetsUsed(g, lay), before = st.counts[sk], after = Math.max(0, quarter(before - used));
+    if (used > 0) await saveStock(env, { ...st, counts: { ...st.counts, [sk]: after }, log: [{ at: new Date().toISOString(), key: sk, from: before, to: after, why: `batch ${day} ${title}: ${used} sheet${used === 1 ? '' : 's'} used` }, ...(st.log || [])] });
+  }
+  // Recut pieces per label: cut in this batch, and the ones that didn't fit (with the last reason given).
+  const tally = (pick) => { const m = new Map(); for (const r of rounds) for (const c of r[pick]) { const t = m.get(c.part.label) || { n: 0, why: new Set() }; t.n++; t.why.add(r.reason); t.reason = r.reason; m.set(c.part.label, t); } return m; };
+  const recut = tally('placed'), missed = tally('missed'), why = (t) => [...t.why].map((x) => WHY[x] || x).join(', ');
+  const touched = new Map();
+  for (const e of g.entries) {
+    if (e.l.cut) continue;
+    const at = new Date().toISOString(), rc = recut.get(e.label), ms = missed.get(e.label);
+    if (rc) e.o.log.push({ at, text: `Part ${e.i + 1}: ${rc.n} piece${rc.n > 1 ? 's' : ''} recut in the batch (${why(rc)})` });
+    if (ms) {
+      e.l.recut = { qty: ms.n, reason: ms.reason, at };
+      e.o.log.push({ at, text: `Part ${e.i + 1}: ${ms.n} piece${ms.n > 1 ? 's' : ''} to recut in the next batch (${why(ms)}), the rest cut in batch (${title})` });
+    } else {
+      e.l.cut = at; delete e.l.recut;
+      e.o.log.push({ at, text: `Part ${e.i + 1} cut in batch (${title})` });
+    }
+    touched.set(e.o.ref, e.o);
+  }
+  for (const o of touched.values()) { advance(o); await saveOrder(env, o); }
+  if (g.lock) await dropLock(env, g.key);
+  await refreshStock(env);
+  if (added.length) return redirect(`/admin/offcuts?added=${encodeURIComponent(added.join(','))}`);
+  return redirect('/admin/batch');
 }
 async function batchCut(request, env) {
   const form = await request.formData();
-  const key = String(form.get('g') || '');
-  const g = (await openGroups(env)).find((x) => x.key === key);
-  if (g) {
-    // Same layout as the DXF, so the same offcuts are used up and the same pieces are kept.
-    const inv = await loadInventory(env);
-    const { lay } = await groupLayout(env, g, inv);
-    const day = new Date().toISOString().slice(0, 10), title = groupTitle(g.item), added = [];
-    lay.sheets.forEach((s, si) => {
-      if (s.offcut) setStatus(inv, s.offcut, 'used', `batch ${day} ${title}`);
-      for (const b of s.blanks || []) added.push(makeOffcut(inv, { material: g.item.material, thickness: g.item.thickness, w: b.size, h: b.size, grainX: !!s.grainX, from: `blank from batch ${day} ${title}, sheet ${si + 1}` }).id);
-      if (s.remnant) added.push(makeOffcut(inv, { material: g.item.material, thickness: g.item.thickness, w: s.remnant.piece.w, h: s.remnant.piece.h, shape: s.remnant.piece, grainX: !!s.grainX, from: `rest of sheet, batch ${day} ${title}, sheet ${si + 1}${s.offcut ? ` (offcut ${s.offcut})` : ''}` }).id);
-      for (const k of s.keep || []) added.push(makeOffcut(inv, { material: g.item.material, thickness: g.item.thickness, w: k.w, h: k.h, grainX: !!s.grainX, from: `batch ${day} ${title}, sheet ${si + 1}${s.offcut ? ` (offcut ${s.offcut})` : ''}` }).id);
-    });
-    if (lay.sheets.some((s) => s.offcut) || added.length) await saveInventory(env, inv);
-    // Take the full sheets this group used off the shelf (only for tracked stock).
-    const st = await loadStock(env, true), sk = `${g.item.material}/${g.item.thickness}`;
-    if (sk in (st.counts || {})) {
-      const used = sheetsUsed(g, lay), before = st.counts[sk], after = Math.max(0, quarter(before - used));
-      if (used > 0) await saveStock(env, { ...st, counts: { ...st.counts, [sk]: after }, log: [{ at: new Date().toISOString(), key: sk, from: before, to: after, why: `batch ${day} ${title}: ${used} sheet${used === 1 ? '' : 's'} used` }, ...(st.log || [])] });
-    }
-    const touched = new Map();
-    for (const e of g.entries) { e.l.cut = new Date().toISOString(); e.o.log.push({ at: e.l.cut, text: `Part ${e.i + 1} cut in batch (${groupTitle(e.l.item)})` }); touched.set(e.o.ref, e.o); }
-    for (const o of touched.values()) { advance(o); await saveOrder(env, o); }
-    await refreshStock(env);
-    if (added.length) return redirect(`/admin/offcuts?added=${encodeURIComponent(added.join(','))}`);
-  }
+  const g = (await batchGroups(env)).find((x) => x.key === String(form.get('g') || ''));
+  return g ? markGroupCut(env, g, await loadInventory(env)) : redirect('/admin/batch');
+}
+async function unlockGroup(request, env) {
+  const form = await request.formData(), key = String(form.get('g') || '');
+  if (key) await dropLock(env, key);
   return redirect('/admin/batch');
 }
 
@@ -631,6 +826,12 @@ export async function admin(request, env, url) {
   if (p === '/admin/batch') return html(await batchPage(env));
   if (p === '/admin/batch/dxf') return batchDxf(env, url.searchParams.get('g') || '', url.searchParams.get('sheet'));
   if (p === '/admin/batch/cut' && request.method === 'POST') return batchCut(request, env);
+  if (p === '/admin/batch/finish') {
+    if (request.method === 'POST') return finishPost(request, env);
+    return html(await finishPage(env, url.searchParams.get('g') || '', '', parseInt(url.searchParams.get('made'), 10) || 0));
+  }
+  if (p === '/admin/batch/recut') return recutDxf(env, url.searchParams.get('g') || '', url.searchParams.get('round'));
+  if (p === '/admin/batch/unlock' && request.method === 'POST') return unlockGroup(request, env);
   if (p === '/admin/offcuts') {
     if (request.method === 'POST') {
       const res = await saveOffcutsForm(request, env), msg = typeof res === 'string' ? res : res.msg;
