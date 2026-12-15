@@ -75,7 +75,10 @@ export function fmtBit(b) {
   const mm = b * 25.4;
   return Math.abs(mm - Math.round(mm)) < 0.02 && Math.abs(b * 64 - Math.round(b * 64)) > 0.01 ? `${Math.round(mm)}\u00a0mm` : fmtFrac(b);
 }
-export const LASER = { maxW: 31, maxL: 39, kerf: '0.008″ (0.2 mm)' };   // laser bed 39″ × 31″
+// The laser bed (Matt, 2026-12-14): 1000 × 800 mm, X across and Y front to back, 0,0 at the front left (as in LightBurn).
+// The weekly batch nests laser parts on sheets cut down to that size or smaller, 5 mm in from the edges (the LightBurn
+// bridge's margin) and 1/8″ apart. maxW × maxL is the largest laser part: it fits inside that margin (990 × 790 mm).
+export const LASER = { bedMm: [1000, 800], marginMm: 5, spacing: 0.125, maxW: 31, maxL: 38.875, kerf: '0.008″ (0.2 mm)' };
 export const ROUTER = { maxW: 48, maxL: 96, minRadius: 1 / 16 };       // 4′ × 8′; anything bigger is quoted
 
 // Each material: router feed (inches per minute) and passes ([up to this thickness, number of passes]).

@@ -51,16 +51,20 @@ export function newId(existing) {
 // shape (optional): { outline, cutouts } of a piece kept whole, measured as w x h from its bottom left corner. It is
 // turned with orientPiece, so the bulk of it sits at 0,0.
 export function makeOffcut(inv, { material, thickness, w, h, from, note, grainX = false, shape = null }) {
+  const o = { id: newId(inv.offcuts), material, thickness, ...pieceOf({ w, h, grainX, shape }), status: 'available', added: new Date().toISOString(), from: from || '', usedOn: null };
+  if (note) o.note = String(note).slice(0, 200);
+  inv.offcuts.push(o);
+  return o;
+}
+// A piece as it is stored (xIn, yIn, outline, cutouts, grain), without an id: what makeOffcut writes.
+export function pieceOf({ w, h, grainX = false, shape = null }) {
   let turned = w > h, piece = null;
   if (shape) {
     piece = orientPiece({ w, h, outline: shape.outline, cutouts: shape.cutouts || [] });
     ({ w, h, turned } = piece);
   }
   const xIn = r8(Math.min(w, h)), yIn = r8(Math.max(w, h));
-  const o = { id: newId(inv.offcuts), material, thickness, xIn, yIn, outline: piece && piece.cutouts.length ? piece.outline : rect(xIn, yIn), ...(piece && piece.cutouts.length ? { cutouts: piece.cutouts } : {}), grain: grainX !== turned ? 'x' : 'y', status: 'available', added: new Date().toISOString(), from: from || '', usedOn: null };
-  if (note) o.note = String(note).slice(0, 200);
-  inv.offcuts.push(o);
-  return o;
+  return { xIn, yIn, outline: piece && piece.cutouts.length ? piece.outline : rect(xIn, yIn), ...(piece && piece.cutouts.length ? { cutouts: piece.cutouts } : {}), grain: grainX !== turned ? 'x' : 'y' };
 }
 export function setStatus(inv, id, status, why) {
   const o = inv.offcuts.find((x) => x.id === id);
@@ -160,6 +164,48 @@ export function gridPiece({ xs, ys, fill }) {
   const rects = openRects(xs, ys, on).map((r) => ({ ...r, x: r3(r.x - X), y: r3(r.y - Y) }));
   return { x: X, y: Y, w: r3(xs[i1 + 1] - X), h: r3(ys[j1 + 1] - Y), outline, cutouts, area: best.area, rects };
 }
+// ---------- laser pieces ----------
+// The laser takes at most its bed from a piece (Matt, 2026-12-14). A piece that fits goes on as it is. A bigger one, or a
+// full sheet, is cut down on the CNC to a rectangle the size of the bed or smaller, from its 0,0 corner, and the rest
+// goes back as an offcut. The piece goes on the laser as stored, or turned a quarter turn clockwise when that leaves more
+// material on the bed (a tie stays as stored, so a 4' x 8' sheet gives three 1000 x 800 mm blanks across its width).
+// o: a piece as stored ({ xIn, yIn, cutouts, grain }, long side on Y) or a full sheet. bed: [X, Y] inches.
+// opts: { bit: the router bit that cuts it down, keep(w, h): worth keeping, side: the narrowest strip worth keeping }.
+// Returns { W, H, cutouts, outline } of the sheet as it sits on the bed, grainX (face grain along X there), turned,
+// pieceGrainX (the piece's own grain along its X), piece ([xIn, yIn]), cut ([w, h] cut from the piece's 0,0 corner, in its own frame, or
+// null when it fits as it is), and rests: what's left of the piece once that rectangle is cut out, each piece worth
+// keeping measured from its own box ({ w, h, at: [x, y] in the piece, outline, cutouts, area }), biggest first (a
+// shaped piece can fall into two); rest is the biggest, or null. Strips narrower than `side` beside or above the
+// rectangle are scrap.
+export function laserFit(o, [BW, BH], { bit = 0, keep = () => true, side = 12 } = {}) {
+  const X = o.xIn, Y = o.yIn, cut = Array.isArray(o.cutouts) ? o.cutouts : [];
+  const inside = ([aw, ah], [x, y, w, h]) => { const x0 = Math.max(x, 0), y0 = Math.max(y, 0), x1 = Math.min(x + w, aw), y1 = Math.min(y + h, ah); return x1 > x0 + 1e-6 && y1 > y0 + 1e-6 ? [x0, y0, x1 - x0, y1 - y0] : null; };
+  const fits = [[Math.min(X, BW), Math.min(Y, BH), false], [Math.min(X, BH), Math.min(Y, BW), true]].map(([rw, rh, turned]) => {
+    const gone = cut.map((c) => inside([rw, rh], c)).filter(Boolean);
+    return { rw, rh, turned, gone, area: rw * rh - gone.reduce((t, c) => t + c[2] * c[3], 0) };
+  });
+  const f = fits[1].area > fits[0].area + 1 ? fits[1] : fits[0];
+  // On the bed: as it is, or turned a quarter turn clockwise, (x, y) -> (y, rw - x): its bottom right corner at 0,0.
+  const W = f.turned ? f.rh : f.rw, H = f.turned ? f.rw : f.rh;
+  const cutouts = f.turned ? f.gone.map(([x, y, w, h]) => [r3(y), r3(f.rw - x - w), r3(h), r3(w)]) : f.gone.map((c) => c.map(r3));
+  let outline = null;
+  if (cutouts.length) { const p = gridPiece(shapeGrid(W, H, cutouts)); outline = p ? p.outline.map(([x, y]) => [r3(x + p.x), r3(y + p.y)]) : null; }
+  const pieceGrainX = o.grain === 'x', bigger = X > f.rw + 1e-6 || Y > f.rh + 1e-6;
+  const rests = [];
+  if (bigger) {
+    const bw = Math.min(X, f.rw + bit), bh = Math.min(Y, f.rh + bit), gone = [...cut, [0, 0, bw, bh]];
+    if (X - bw > 1e-6 && X - bw < side - 1e-6) gone.push([bw, 0, X - bw, bh]);
+    if (Y - bh > 1e-6 && Y - bh < side - 1e-6) gone.push([0, bh, X, Y - bh]);
+    for (let k = 0; k < 4; k++) {
+      const p = gridPiece(shapeGrid(X, Y, gone));
+      if (!p) break;
+      if (p.rects.some((r) => keep(r.w, r.h))) rests.push({ w: p.w, h: p.h, at: [p.x, p.y], outline: p.outline, cutouts: p.cutouts, area: p.area });
+      gone.push(...p.rects.map((r) => [r.x + p.x, r.y + p.y, r.w, r.h]));
+    }
+  }
+  return { W: r3(W), H: r3(H), cutouts, outline, grainX: pieceGrainX !== f.turned, turned: f.turned, pieceGrainX, piece: [X, Y], cut: bigger ? [r3(f.rw), r3(f.rh)] : null, rests, rest: rests[0] || null };
+}
+
 // Open rectangles of a stored piece, [{ x, y, w, h }] from its corner: the whole piece, or for a shaped one every
 // biggest rectangle that fits in it.
 export function pieceRects(o) {

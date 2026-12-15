@@ -9,6 +9,7 @@
 //                           their labels) and makes recut files; then ticks the group's parts, uses up its offcuts,
 //                           and stores the new ones
 //   /admin/batch/recut?g=&round=N  one recut's DXF;  /admin/batch/unlock (POST) lays a locked group out again
+//   /admin/batch/lbrn2?g=&sheet=N (or &round=N)  a laser sheet (or recut) as a LightBurn project
 //   /admin/offcuts          the offcut inventory: view, mark used or discarded, add by hand (?all=1 for old ones)
 //   /admin/offcuts.json     the inventory as stored (R2 offcuts/inventory.json)
 //   /admin/prices           every pricing number: sheet prices, markups, minimum, rates, sales (worker/prices.js)
@@ -17,12 +18,13 @@
 //   /admin/file/<id>        an uploaded drawing, as the customer sent it
 //
 // Sign-in is one password (the ADMIN_PASSWORD secret), kept in a signed cookie for 30 days.
-import { MATERIALS, SHOP, LASER, ROUTER_BITS, describe, fmtFrac, fmtBit, vDepth, sheetSqFt, shown } from '../shop/pricing.js';
+import { MATERIALS, SHOP, LASER, ROUTER_BITS, describe, fmtFrac, fmtBit, vDepth, shown } from '../shop/pricing.js';
 import { pricesPage, savePrices, addPage, saveAdd, removePage, saveRemove } from './prices.js';
 import { loadStock, saveStock, quarter } from './stock.js';
 import { usePricing } from './settings.js';
-import { itemGeometry, layout, toDxf, partSvg, layoutSvg, sheetFor, LAYERS, zonesUsed, ZONES, offcutArea, recutSheet } from './nest.js';
-import { loadInventory, saveInventory, available, keeper, offcutMin, makeOffcut, setStatus, blankSizes, KEEP_WHOLE, pieceRects } from './offcuts.js';
+import { itemGeometry, layout, toDxf, partSvg, layoutSvg, sheetFor, LAYERS, zonesUsed, ZONES, offcutArea, recutSheet, stockCuts } from './nest.js';
+import { toLbrn2 } from './lbrn2.js';
+import { loadInventory, saveInventory, available, keeper, offcutMin, makeOffcut, setStatus, blankSizes, KEEP_WHOLE, pieceRects, laserFit } from './offcuts.js';
 
 const COOKIE = 'hv_admin';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -123,6 +125,7 @@ button,.btn{display:inline-flex;align-items:center;gap:6px;padding:9px 14px;bord
 textarea{min-height:70px}label{display:grid;gap:4px;font-size:13px;color:#545c63}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .legend span{display:inline-flex;align-items:center;gap:6px;margin-right:14px;font-size:13px}.legend i{width:18px;height:0;border-top:2px solid}
 .kv{display:grid;grid-template-columns:140px 1fr;gap:4px 12px}.kv dt{color:#6b737a}.kv dd{margin:0}
+.cutdown{margin:12px 0 0;padding:12px 14px;background:#fff7e0;border:1px solid #f0dca8;border-radius:10px}.cutdown ul{margin:6px 0 0;padding-left:20px}.cutdown li{margin:4px 0}
 @media print{header,form,.noprint{display:none!important}body{background:#fff}.card{border:0;padding:0}}`;
 
 function shell(title, body, on = '') {
@@ -283,8 +286,7 @@ async function batchGroups(env) {
 }
 async function ensureLock(env, g, inv) {
   if (g.lock) return g.lock;
-  const laser = (g.item.process || 'router') === 'laser';
-  g.lock = { schema: 'hvcnc-batch/1', key: g.key, item: g.item, at: new Date().toISOString(), entries: g.entries.map((e) => ({ ref: e.o.ref, i: e.i, qty: e.qty })), offcuts: laser ? [] : available(inv, g.item.material, g.item.thickness), recuts: [] };
+  g.lock = { schema: 'hvcnc-batch/1', key: g.key, item: g.item, at: new Date().toISOString(), entries: g.entries.map((e) => ({ ref: e.o.ref, i: e.i, qty: e.qty })), offcuts: available(inv, g.item.material, g.item.thickness), recuts: [] };
   g.waiting = [];
   await saveLock(env, g.lock);
   return g.lock;
@@ -301,8 +303,10 @@ function recutView(s, res, round, n) {
     trims: res.fresh ? s.trims : [], keep: res.fresh ? s.keep : [], blanks: res.fresh ? s.blanks : [], remnant: res.fresh ? s.remnant : null,
   };
 }
-// Router groups cut from matching offcuts first, then full sheets, and end each sheet with square-off cuts that
-// leave keepable pieces. inv is the offcut inventory (loadInventory).
+// Router and laser groups cut from matching offcuts first, then full sheets, and end each sheet with square-off cuts
+// that leave keepable pieces (or keep the rest whole). inv is the offcut inventory (loadInventory). Laser groups
+// (Matt, 2026-12-14) nest on 1000 x 800 mm sheets: offcuts cut down to that size or smaller (offcuts.js laserFit), then
+// blanks cut from full sheets (nest.js stockCuts, kept as lay.stockCuts).
 async function groupLayout(env, g, inv) {
   const sh = sheetFor(g.item.material, g.item.thickness, g.item.process || 'router');
   const parts = [], missing = [];
@@ -316,28 +320,29 @@ async function groupLayout(env, g, inv) {
     const grain = /plywood/i.test(MATERIALS[g.item.material].name) && Math.max(geo.w, geo.h) > 2 * Math.min(geo.w, geo.h);
     parts.push({ label: e.label, w: geo.w, h: geo.h, contours: geo.contours, qty: e.qty, gap: tabs ? SHOP.tabExtra : 0, tabs, second, grain, tight: !!e.l.item.tight });
   }
-  const opts = !sh.laser && inv ? { offcuts: g.lock ? g.lock.offcuts : available(inv, g.item.material, g.item.thickness), keep: keeper(g.item.material), bit: sh.bit, blanks: blankSizes(g.item.material), tabGap: SHOP.tabExtra, keepWhole: KEEP_WHOLE } : {};
-  const lay = layout(parts, sh.W, sh.H, sh.spacing, 0.5, undefined, opts);
+  const mat = g.item.material, fitOpts = { bit: sh.cutBit, keep: keeper(mat), side: offcutMin(mat).side };
+  const base = inv ? { offcuts: g.lock ? g.lock.offcuts : available(inv, mat, g.item.thickness), keep: keeper(mat), blanks: blankSizes(mat), keepWhole: KEEP_WHOLE } : null;
+  const opts = !base ? {} : sh.laser
+    ? { ...base, bit: 0, tabGap: sh.spacing, fit: (o) => laserFit(o, sh.bed, fitOpts), fresh: { grainX: sh.freshGrainX }, landscape: true, trimExt: 0 }
+    : { ...base, bit: sh.bit, tabGap: SHOP.tabExtra };
+  const lay = layout(parts, sh.W, sh.H, sh.spacing, sh.margin, undefined, opts);
   lay.zones = !sh.laser;
+  if (sh.laser) lay.stockCuts = stockCuts(lay, sh, fitOpts);
   // Recuts, in order, each into what's left of its sheet.
   const rounds = ((g.lock && g.lock.recuts) || []).map((r, k) => {
     const ps = r.items.map((x) => { const q = parts.find((y) => y.label === x.label); return q && { ...q, qty: x.n }; }).filter(Boolean);
     const s = lay.sheets[r.sheet];
     if (!s) return { ...r, placed: [], missed: ps.flatMap((q) => Array.from({ length: q.qty }, () => ({ part: q }))), view: null };
-    const res = recutSheet(s, ps, sh.spacing, 0.5, opts);
+    const res = recutSheet(s, ps, sh.spacing, sh.margin, opts);
     return { ...r, placed: res.placed, missed: res.missed, view: recutView(s, res, r, k + 1) };
   });
   return { lay, missing, sh, rounds };
 }
 // ---------- sheet stock ----------
-// What a group takes from stock: router groups, the full sheets their layout uses (offcuts go first, so those aren't
-// counted); laser groups, their parts' area plus nesting waste, as a share of one stock sheet, to the next quarter sheet.
+// What a group takes from stock: the full sheets its layout uses (offcuts go first, so those aren't counted). For a
+// laser group, the full sheets its blanks are cut from (Matt, 2026-12-14: what's left of each goes back as an offcut).
 function sheetsUsed(g, lay) {
-  const th = MATERIALS[g.item.material].thicknesses[g.item.thickness];
-  if ((g.item.process || 'router') === 'laser') {
-    const area = g.entries.reduce((t, e) => t + (e.l.item.width || 0) * (e.l.item.height || 0) * (e.qty || 1), 0);
-    return Math.ceil(area * (1 + SHOP.waste) / (sheetSqFt(th) * 144) * 4) / 4;
-  }
+  if ((g.item.process || 'router') === 'laser') return (lay.stockCuts || []).length;
   return lay.sheets.filter((x) => !x.offcut).length;
 }
 // The rectangles a stock offcut can still give: the whole piece, or for a shaped one (the rest of a sheet) every
@@ -395,7 +400,7 @@ async function stockPage(env, msg = '') {
   const logRows = (st.log || []).slice(0, 30).map((l) => `<tr><td class="mono">${esc((l.at || '').slice(0, 10))}</td><td>${esc(stockName(l.key))}</td><td class="mono">${esc(l.from ?? 'not tracked')} → ${esc(l.to ?? 'not tracked')}</td><td>${esc(l.why || '')}</td></tr>`).join('');
   return shell('Stock', `${msg ? `<div class="card" style="background:#e3f5e8;border-color:#bfe3c9">${esc(msg)}</div>` : ''}<style>.off{opacity:.55}td input{font:inherit}</style>
     <h1>Sheet stock</h1>
-    <p class="sub">Type how many full sheets you have of each material you want to track, and use <b>Received</b> to add sheets when an order of stock comes in. Leave a box blank to stop tracking it (it then never shows out of stock). Paid orders that haven't been cut, and orders on hold, are laid out the way the weekly batch will cut them, offcuts first, and the full sheets they need are held for them. <b>Mark all cut</b> on the weekly batch takes the full sheets it used off the shelf. Laser work counts its parts' area, plus nesting waste, as part of a sheet. When nothing is free and no offcut fits a part, the quote page shows it out of stock.</p>
+    <p class="sub">Type how many full sheets you have of each material you want to track, and use <b>Received</b> to add sheets when an order of stock comes in. Leave a box blank to stop tracking it (it then never shows out of stock). Paid orders that haven't been cut, and orders on hold, are laid out the way the weekly batch will cut them, offcuts first, and the full sheets they need are held for them. <b>Mark all cut</b> on the weekly batch takes the full sheets it used off the shelf. Laser groups cut their 1000 × 800 mm sheets from offcuts first, then from full sheets: each full sheet they start counts as one, and what's left of it goes back as an offcut. When nothing is free and no offcut fits a part, the quote page shows it out of stock.</p>
     <form method="post" action="/admin/stock">
       <div class="card row" style="justify-content:space-between"><label style="display:flex;gap:10px;align-items:center;color:#0f1316;font-size:15px">When something runs out
         <select name="mode" style="width:auto"><option value="order"${st.mode !== 'block' ? ' selected' : ''}>Still take orders, with the ordered-in lead time (2–3 weeks)</option><option value="block"${st.mode === 'block' ? ' selected' : ''}>Show it out of stock: it can't be ordered</option></select></label>
@@ -448,7 +453,7 @@ function batchNotes(it, lay, sh, only = 0) {
   const tabbed = [...new Set(sheets.flatMap((s) => s.placed.filter((c) => c.part.tabs).map((c) => c.part.label)))];
   const n = [
     `${th.label} ${mat.name}, ${t}" thick. Units: inches.`,
-    ...(only && sheets[0].offcut ? [`Offcut ${sheets[0].offcut}: ${sheets[0].W}" (X) x ${sheets[0].H}" (Y). Origin 0,0 at its bottom left corner.`] : [`Sheet ${lay.W}" (X) x ${lay.H}" (Y). Origin 0,0 at the bottom left corner of the sheet.`]),
+    ...(sh.laser ? laserSheetNote(lay, only ? sheets[0] : null) : only && sheets[0].offcut ? [`Offcut ${sheets[0].offcut}: ${sheets[0].W}" (X) x ${sheets[0].H}" (Y). Origin 0,0 at its bottom left corner.`] : [`Sheet ${lay.W}" (X) x ${lay.H}" (Y). Origin 0,0 at the bottom left corner of the sheet.`]),
     sh.laser ? `Laser: drawn true size. Set kerf offset (about ${LASER.kerf.split(' ')[0].replace('″', '"')}) in the laser software.`
       : `Router: ${fmtBit(sh.plan.bit).replace('\u00a0', ' ').replace('″', '"')} bit, ${sh.plan.passes} pass${sh.plan.passes === 1 ? "" : "es"} through. Parts ${sh.spacing}" (${Math.round(sh.spacing * 25.4)} mm) apart (${inch(SHOP.tabExtra)} around tabbed parts).`,
     '',
@@ -462,15 +467,43 @@ function batchNotes(it, lay, sh, only = 0) {
   if (!sh.laser) n.push(`Inside corners: the ${fmtBit(sh.plan.bit).replace('″', '"')} bit's own radius unless listed below.`);
   if (second.length) n.push(`Second, smaller bit for holes narrower than the main bit, or tight corners: ${second.join(', ')}. Tightest corner: 1/16" radius.`);
   const grain = [...new Set(sheets.flatMap((s) => s.placed.filter((c) => c.part.grain).map((c) => c.part.label)))];
-  if (grain.length) n.push(`Grain runs along Y. Kept lengthwise with the grain (over 2:1): ${grain.join(', ')}.`);
+  const across = sheets.map((s, i) => (s.grainX ? (only || i + 1) : 0)).filter(Boolean);
+  if (grain.length) n.push(`Grain runs along ${across.length === sheets.length ? 'X' : `Y${across.length ? ` (along X on sheet ${across.join(', ')})` : ''}`}. Kept lengthwise with the grain (over 2:1): ${grain.join(', ')}.`);
   if (!sh.laser) n.push(`Vacuum: ${(only ? [only] : lay.sheets.map((_, i) => i + 1)).map((k) => `sheet ${k} uses zones 1-${zonesUsed(lay.sheets[k - 1])}`).join(', ')} (of ${ZONES.count}, zone 1 at the origin).`);
-  if (sheets.some((s) => s.offcut)) n.push(`Offcuts used first: ${sheets.filter((s) => s.offcut).map((s) => `${s.offcut} (${s.W}" x ${s.H}")`).join(', ')}. Their outline is on SHEET_OFFCUT_<id>.`);
+  if (sheets.some((s) => s.offcut)) n.push(`Offcuts used first: ${sheets.filter((s) => s.offcut).map((s) => `${s.offcut} (${n2(s.W)}" x ${n2(s.H)}")`).join(', ')}. Their outline is on SHEET_OFFCUT_<id>.`);
   const nb = sheets.flatMap((s) => s.blanks || []);
-  if (nb.length) n.push(`CUT_BLANK: ${nb.length} square blank${nb.length > 1 ? 's' : ''} from the waste (${[...new Set(nb.map((b) => b.size))].map((z) => `${nb.filter((b) => b.size === z).length} x ${z}"`).join(', ')}). Cut through, outside the line, after the parts; tabs on blanks under ${SHOP.tabsUnder}". They go into Offcuts.`);
-  if (sheets.some((s) => s.trims && s.trims.length)) n.push('TRIM: square-off cuts, cut last, on the line, down to the onion skin. OFFCUT_NEW: the pieces to keep. Print their labels after Mark all cut.');
+  if (nb.length) n.push(`CUT_BLANK: ${nb.length} square blank${nb.length > 1 ? 's' : ''} from the waste (${[...new Set(nb.map((b) => b.size))].map((z) => `${nb.filter((b) => b.size === z).length} x ${z}"`).join(', ')}). Cut through, outside the line, after the parts${sh.laser ? '' : `; tabs on blanks under ${SHOP.tabsUnder}"`}. They go into Offcuts.`);
+  if (sheets.some((s) => s.trims && s.trims.length)) n.push(`TRIM: square-off cuts, cut last, on the line, ${sh.laser ? 'all the way through' : 'down to the onion skin'}. OFFCUT_NEW: the pieces to keep. Print their labels after Mark all cut.`);
   if (sheets.some((s) => s.remnant)) n.push(`No square-off cuts on ${only ? 'this sheet' : `sheet ${sheets.map((s, i) => (s.remnant ? i + 1 : 0)).filter(Boolean).join(', ')}`}: more than ${KEEP_WHOLE.area / 144} sq ft is left with a section at least ${KEEP_WHOLE.side}" wide, so the rest of the sheet goes back whole. OFFCUT_NEW is its shape; it is stored turned so the bulk of it starts at 0,0.${sheets.some((s) => s.remnant && s.remnant.trims.length) ? ' A short TRIM line cuts off the narrow strip beside the parts, so the rest keeps a real corner at 0,0.' : ''} Print its label after Mark all cut.`);
   n.push('LABELS, SHEET, OFFCUT_NEW, and NOTES: for reference only. Do not cut.');
   return n;
+}
+const n2 = (v) => +(+v).toFixed(2), mm = (v) => Math.round(v * 25.4);
+const frac8 = (v) => fmtFrac(Math.floor(v * 8 + 1e-6) / 8);
+// The sheet line of a laser DXF: where its sheet came from and where 0,0 is.
+function laserSheetNote(lay, s) {
+  const where = 'Origin 0,0 at the front left corner of the laser bed (1000 x 800 mm), as in LightBurn.';
+  if (!s) return [`Laser sheets ${mm(lay.W)} x ${mm(lay.H)} mm (${n2(lay.W)}" x ${n2(lay.H)}") or smaller, cut down on the CNC first. ${where}`];
+  if (s.offcut) return [`Offcut ${s.offcut}: ${n2(s.W)}" (X) x ${n2(s.H)}" (Y) on the laser${s.fit && s.fit.cut ? ', cut down on the CNC from its 0,0 corner first' : ''}${s.fit && s.fit.turned ? ', turned a quarter turn clockwise' : ''}. ${where}`];
+  return [`Laser sheet ${mm(s.W)} x ${mm(s.H)} mm (${n2(s.W)}" x ${n2(s.H)}")${s.from ? `, blank ${s.from.blank} cut from full sheet ${s.from.sheet}` : ''}. ${where}`];
+}
+// For a laser group: what to cut down on the CNC before lasering (Matt, 2026-12-14: his 1000 x 800 mm file cuts any
+// sheet or offcut down from its 0,0 corner).
+function cutDownList(lay, sh) {
+  const items = [], name = `${n2(sh.stock[0] / 12)}′ × ${n2(sh.stock[1] / 12)}′`, list = (a) => (a.length > 2 ? `${a[0]}–${a[a.length - 1]}` : a.join(' and '));
+  const size = (r) => `${frac8(Math.min(r.w, r.h))}\u00a0× ${frac8(Math.max(r.w, r.h))}${r.cutouts.length ? ', shaped' : ''}`;
+  const rest = (rs) => (rs.length ? `What's left goes back as ${rs.length > 1 ? `${rs.length} offcuts` : 'an offcut'}: ${rs.map(size).join(' and ')}.` : 'Nothing worth keeping is left.');
+  for (const c of lay.stockCuts || []) {
+    const nums = c.blanks.map((i) => i + 1);
+    items.push([c.blanks[0], `<li><b>Full ${name} sheet${lay.stockCuts.length > 1 ? ` ${c.n}` : ''}</b>: cut ${c.blanks.length} blank${c.blanks.length > 1 ? 's' : ''} of ${mm(lay.W)}\u00a0× ${mm(lay.H)}\u00a0mm, one at a time from the 0,0 corner, for sheet${nums.length > 1 ? 's' : ''} ${list(nums)}. ${rest(c.rests)}</li>`]);
+  }
+  lay.sheets.forEach((s, i) => {
+    if (!s.fit || !(s.fit.cut || s.fit.turned)) return;
+    const f = s.fit, was = `${frac8(f.piece[0])}\u00a0× ${frac8(f.piece[1])}`;
+    if (!f.cut) { items.push([i, `<li><b>Offcut ${esc(s.offcut)}</b> (${was}) fits as it is: it goes on the laser turned a quarter turn clockwise, for sheet ${i + 1}.</li>`]); return; }
+    items.push([i, `<li><b>Offcut ${esc(s.offcut)}</b> (${was}): cut ${n2(f.cut[0])}″\u00a0× ${n2(f.cut[1])}″ (${mm(f.cut[0])}\u00a0× ${mm(f.cut[1])}\u00a0mm) from its 0,0 corner, for sheet ${i + 1}${f.turned ? '. It goes on the laser turned a quarter turn clockwise' : ''}. ${rest(f.rests)}</li>`]);
+  });
+  return items.length ? `<div class="cutdown"><b>Cut down on the CNC first</b> (your 1000 × 800 mm file):<ul>${items.sort((a, b) => a[0] - b[0]).map((x) => x[1]).join('')}</ul></div>` : '';
 }
 function groupTitle(it) {
   const mat = MATERIALS[it.material], th = mat.thicknesses[it.thickness];
@@ -481,7 +514,8 @@ function sheetSummary(lay, laser) {
   const off = lay.sheets.filter((s) => s.offcut), full = lay.sheets.length - off.length;
   const parts = [];
   if (off.length) parts.push(`${off.length} offcut${off.length > 1 ? 's' : ''} (${off.map((s) => esc(s.offcut)).join(', ')})`);
-  if (full) parts.push(`${full} sheet${full > 1 ? 's' : ''} of ${lay.W}″ × ${lay.H}″${laser ? ' (laser bed)' : ''}`);
+  const stock = (lay.stockCuts || []).length;
+  if (full) parts.push(laser ? `${full} laser sheet${full > 1 ? 's' : ''} of ${mm(lay.W)} × ${mm(lay.H)} mm from ${stock} full sheet${stock > 1 ? 's' : ''}` : `${full} sheet${full > 1 ? 's' : ''} of ${lay.W}″ × ${lay.H}″`);
   const keep = lay.sheets.flatMap((s) => s.keep || []);
   const bl = lay.sheets.flatMap((s) => s.blanks || []);
   if (bl.length) parts.push(`${bl.length} blank${bl.length > 1 ? 's' : ''} from the waste`);
@@ -493,8 +527,9 @@ function sheetSummary(lay, laser) {
 async function batchPage(env) {
   const groups = await batchGroups(env);
   const inv = await loadInventory(env);
-  const legend = `<div class="legend card"><b>Layers in each DXF:</b><br><span><i style="border-color:#c0392b"></i>CUT_OUTSIDE (red)</span><span><i style="border-color:#8e44ad"></i>CUT_INSIDE (magenta)</span><span><i style="border-color:#27ae60"></i>POCKET_… one layer per depth (green)</span><span><i style="border-color:#1d4fd0;border-top-style:dashed"></i>ENGRAVE (blue)</span><span><i style="border-color:#00a5b8"></i>VCARVE_MAX_… (cyan)</span><span><i style="border-color:#d47c17"></i>CUT_BLANK square blanks from the waste (orange)</span><span><i style="border-color:#d4a017;border-top-style:dashed"></i>TRIM square-off cuts (yellow, cut last, to the onion skin)</span><span><i style="border-color:#9aa1a6"></i>SHEET or SHEET_OFFCUT_&lt;id&gt;, OFFCUT_NEW, LABELS, and NOTES (gray, don't cut)</span><span><i style="border-color:#b5bbc0"></i>DONE_NOCUT, in recut files: what was already cut (don't cut)</span>
-    <p class="muted" style="margin:8px 0 0">Each sheet is its own DXF, in inches, with 0,0 at the sheet's bottom left corner. Parts fill the sheet from the bottom up, so a small batch only needs the vacuum zones nearest the origin. Notes beside the sheet give each layer's depth, the bit, and which parts need tabs. Router groups use matching offcuts first (smallest first), then full sheets, and each sheet ends with square-off cuts that leave pieces worth keeping, or, when more than ${KEEP_WHOLE.area / 144} sq ft is left with a section at least ${KEEP_WHOLE.side}″ wide, goes back whole as one shaped offcut, stored turned so the bulk of it starts at 0,0. Blanks are cut only from sheets too small to keep whole. Labels like 1A2F-1 are the last four of the order number and the part number. Downloading a DXF locks that group's layout, so parts paid for after that wait for the next batch. <b>Mark all cut</b> first asks if anything needs recutting: tap the bad parts and it makes a recut file that nests them into what's left of the sheet, right where it sits. Then it uses up the offcuts and adds the new ones to <a href="/admin/offcuts">Offcuts</a>.</p></div>`;
+  const legend = `<div class="legend card"><b>Layers in each DXF:</b><br><span><i style="border-color:#c0392b"></i>CUT_OUTSIDE (red)</span><span><i style="border-color:#8e44ad"></i>CUT_INSIDE (magenta)</span><span><i style="border-color:#27ae60"></i>POCKET_… one layer per depth (green)</span><span><i style="border-color:#1d4fd0;border-top-style:dashed"></i>ENGRAVE (blue)</span><span><i style="border-color:#00a5b8"></i>VCARVE_MAX_… (cyan)</span><span><i style="border-color:#d47c17"></i>CUT_BLANK square blanks from the waste (orange)</span><span><i style="border-color:#d4a017;border-top-style:dashed"></i>TRIM square-off cuts (yellow, cut last, to the onion skin; all the way through on the laser)</span><span><i style="border-color:#9aa1a6"></i>SHEET or SHEET_OFFCUT_&lt;id&gt;, OFFCUT_NEW, LABELS, and NOTES (gray, don't cut)</span><span><i style="border-color:#b5bbc0"></i>DONE_NOCUT, in recut files: what was already cut (don't cut)</span>
+    <p class="muted" style="margin:8px 0 0">Each sheet is its own DXF, in inches, with 0,0 at the sheet's bottom left corner. Parts fill the sheet from the bottom up, so a small batch only needs the vacuum zones nearest the origin. Notes beside the sheet give each layer's depth, the bit, and which parts need tabs. Router and laser groups use matching offcuts first (smallest first), then full sheets, and each sheet ends with square-off cuts that leave pieces worth keeping, or, when more than ${KEEP_WHOLE.area / 144} sq ft is left with a section at least ${KEEP_WHOLE.side}″ wide, goes back whole as one shaped offcut, stored turned so the bulk of it starts at 0,0. Blanks are cut only from sheets too small to keep whole. Labels like 1A2F-1 are the last four of the order number and the part number. Downloading a DXF locks that group's layout, so parts paid for after that wait for the next batch. <b>Mark all cut</b> first asks if anything needs recutting: tap the bad parts and it makes a recut file that nests them into what's left of the sheet, right where it sits. Then it uses up the offcuts and adds the new ones to <a href="/admin/offcuts">Offcuts</a>.</p>
+    <p class="muted" style="margin:8px 0 0"><b>Laser groups</b> nest on 1000 × 800 mm sheets, 5 mm in from the edges, with 0,0 at the front left of the bed. Offcuts go first: one that fits goes on as it is, and a bigger one is cut down on the CNC from its 0,0 corner. Then blanks are cut from full sheets, one at a time from the corner. What's left of each piece goes back as an offcut. Each laser sheet also comes as a <b>LightBurn file</b> (mm, bed outline on T1). Its cut settings are low-power placeholders: set each layer from your material library before you run it.</p></div>`;
   const blocks = await Promise.all(groups.map(async (g) => {
     const { lay, missing, sh, rounds } = await groupLayout(env, g, inv);
     const orders = new Set(g.entries.map((e) => e.o.ref)).size;
@@ -502,13 +537,15 @@ async function batchPage(env) {
     const ordered = MATERIALS[g.item.material].lead === 'order';
     const k = encodeURIComponent(g.key);
     const waiting = g.waiting || [];
+    const lb = (i, one) => (sh.laser ? `<a class="btn" href="/admin/batch/lbrn2?g=${k}&amp;sheet=${i + 1}">${one ? 'LightBurn file' : `Sheet ${i + 1} LightBurn`}</a>` : '');
     return `<div class="card"><div class="row" style="justify-content:space-between"><div><h2 style="margin:0">${esc(groupTitle(g.item))}</h2>
         <p class="sub" style="margin:4px 0 0">${pieces} piece${pieces > 1 ? 's' : ''} from ${orders} order${orders > 1 ? 's' : ''} · ${sheetSummary(lay, sh.laser)}${ordered ? ' · <b>ordered-in material: check it has arrived</b>' : ''}</p></div>
-        <div class="row">${lay.sheets.length > 1 ? lay.sheets.map((_, i) => `<a class="btn" href="/admin/batch/dxf?g=${k}&amp;sheet=${i + 1}">Sheet ${i + 1} DXF</a>`).join('') + `<a class="btn light" href="/admin/batch/dxf?g=${k}">All sheets</a>` : `<a class="btn" href="/admin/batch/dxf?g=${k}&amp;sheet=1">Download DXF</a>`}
+        <div class="row">${lay.sheets.length > 1 ? lay.sheets.map((_, i) => `<a class="btn" href="/admin/batch/dxf?g=${k}&amp;sheet=${i + 1}">Sheet ${i + 1} DXF</a>${lb(i)}`).join('') + `<a class="btn light" href="/admin/batch/dxf?g=${k}">All sheets</a>` : `<a class="btn" href="/admin/batch/dxf?g=${k}&amp;sheet=1">Download DXF</a>${lb(0, true)}`}
         <a class="btn light" href="/admin/batch/finish?g=${k}">Mark all cut…</a></div></div>
       ${g.lock ? `<div class="row muted" style="margin-top:8px">Layout locked ${esc(g.lock.at.slice(0, 16).replace('T', ' '))} UTC, when its DXF was downloaded.${waiting.length ? ` ${waiting.reduce((t, e) => t + e.qty, 0)} piece${waiting.reduce((t, e) => t + e.qty, 0) > 1 ? 's' : ''} paid for since then (${esc(waiting.map((e) => e.label).join(', '))}) wait for the next batch.` : ''}
         <form method="post" action="/admin/batch/unlock" onsubmit="return confirm('Lay this group out again with every open part? Only do this before cutting it.${rounds.length ? ' Its recuts are dropped too.' : ''}')"><input type="hidden" name="g" value="${esc(g.key)}"><button class="light">Start over</button></form></div>` : ''}
       ${rounds.length ? `<div style="margin-top:8px">${rounds.map((r, i) => recutLine(g, r, i)).join('')}</div>` : ''}
+      ${sh.laser ? cutDownList(lay, sh) : ''}
       ${missing.length ? `<p style="color:#8a2b1d">Drawings missing for ${esc(missing.join(', '))}.</p>` : ''}
       ${lay.warnings.map((w) => `<p style="color:#8a2b1d">${esc(w)}</p>`).join('')}
       <div style="margin:12px 0">${layoutSvg(lay)}</div>
@@ -521,7 +558,7 @@ async function batchPage(env) {
 function recutLine(g, r, i) {
   const count = (list) => { const m = new Map(); for (const c of list) m.set(c.part.label, (m.get(c.part.label) || 0) + 1); return [...m].map(([l, n]) => `${l}${n > 1 ? ` ×${n}` : ''}`).join(', '); };
   return `<div class="row" style="margin:4px 0"><b>Recut ${i + 1}</b><span class="muted">${esc(r.at.slice(0, 16).replace('T', ' '))} UTC · ${esc(WHY[r.reason] || r.reason)} · sheet ${r.sheet + 1}</span>
-    ${r.placed.length ? `<span>${esc(count(r.placed))}</span><a class="btn" href="/admin/batch/recut?g=${encodeURIComponent(g.key)}&amp;round=${i + 1}">Recut ${i + 1} DXF</a>` : ''}
+    ${r.placed.length ? `<span>${esc(count(r.placed))}</span><a class="btn" href="/admin/batch/recut?g=${encodeURIComponent(g.key)}&amp;round=${i + 1}">Recut ${i + 1} DXF</a>${(g.item.process || 'router') === 'laser' ? `<a class="btn" href="/admin/batch/lbrn2?g=${encodeURIComponent(g.key)}&amp;round=${i + 1}">Recut ${i + 1} LightBurn</a>` : ''}` : ''}
     ${r.missed.length ? `<span style="color:#8a2b1d">No room on the sheet for ${esc(count(r.missed))}: ${r.missed.length > 1 ? 'they go' : 'it goes'} in the next batch.</span>` : ''}</div>`;
 }
 async function batchDxf(env, key, sheet) {
@@ -547,6 +584,31 @@ async function recutDxf(env, key, round) {
   const name = `recut-${new Date().toISOString().slice(0, 10)}-${it.material}-${it.thickness}in-${it.process || 'router'}-sheet${r.sheet + 1}-recut${n}.dxf`;
   return new Response(toDxf(vlay, groupTitle(it), notes, 1), { headers: { 'content-type': 'application/dxf', 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'no-store' } });
 }
+// A laser sheet (sheet=N, as first cut) or recut (round=N) as a LightBurn project. Downloading it locks the group, like a DXF.
+async function batchLbrn2(env, key, sheet, round) {
+  const g = (await batchGroups(env)).find((x) => x.key === key);
+  if (!g || (g.item.process || 'router') !== 'laser') return html(shell('Not found', '<div class="card">That laser group has nothing left to cut. <a href="/admin/batch">Back to the weekly batch</a></div>', 'batch'), 404);
+  const inv = await loadInventory(env);
+  await ensureLock(env, g, inv);
+  const it = g.item, day = new Date().toISOString().slice(0, 10), base = `${it.material}-${it.thickness}in-laser`, mat = MATERIALS[it.material], th = mat.thicknesses[it.thickness];
+  let s, name, head;
+  if (round) {
+    const { sh, rounds } = await groupLayout(env, g, inv), r = rounds[(parseInt(round, 10) || 0) - 1];
+    if (!r || !r.placed.length) return html(shell('Not found', '<div class="card">No such recut. <a href="/admin/batch">Back to the weekly batch</a></div>', 'batch'), 404);
+    const n = rounds.indexOf(r) + 1;
+    s = r.view; name = `recut-${day}-${base}-sheet${r.sheet + 1}-recut${n}.lbrn2`;
+    head = [`Recut ${n} (${WHY[r.reason] || r.reason}): put what's left of sheet ${r.sheet + 1} back exactly where it was cut, 0,0 at the same corner.`, 'The REFERENCE layer shows what was already cut. It has output off.', ...laserSheetNote({ W: sh.W, H: sh.H }, r.view)];
+  } else {
+    const { lay } = await groupLayout(env, { ...g, lock: { ...g.lock, recuts: [] } }, inv);
+    const n = parseInt(sheet, 10) || 1;
+    if (n < 1 || n > lay.sheets.length) return html(shell('Not found', `<div class="card">This group has ${lay.sheets.length} sheet${lay.sheets.length > 1 ? 's' : ''}. <a href="/admin/batch">Back to the weekly batch</a></div>`, 'batch'), 404);
+    s = lay.sheets[n - 1]; name = `batch-${day}-${base}-sheet${n}of${lay.sheets.length}.lbrn2`;
+    head = [`Sheet ${n} of ${lay.sheets.length}.`, ...laserSheetNote(lay, s)];
+  }
+  const labels = [...new Set([...s.placed].map((c) => c.part.label))].join(', ');
+  const notes = [`${th.label} ${mat.name}, laser. Weekly batch ${day}.`, ...head, `Parts: ${labels}. Labels are in the DXF and on the batch page.`];
+  return new Response(toLbrn2(s, { bed: LASER.bedMm, notes }), { headers: { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'no-store' } });
+}
 // "Anything to recut?": the group's sheets as cut (and any recuts so far), each part tappable; or type labels.
 async function finishPage(env, key, msg = '', made = 0) {
   const g = (await batchGroups(env)).find((x) => x.key === key);
@@ -557,7 +619,7 @@ async function finishPage(env, key, msg = '', made = 0) {
   return shell('Anything to recut?', `<p><a href="/admin/batch">← Weekly batch</a></p><h1>Anything to recut?</h1>
     <p class="sub">${esc(groupTitle(g.item))} · ${sheetSummary(lay, sh.laser)}. Tap any part that came out bad, or type its label. The recut file nests those parts into what's left of the sheet, right where it sits on the table, with what you already cut on a DONE_NOCUT layer for reference. Recut parts are marked R.</p>
     ${msg ? `<div class="card" style="background:#fdecea;border-color:#f5c6c0">${esc(msg)}</div>` : ''}
-    ${r ? `<div class="card" style="background:#e3f5e8;border-color:#bfe3c9"><div class="row" style="justify-content:space-between"><b>Recut ${made} is ready.</b>${r.placed.length ? `<a class="btn" href="/admin/batch/recut?g=${k}&amp;round=${made}">Download recut ${made} DXF</a>` : ''}</div>
+    ${r ? `<div class="card" style="background:#e3f5e8;border-color:#bfe3c9"><div class="row" style="justify-content:space-between"><b>Recut ${made} is ready.</b>${r.placed.length ? `<span class="row"><a class="btn" href="/admin/batch/recut?g=${k}&amp;round=${made}">Download recut ${made} DXF</a>${sh.laser ? `<a class="btn" href="/admin/batch/lbrn2?g=${k}&amp;round=${made}">LightBurn file</a>` : ''}</span>` : ''}</div>
       ${r.view && r.placed.length ? `<div style="margin:10px 0;max-width:420px">${layoutSvg({ W: sh.W, H: sh.H, sheets: [r.view], zones: false }, 420, 520)}</div>` : ''}
       ${r.missed.length ? `<p style="color:#8a2b1d;margin:6px 0 0">No room on sheet ${r.sheet + 1} for ${esc([...new Set(r.missed.map((c) => c.part.label))].map((l) => `${l} ×${r.missed.filter((c) => c.part.label === l).length}`).join(', '))}: it goes in the next batch when you mark this group cut.</p>` : ''}
       <p class="muted" style="margin:6px 0 0">Cut it, then check those parts too: anything else to recut, tap it below. When it's all good, mark it all cut.</p></div>` : ''}
@@ -630,12 +692,17 @@ async function finishPost(request, env) {
 async function markGroupCut(env, g, inv) {
   const { lay, rounds } = await groupLayout(env, g, inv);
   const day = new Date().toISOString().slice(0, 10), title = groupTitle(g.item), added = [];
+  const m = { material: g.item.material, thickness: g.item.thickness };
   lay.sheets.forEach((s, si) => {
     if (s.offcut) setStatus(inv, s.offcut, 'used', `batch ${day} ${title}`);
+    // A laser sheet cut down from a bigger offcut: the rest of that offcut goes back.
+    for (const r of (s.fit && s.fit.rests) || []) added.push(makeOffcut(inv, { ...m, w: r.w, h: r.h, shape: r, grainX: s.fit.pieceGrainX, from: `rest of offcut ${s.offcut}, cut down for the laser, batch ${day} ${title}` }).id);
     for (const b of s.blanks || []) added.push(makeOffcut(inv, { material: g.item.material, thickness: g.item.thickness, w: b.size, h: b.size, grainX: !!s.grainX, from: `blank from batch ${day} ${title}, sheet ${si + 1}` }).id);
     if (s.remnant) added.push(makeOffcut(inv, { material: g.item.material, thickness: g.item.thickness, w: s.remnant.piece.w, h: s.remnant.piece.h, shape: s.remnant.piece, grainX: !!s.grainX, from: `rest of sheet, batch ${day} ${title}, sheet ${si + 1}${s.offcut ? ` (offcut ${s.offcut})` : ''}` }).id);
     for (const k of s.keep || []) added.push(makeOffcut(inv, { material: g.item.material, thickness: g.item.thickness, w: k.w, h: k.h, grainX: !!s.grainX, from: `batch ${day} ${title}, sheet ${si + 1}${s.offcut ? ` (offcut ${s.offcut})` : ''}` }).id);
   });
+  // Laser blanks cut from full sheets: what's left of each sheet goes back.
+  for (const c of lay.stockCuts || []) for (const r of c.rests) added.push(makeOffcut(inv, { ...m, w: r.w, h: r.h, shape: r, grainX: c.restGrainX, from: `rest of a full sheet after ${c.blanks.length} laser blank${c.blanks.length > 1 ? 's' : ''}, batch ${day} ${title}` }).id);
   if (lay.sheets.some((s) => s.offcut) || added.length) await saveInventory(env, inv);
   // Take the full sheets this group used off the shelf (only for tracked stock).
   const st = await loadStock(env, true), sk = `${g.item.material}/${g.item.thickness}`;
@@ -831,6 +898,7 @@ export async function admin(request, env, url) {
     return html(await finishPage(env, url.searchParams.get('g') || '', '', parseInt(url.searchParams.get('made'), 10) || 0));
   }
   if (p === '/admin/batch/recut') return recutDxf(env, url.searchParams.get('g') || '', url.searchParams.get('round'));
+  if (p === '/admin/batch/lbrn2') return batchLbrn2(env, url.searchParams.get('g') || '', url.searchParams.get('sheet'), url.searchParams.get('round'));
   if (p === '/admin/batch/unlock' && request.method === 'POST') return unlockGroup(request, env);
   if (p === '/admin/offcuts') {
     if (request.method === 'POST') {

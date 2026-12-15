@@ -3,7 +3,7 @@
 // VCarve and LightBurn both read the layers and colors, so toolpaths can be set per layer.
 import { parseDrawing, measure } from '../shop/drawing.js';
 import { MATERIALS, vDepth, HOLE_LAYOUTS, routerPlan, fmtFrac, holeSpots, shapePoints, LASER } from '../shop/pricing.js';
-import { shapeGrid, gridPiece, orientPiece, cornerGone } from './offcuts.js';
+import { shapeGrid, gridPiece, orientPiece, cornerGone, laserFit, pieceOf } from './offcuts.js';
 
 // Layer name -> DXF color (1 red, 2 yellow, 3 green, 4 cyan, 5 blue, 6 magenta, 8 gray).
 // TRIM: square-off cuts after the parts (open lines, cut on the line, down to the onion skin).
@@ -89,6 +89,11 @@ export function zonesUsed(sheet) {
 // opts.keepWhole: { area, side }: the rest of the sheet is kept whole when it is more than `area` square inches and
 //   a `side` x `side` square fits in it (Matt, 2026-12-06: 2 sq ft and 12"). Then the sheet gets no square-off cuts and no blanks: the remnant goes back as one
 //   shaped offcut, its outline stepping around the cut parts (s.remnant = { outline, area, label, piece }).
+// opts.fit(o) (the laser): the part of an inventory piece that goes on the machine, laid as it sits there
+//   ({ W, H, cutouts, outline, grainX, ... }, offcuts.js laserFit); it is kept on the sheet as s.fit.
+// opts.fresh: extra properties for each full sheet (the laser: { grainX }).
+// opts.landscape: sheets wider than long can be kept whole too (the laser bed); opts.trimExt: how far trim lines run
+//   past the sheet edge (1/4" on the router; 0 on the laser, whose sheet edge can be the edge of its bed).
 // Shaped offcuts carry cutouts, [[x, y, w, h], ...] inches: the parts of their bounding box that are gone. They are
 //   stored turned to start at 0,0 (offcuts.js orientPiece), so the cutouts are usually at the top (the far end), and the
 //   parts fill the full-width end at 0,0 first, like on a full sheet.
@@ -103,8 +108,10 @@ export function layout(parts, W, H, spacing, margin = 0.5, fill = FILL, opts = {
   const addSheet = (sw, sh, extra = {}) => { const s = { W: sw, H: sh, placed: [], free: [{ x: inset, y: inset, w: sw - 2 * inset, h: sh - 2 * inset }], ...extra }; sheets.push(s); return s; };
   const stock = (opts.offcuts || []).filter((o) => o.xIn > 2 * margin && o.yIn > 2 * margin).slice().sort((a, b) => offcutArea(a) - offcutArea(b));
   for (const o of stock) {
-    const cut = Array.isArray(o.cutouts) ? o.cutouts : [];
-    const s = addSheet(Math.min(o.xIn, o.yIn), Math.max(o.xIn, o.yIn), { offcut: o.id, grainX: o.grain === 'x', cutouts: cut, outline: cut.length ? o.outline : null });
+    const f = opts.fit ? opts.fit(o) : null;
+    const cut = f ? f.cutouts : Array.isArray(o.cutouts) ? o.cutouts : [];
+    const s = f ? addSheet(f.W, f.H, { offcut: o.id, grainX: f.grainX, cutouts: cut, outline: cut.length ? f.outline : null, fit: f })
+      : addSheet(Math.min(o.xIn, o.yIn), Math.max(o.xIn, o.yIn), { offcut: o.id, grainX: o.grain === 'x', cutouts: cut, outline: cut.length ? o.outline : null });
     // A cut edge is held off like the sheet edge: parts sit `margin` from it.
     for (const [x, y, w, h] of cut) split(s, { x: x - inset, y: y - inset, w: w + 2 * inset, h: h + 2 * inset });
   }
@@ -112,7 +119,7 @@ export function layout(parts, W, H, spacing, margin = 0.5, fill = FILL, opts = {
   for (const c of copies) {
     let s = null, pick = null;
     for (const sh of sheets) { if (sh.alone) continue; pick = best(sh, c); if (pick) { s = sh; break; } }
-    if (!pick) { s = addSheet(W, H); pick = best(s, c); }
+    if (!pick) { s = addSheet(W, H, opts.fresh); pick = best(s, c); }
     if (!pick) {
       // Too big to fit with a margin: if it fits the bare sheet, it gets a sheet of its own at the origin.
       const rot = !(c.part.w <= W + 1e-9 && c.part.h <= H + 1e-9);
@@ -149,9 +156,10 @@ function bestSpot(s, c, fill = FILL) {
 // What's left of a used sheet: kept whole, or square-off cuts and blanks. Parts placed by a recut count too.
 function finishSheet(s, opts, inset, spacing) {
   const t = s.recut && s.recut.length ? { ...s, placed: [...s.placed, ...s.recut] } : s;
-  s.remnant = opts.keepWhole && !s.alone && s.W <= s.H + 1e-9 ? remnant(t, opts.bit || 0, opts.keepWhole) : null;
+  const ext = opts.trimExt ?? 0.25;
+  s.remnant = opts.keepWhole && !s.alone && (s.W <= s.H + 1e-9 || opts.landscape) ? remnant(t, opts.bit || 0, opts.keepWhole, ext) : null;
   if (s.remnant) { Object.assign(s, { trims: s.remnant.trims, keep: [], blanks: [] }); return; }
-  Object.assign(s, opts.keep && !s.alone ? squareOff(t, opts.bit || 0, opts.keep) : { trims: [], keep: [] });
+  Object.assign(s, opts.keep && !s.alone ? squareOff(t, opts.bit || 0, opts.keep, ext) : { trims: [], keep: [] });
   s.blanks = opts.blanks && !s.alone ? blanks(t, inset, spacing, opts.blanks, opts.tabGap || spacing) : [];
 }
 
@@ -214,16 +222,16 @@ function blanks(s, inset, spacing, sizes, tabGap) {
   return out;
 }
 // Square-off cuts for one sheet (from PR 7). The cut runs down the middle of the gap above the parts; kept pieces
-// are measured inside the cut (half a bit off the cut edge). Lines run 1/4" past the sheet edge so the piece comes free.
+// are measured inside the cut (half a bit off the cut edge). Lines run ext (1/4") past the sheet edge so the piece comes free.
 // One full-width cut above the parts, plus at most one side piece: right of all the parts, or right of the top row.
-function squareOff(s, bit, keep) {
+function squareOff(s, bit, keep, ext = 0.25) {
   // A shaped offcut's missing corners along the bottom count as parts here, so the cuts stay clear of them. Its other
   // missing corners (the stepped far end, at the top once it's turned to start at 0,0) cap the full-width piece above
   // the parts: that piece gets a second cut just under them, and there's no side piece.
   const { W, H } = s, out = { trims: [], keep: [] };
   const cut = s.cutouts || [], high = cut.filter((c) => c[1] >= 1e-6);
   const placed = [...s.placed, ...cut.filter((c) => c[1] < 1e-6).map(([x, y, w, h]) => ({ x, y, w, h, sp: 0 }))];
-  const r = bit / 2, ext = 0.25;
+  const r = bit / 2;
   const g = Math.max(...placed.map((c) => c.sp)) / 2;
   const yCut = Math.max(...placed.map((c) => c.y + c.h)) + g;
   if (high.length) {
@@ -260,7 +268,7 @@ function squareOff(s, bit, keep) {
 // its own missing corners stay missing. The biggest connected run of what's left is kept, cropped to its own box.
 // Returns null when it is too small to keep (rule: { area, side }), else { outline (on the sheet), area, label, trims, piece }:
 // piece is the shape measured from its own bottom left corner, for makeOffcut, which turns it to start at 0,0.
-function remnant(s, bit, rule) {
+function remnant(s, bit, rule, ext = 0.25) {
   const { W, H } = s, cut = s.cutouts || [];
   const obs = [...s.placed.map((c) => { const o = bit || c.sp / 2; return [c.x - o, c.x + c.w + o, c.y + c.h + o]; }), ...cut.filter((c) => c[1] < 1e-6).map(([x, y, w, h]) => [x, x + w, y + h])];
   const xs = [...new Set([0, W, ...obs.flatMap(([a, b]) => [a, b]).map((x) => Math.max(0, Math.min(W, x)))])].sort((a, b) => a - b);
@@ -298,7 +306,7 @@ function remnant(s, bit, rule) {
     for (const i of ends) {
       const y = iv[i ? i - 1 : 1].h;
       steps[i].h = y;
-      lines.push(i ? [[iv[i].a, y], [W + 0.25, y]] : [[-0.25, y], [iv[i].b, y]]);
+      lines.push(i ? [[iv[i].a, y], [W + ext, y]] : [[-ext, y], [iv[i].b, y]]);
     }
     const q = ends.length ? rest(steps) : null;
     if (q && !cornerless(q)) { p = q; trims = lines; }
@@ -329,7 +337,7 @@ function split(s, r) {
   s.free = ok.filter((a, i) => !ok.some((b, j) => j !== i && b.x <= a.x + 1e-9 && b.y <= a.y + 1e-9 && b.x + b.w >= a.x + a.w - 1e-9 && b.y + b.h >= a.y + a.h - 1e-9
     && (j < i || b.w * b.h > a.w * a.h + 1e-9)));
 }
-function place(pt, c) {
+export function place(pt, c) {
   // rotate 90° (x, y) -> (h - y, x) inside the part's box, then move to its spot on the sheet
   const [px, py] = c.rot ? [c.part.h - pt[1], pt[0]] : pt;
   return [c.x + px, c.y + py];
@@ -436,7 +444,7 @@ export function layoutSvg(lay, width = 900, height = 620, opts = {}) {
   let ox = 1;
   lay.sheets.forEach((sh, si) => {
     const W = sh.W || lay.W, H = sh.H || lay.H, oy = 22 + (lay.H - H) * s;
-    out += `<text x="${ox - 1}" y="${oy - 7}" font-family="monospace" font-size="12" fill="#545c63">Sheet ${si + 1} of ${lay.sheets.length}${sh.offcut ? ` · offcut ${esc(sh.offcut)}` : ''}${lay.zones ? ` · zones 1–${zonesUsed(sh)}` : ''}</text>`;
+    out += `<text x="${ox - 1}" y="${oy - 7}" font-family="monospace" font-size="12" fill="#545c63">Sheet ${si + 1} of ${lay.sheets.length}${sh.offcut ? ` · offcut ${esc(sh.offcut)}${sh.fit && sh.fit.cut ? ', cut down' : ''}` : ''}${sh.from ? ` · blank ${sh.from.blank} of full sheet ${sh.from.sheet}` : ''}${lay.zones ? ` · zones 1–${zonesUsed(sh)}` : ''}</text>`;
     const sx = (x) => (ox + x * s).toFixed(1), sy = (y) => (oy + (H - y) * s).toFixed(1);
     const polyD = (pts) => 'M' + pts.map(([x, y]) => `${sx(x)},${sy(y)}`).join('L') + 'Z';
     if (sh.outline) out += `<rect x="${ox}" y="${oy}" width="${W * s}" height="${H * s}" fill="none" stroke="#e2c98a" stroke-dasharray="3 3"/><path d="${polyD(sh.outline)}" fill="#fff7e0" stroke="#c08a12"/>`;
@@ -478,14 +486,46 @@ export function layoutSvg(lay, width = 900, height = 620, opts = {}) {
 }
 const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-// Sheet size, spacing, and cutting plan for a material group. The router nests on the true stock sheet (most stock
-// is 4' x 8', the 12 mm poplar is 5' x 5'); the laser nests on its 39" x 31" bed.
+// Sheet size, spacing, margin, and cutting plan for a material group. The router nests on the true stock sheet (most
+// stock is 4' x 8', the 12 mm poplar is 5' x 5'), 1/2" in from the edges. The laser nests on its 1000 x 800 mm bed
+// (Matt, 2026-12-14), 5 mm in from the edges: W x H is the blank a full stock sheet gives (the whole bed, unless the
+// stock is smaller), and cutBit is the router bit that cuts sheets and offcuts down to it.
 export function sheetFor(material, thickness, process) {
   const mat = MATERIALS[material], th = mat.thicknesses[thickness];
-  if (process === 'laser') return { W: LASER.maxL, H: LASER.maxW, spacing: 0.125, laser: true };
-  const [W, H] = th.sheet || mat.sheet || [48, 96];
+  const stock = th.sheet || mat.sheet || [48, 96];
   const plan = routerPlan({ material, thickness, kind: 'shape', holes: 'none', width: 10, height: 10 });
+  if (process === 'laser') {
+    const bed = LASER.bedMm.map((n) => n / 25.4), f = laserFit({ xIn: stock[0], yIn: stock[1], grain: 'y' }, bed);
+    return { W: f.W, H: f.H, bed, stock, freshGrainX: f.grainX, spacing: LASER.spacing, margin: LASER.marginMm / 25.4, bit: 0, cutBit: plan.bit, laser: true };
+  }
+  const [W, H] = stock;
   // Room between parts: the bit plus 2 mm (Matt, 2026-12-06: 10 mm for an 8 mm bit, 8 mm for a 6 mm bit).
-  return { W, H, spacing: Math.round((plan.bit + 2 / 25.4) * 1000) / 1000, plan, bit: plan.bit, laser: false };
+  return { W, H, stock, spacing: Math.round((plan.bit + 2 / 25.4) * 1000) / 1000, margin: 0.5, plan, bit: plan.bit, laser: false };
+}
+// Laser sheets that aren't offcuts come from full stock sheets, cut down on the CNC one blank at a time from the 0,0
+// corner of what's left (Matt, 2026-12-14). A stock sheet gives blanks until what's left can't give a whole one; that
+// rest goes back as an offcut. Marks each such sheet s.from = { sheet, blank } and returns, per stock sheet used,
+// { n, blanks: [sheet indexes], rests (what goes back, laserFit rests, measured in the piece they came from), restGrainX }.
+export function stockCuts(lay, sh, fitOpts = {}) {
+  const out = [];
+  let cur = null;
+  lay.sheets.forEach((s, i) => {
+    if (s.offcut) return;
+    for (let tries = 0; tries < 2; tries++) {
+      if (!cur) { cur = { n: out.length + 1, blanks: [], rests: [], extra: [], restGrainX: false, piece: { xIn: sh.stock[0], yIn: sh.stock[1], grain: 'y' } }; out.push(cur); }
+      const f = laserFit(cur.piece, sh.bed, fitOpts);
+      if (Math.abs(f.W - s.W) < 1e-3 && Math.abs(f.H - s.H) < 1e-3 && !f.cutouts.length && f.grainX === !!s.grainX) {
+        s.from = { sheet: cur.n, blank: cur.blanks.length + 1 };
+        cur.blanks.push(i);
+        // The next blank comes from the biggest piece left; any other piece goes back as it is.
+        cur.rests = [...cur.extra, ...f.rests]; cur.extra.push(...f.rests.slice(1)); cur.restGrainX = f.pieceGrainX;
+        cur.piece = f.rest ? pieceOf({ w: f.rest.w, h: f.rest.h, grainX: f.pieceGrainX, shape: f.rest }) : null;
+        if (!cur.piece) cur = null;
+        return;
+      }
+      cur = null;   // what's left of this sheet can't give a whole blank: start the next one
+    }
+  });
+  return out.map(({ piece, extra, ...c }) => c);
 }
 export { HOLE_LAYOUTS };
