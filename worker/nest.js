@@ -492,7 +492,7 @@ const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 // stock is smaller), and cutBit is the router bit that cuts sheets and offcuts down to it.
 export function sheetFor(material, thickness, process) {
   const mat = MATERIALS[material], th = mat.thicknesses[thickness];
-  const stock = th.sheet || mat.sheet || [48, 96];
+  const stock = (process === 'laser' && th.laserSheet) || th.sheet || mat.sheet || [48, 96];   // laser: the 5x5 birch
   const plan = routerPlan({ material, thickness, kind: 'shape', holes: 'none', width: 10, height: 10 });
   if (process === 'laser') {
     const bed = LASER.bedMm.map((n) => n / 25.4), f = laserFit({ xIn: stock[0], yIn: stock[1], grain: 'y' }, bed);

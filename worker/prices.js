@@ -26,7 +26,7 @@ function show(fl, v) {
   switch (fl.kind) {
     case 'bool': return v ? '1' : '';
     case 'pct': return String(r((fl.plus1 ? v - 1 : v) * 100, 3));
-    case 'sheet': return (v * sheetSqFt(thOf(fl))).toFixed(2);
+    case 'sheet': return (v * sheetSqFt(thOf(fl), fl.laser)).toFixed(2);
     case 'mm': return String(r(v * 25.4, 2));
     case 'money': return Number.isInteger(v) ? String(v) : v.toFixed(Math.abs(v * 100 - Math.round(v * 100)) > 1e-9 ? 3 : 2);
     default: return String(v);
@@ -40,7 +40,7 @@ function parse(fl, raw) {
   if (!Number.isFinite(n)) return NaN;
   switch (fl.kind) {
     case 'pct': return fl.plus1 ? 1 + n / 100 : n / 100;
-    case 'sheet': return n / sheetSqFt(thOf(fl));
+    case 'sheet': return n / sheetSqFt(thOf(fl), fl.laser);
     case 'mm': return n / 25.4;
     case 'int': return Math.round(n);
     default: return n;
@@ -113,18 +113,18 @@ export async function pricesPage(env, url, msg = '', posted = null, errors = [])
     const top = fs.filter((f) => !f.th);
     const ths = Object.entries(m.thicknesses).map(([tk, th]) => {
       const f = (end) => fs.find((x) => x.th === tk && x.path.endsWith(end));
-      const cost = f('/cost'), pf = f('/pf'), lb = f('/lbPerSqFt');
+      const cost = f('/cost'), lcost = f('/laserCost'), pf = f('/pf'), lb = f('/lbPerSqFt');
       const key = saleKey(mk, tk), sl = (s.sales || {})[key] || {};
       const pv = (n, d) => (posted && n in posted ? posted[n] : d);
       const live = activeSale(th, today);
       const ended = sl.off > 0 && sl.until && sl.until < today;
       const sqft = sheetSqFt(th);
       const added = !isBuiltIn(mk, tk);
-      return `<tr data-mat="${esc(mk)}" data-th="${esc(tk)}" class="${th.hidden ? 'off' : ''}"><td><b>${esc(th.label)}</b>${added && isBuiltIn(mk) ? ' <span class="pill s-ready">Added</span>' : ''}<div class="muted">${th.sheet ? `${th.sheet[0] / 12}′ × ${th.sheet[1] / 12}′` : '4′ × 8′'} sheet, ${r(sqft, 1)} sq ft, ${th.laser ? 'laser or router' : 'router only'}</div>
+      return `<tr data-mat="${esc(mk)}" data-th="${esc(tk)}" class="${th.hidden ? 'off' : ''}"><td><b>${esc(th.label)}</b>${added && isBuiltIn(mk) ? ' <span class="pill s-ready">Added</span>' : ''}<div class="muted">${th.sheet ? `${th.sheet[0] / 12}′ × ${th.sheet[1] / 12}′` : '4′ × 8′'} sheet, ${r(sqft, 1)} sq ft, ${th.laser ? (th.laserSheet ? `router; laser from ${th.laserSheet[0] / 12}′ × ${th.laserSheet[1] / 12}′` : 'laser or router') : 'router only'}</div>
         <div class="muted mono">${r(parseFloat(tk), 3)}″ actual · parts up to ${th.maxW}″ × ${th.maxL}″</div>
         ${showBox(`${mk}/${tk}`, !th.hidden, posted, 'On the quote page')}
         ${added && (isBuiltIn(mk) || Object.keys(m.thicknesses).length > 1) ? `<div><a class="muted" href="/admin/prices/remove?key=${encodeURIComponent(`${mk}/${tk}`)}">Remove…</a></div>` : ''}</td>
-        <td>${box(cost, s, posted)}<div class="muted mono persq" data-sqft="${sqft}">$${currentValue(cost.path).toFixed(2)} / sq ft</div>${added ? '' : `<div class="muted mono">default $${show(cost, defaultValue(cost.path))}</div>`}<div>${sourcePill(cost, s)} ${confirmBox(cost, s)}</div>${cost.note ? `<div class="muted">${esc(cost.note)}</div>` : ''}</td>
+        <td>${box(cost, s, posted)}<div class="muted mono persq" data-sqft="${sqft}">$${currentValue(cost.path).toFixed(2)} / sq ft</div>${added ? '' : `<div class="muted mono">default $${show(cost, defaultValue(cost.path))}</div>`}<div>${sourcePill(cost, s)} ${confirmBox(cost, s)}</div>${cost.note ? `<div class="muted">${esc(cost.note)}</div>` : ''}${lcost ? `<div style="margin-top:8px"><div class="muted">Laser sheet (${th.laserSheet[0] / 12}′ × ${th.laserSheet[1] / 12}′)</div>${box(lcost, s, posted)}<div class="muted mono persq" data-sqft="${sheetSqFt(th, true)}">$${currentValue(lcost.path).toFixed(2)} / sq ft</div>${added ? '' : `<div class="muted mono">default $${show(lcost, defaultValue(lcost.path))}</div>`}<div>${sourcePill(lcost, s)} ${confirmBox(lcost, s)}</div></div>` : ''}</td>
         <td>${box(pf, s, posted)}${added ? '' : `<div class="muted mono">default ${show(pf, defaultValue(pf.path))}</div>`}</td>
         <td>${box(lb, s, posted)}${added ? '' : `<div class="muted mono">default ${show(lb, defaultValue(lb.path))}</div>`}</td>
         <td class="sale-cell"><span class="inp"><input type="text" inputmode="decimal" name="so:${esc(key)}" value="${esc(pv(`so:${key}`, sl.off > 0 ? String(r(sl.off * 100, 2)) : ''))}" placeholder="0" aria-label="Sale percent off"><i>% off</i></span>
@@ -175,7 +175,7 @@ export async function pricesPage(env, url, msg = '', posted = null, errors = [])
     if (f.kind === 'bool') return el.checked;
     if (String(el.value).trim() === '') return undefined;
     const n = num(el.value); if (!Number.isFinite(n)) return undefined;
-    return f.kind === 'pct' ? (f.plus1 ? 1 + n / 100 : n / 100) : f.kind === 'sheet' ? n / P.sheetSqFt(sheetOf(f)) : f.kind === 'mm' ? n / 25.4 : f.kind === 'int' ? Math.round(n) : n;
+    return f.kind === 'pct' ? (f.plus1 ? 1 + n / 100 : n / 100) : f.kind === 'sheet' ? n / P.sheetSqFt(sheetOf(f), f.laser) : f.kind === 'mm' ? n / 25.4 : f.kind === 'int' ? Math.round(n) : n;
   }
   function settingsFromForm() {
     const values = {}, sales = {}, custom = SAVED.custom;

@@ -85,7 +85,8 @@ export const ROUTER = { maxW: 48, maxL: 96, minRadius: 1 / 16 };       // 4′ �
 // Matt's numbers (2026-12-05): wood and PVC at 400 ipm, acrylic at 150; wood 2 passes up to 1/2″ and
 // 3 passes for 3/4″ and 1″; PVC always 1 pass. Acrylic uses the same passes as wood. Each thickness: label, cost ($ per sq ft we pay), maxW x maxL (largest part,
 // inches), lbPerSqFt (for shipping and handling), and laser: true where the laser can cut it.
-// Price is the same on the laser or the router; it is always worked out for the router.
+// Price is worked out as a router job on either machine. The one difference: a laser job pays for material at laserCost
+// where a thickness has one (Baltic birch 1/8″ and 1/4″, priced from 5x5 sheets).
 export const MATERIALS = {
   'acrylic-clear': {
     priceFactor: 1.25,   // Matt 2026-12-06: still 30-40% under Prince Fabrication, so raise acrylic 25% to start
@@ -130,11 +131,12 @@ export const MATERIALS = {
     blurb: 'The top grade: void-free, many-ply birch with clean faces. Strong and flat, and it takes engraving and paint well.',
     edges: ['cut', 'sanded'], tones: ['#ecd7b4', '#d9bd8f'],
     thicknesses: {
-      // True metric sizes. LeNoble quote 323806 (Sasha, 2026-12-15), BB/BB grade, plus 15% (Matt): 5x5 1/8″ $18.98 and
-      // 1/4″ $31.63 a sheet (laser stock has to be 5x5 birch, Matt 2026-12-15), 4x8 1/2″ $90.16, 4x8 3/4″ $121.44.
+      // True metric sizes. LeNoble quote 323806 (Sasha, 2026-12-15), BB/BB grade, plus 15% (Matt). The router cuts from 4x8
+      // sheets: 1/4″ $51.52, 1/2″ $90.16, 3/4″ $121.44 (1/8″ 4x8 isn't on the quote: still the ~$51 estimate). Laser jobs are
+      // priced from 5x5 sheets only (Matt 2026-12-15): laserCost and laserSheet, 1/8″ $18.98 and 1/4″ $31.63 a sheet.
       // Cost is the sheet price over 25 or 32 sq ft. 9 mm is still an estimate; 24 mm: $215 a sheet from Atlantic.
-      '0.118': { pf: 1.15, label: '3\u00a0mm (1/8″)', cost: 0.759, maxW: 48, maxL: 60, lbPerSqFt: 0.4, laser: true, sheet: [60, 60] },
-      '0.25':  { pf: 1.25, label: '6.35\u00a0mm (1/4″)', cost: 1.265, maxW: 48, maxL: 60, lbPerSqFt: 0.85, laser: true, sheet: [60, 60] },
+      '0.118': { pf: 1.15, label: '3\u00a0mm (1/8″)', cost: 1.6, maxW: 48, maxL: 96, lbPerSqFt: 0.4, laser: true, laserCost: 0.7592, laserSheet: [60, 60] },
+      '0.25':  { pf: 1.25, label: '6.35\u00a0mm (1/4″)', cost: 1.61, maxW: 48, maxL: 96, lbPerSqFt: 0.85, laser: true, laserCost: 1.2652, laserSheet: [60, 60] },
       '0.354': { pf: 1.25, label: '9\u00a0mm (3/8″)', cost: 2.6, maxW: 48, maxL: 96, lbPerSqFt: 1.2 },
       '0.472': { pf: 1.25, label: '12\u00a0mm (1/2″)', cost: 2.8175, maxW: 48, maxL: 96, lbPerSqFt: 1.6 },
       '0.709': { pf: 1.25, label: '18\u00a0mm (3/4″)', cost: 3.795, maxW: 48, maxL: 96, lbPerSqFt: 2.4 },
@@ -560,10 +562,11 @@ export function priceItem(it, floor = true) {
     else { sqft = (sw * Math.min(sl, longSide + extra)) / 144; sheetUse = 'width'; }
     waste = 0;
   }
-  const markup = sheetUse === 'sheet' ? SHOP.fullSheetMarkup : sheetUse === 'width' ? SHOP.fullWidthMarkup : markupFor(th.cost);
-  let material = sqft * th.cost * (1 + waste) * markup;
+  const cost = costFor(th, it.process);
+  const markup = sheetUse === 'sheet' ? SHOP.fullSheetMarkup : sheetUse === 'width' ? SHOP.fullWidthMarkup : markupFor(cost);
+  let material = sqft * cost * (1 + waste) * markup;
   // A full-width part never pays more for material than a whole sheet would.
-  if (sheetUse === 'width') material = Math.min(material, (sw * sl) / 144 * th.cost * SHOP.fullSheetMarkup);
+  if (sheetUse === 'width') material = Math.min(material, (sw * sl) / 144 * cost * SHOP.fullSheetMarkup);
   // Machine time: every pass around every cut path, slower in hard or thick stock, plus pierces.
   let cutLen, pierces, setupFee;
   let featureMin = 0, carving = false;
@@ -752,8 +755,12 @@ function setPath(path, v) {
   const o = ks.reduce((p, k) => (p == null ? undefined : p[k]), ROOTS);
   if (o != null && typeof o === 'object') o[last] = v;
 }
-// Square feet in one stock sheet: 5 x 5 for poplar, utility birch, and 1/8″ and 1/4″ birch (their `sheet`), 4 x 8 for everything else.
-export const sheetSqFt = (th) => (th.sheet ? th.sheet[0] * th.sheet[1] : 48 * 96) / 144;
+// Square feet in one stock sheet: 5 x 5 for poplar and utility birch (their `sheet`), 4 x 8 for everything else. With laser
+// set, the sheet laser jobs are priced from (`laserSheet`, the 5x5 birch), where a thickness has one.
+export const stockSheet = (th, laser = false) => (laser && th.laserSheet) || th.sheet || [48, 96];
+export const sheetSqFt = (th, laser = false) => { const [a, b] = stockSheet(th, laser); return (a * b) / 144; };
+// Cost per sq ft for a job on this machine: laser jobs use laserCost where a thickness has one (Baltic birch 1/8″ and 1/4″).
+export const costFor = (th, process) => (process === 'laser' && th.laserCost ? th.laserCost : th.cost);
 const fracLabel = (n) => (n >= 1 ? '1″' : fmtFrac(n));
 
 // kind: money ($), num, pct (stored as a fraction, shown as a percent), sheet (stored as $ per sq ft, shown as the
@@ -828,6 +835,7 @@ export function pricingFields() {
     for (const [tk, th] of Object.entries(m.thicknesses)) {
       const est = EST[`${mk}/${tk}`];
       add(g, `MATERIALS/${mk}/thicknesses/${tk}/cost`, th.label, 'sheet', est ? 'claude' : 'matt', est || '', { th: tk });
+      if (th.laserCost) add(g, `MATERIALS/${mk}/thicknesses/${tk}/laserCost`, `${th.label}: laser sheet`, 'sheet', 'matt', 'Laser jobs only.', { th: tk, laser: true });
       add(g, `MATERIALS/${mk}/thicknesses/${tk}/pf`, `${th.label}: price factor`, 'num', 'matt', '', { th: tk, def1: true });
       add(g, `MATERIALS/${mk}/thicknesses/${tk}/lbPerSqFt`, `${th.label}: pounds per sq ft`, 'num', 'claude', '', { th: tk });
     }
@@ -836,6 +844,7 @@ export function pricingFields() {
 }
 // Sheet costs that are still Claude's estimates (everything else is from Matt's invoices or his say-so).
 const EST = {
+  'baltic-birch/0.118': '4x8 router sheet: ~$51 is an estimate (not on the LeNoble quote).',
   'baltic-birch/0.354': 'Estimate, between 1/4″ and 1/2″.',
   'acx/0.703': '$60 a sheet is an estimate: check the receipt.',
   'poplar-ply/0.472': '80% of 12 mm birch (Matt’s rule).',
