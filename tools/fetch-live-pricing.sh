@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Download the live /admin/prices settings (the hudsoncnc.com/api/pricing response) to a file, through GitHub.
 # Starts the "Pricing snapshot" Action so the copy is fresh, waits for it, then reads data/pricing-live.json from the
-# pricing-snapshot branch. If the Action can't be started, it falls back to the last hourly snapshot and says how old it is.
+# pricing-snapshot branch. If the Action can't be started, it falls back to the last weekly snapshot and says how old it is.
 #   tools/fetch-live-pricing.sh [OUT]        (default OUT: ./pricing-live.json)
 # Then: node tools/quote.mjs --settings OUT ...
 set -uo pipefail
@@ -35,7 +35,7 @@ if gh workflow run "$WF" -R "$REPO" --ref main >/dev/null 2>&1; then
     else echo "WARNING: the snapshot run $id ended '$st $concl'; using the last saved snapshot." >&2; fi
   else echo "WARNING: started the snapshot but couldn't find its run; using the last saved snapshot." >&2; fi
 else
-  echo "WARNING: couldn't start the Pricing snapshot Action from here; using the last hourly snapshot." >&2
+  echo "WARNING: couldn't start the Pricing snapshot Action from here; using the last weekly snapshot." >&2
 fi
 
 if ! gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/data/pricing-live.json?ref=pricing-snapshot" > "$OUT" 2>/dev/null; then

@@ -4,13 +4,13 @@
 #
 # The copy lives on its own branch, pricing-snapshot (current main + one commit adding data/pricing-live.json),
 # so a price change never redeploys the live site. The branch is only pushed when the prices actually changed.
-# Runs every hour, and on demand: tools/fetch-live-pricing.sh starts it and downloads the result.
+# Runs once a week (Monday morning), and on demand when Matt asks for a quote: tools/fetch-live-pricing.sh starts it and downloads the result.
 name: Pricing snapshot
 
 on:
   workflow_dispatch:
   schedule:
-    - cron: '17 * * * *'
+    - cron: '17 11 * * 1'   # Mondays 6:17 AM Eastern
 
 permissions:
   contents: write
