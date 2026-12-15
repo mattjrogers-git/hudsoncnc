@@ -16,8 +16,11 @@
 .ru-gal img { width: 100%; height: auto; aspect-ratio: 3 / 4; object-fit: cover; display: block; border-radius: 6px; }
 .ru-gal figcaption { font-size: .85rem; color: var(--ink-2); margin-top: 8px; }
 .ru-gal3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.ru-fin-h { margin: 56px 0 0; }
+.ru-fin-p { margin: 8px 0 0; color: var(--ink-2); }
+.ru-fin { margin-top: 20px; }
 @media (max-width: 1100px) { .ru-tl { grid-template-columns: repeat(3, minmax(0, 1fr)); } .ru-tl li:nth-child(3) { border-right: 0; } .ru-tl li:nth-child(4) { padding-left: 0; } .ru-gal { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 560px) { .ru-tl { grid-template-columns: minmax(0, 1fr); } .ru-tl li { border-right: 0; border-bottom: 1px solid var(--rule-2); padding-left: 0 !important; } .ru-gal, .ru-gal3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 560px) { .ru-tl { grid-template-columns: minmax(0, 1fr); } .ru-tl li { border-right: 0; border-bottom: 1px solid var(--rule-2); padding-left: 0 !important; } .ru-gal, .ru-gal3 { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ru-fin .ru-wide { grid-column: 1 / -1; order: -1; } .ru-fin .ru-wide img { aspect-ratio: 4 / 3; object-position: 50% 70%; } }
 <!--/style-->
 
 <!--body-->
@@ -41,7 +44,7 @@
 </section>
 
 <section class="sec" style="padding-top:0"><div class="wrap">
-  <figure class="wide-media rv"><img width="1200" height="1600" src="img/rush-acrylic-frames.jpg" srcset="img/rush-acrylic-frames-sm.jpg 540w, img/rush-acrylic-frames.jpg 1200w" sizes="100vw" alt="Clear acrylic panels cut by Hudson Valley CNC, set into wood frames at the Paloma Wool store in SoHo, New York City" style="object-position:50% 45%"><figcaption>Rush acrylic panels, framed at the Paloma Wool store in SoHo</figcaption></figure>
+  <figure class="wide-media rv"><img width="1600" height="1200" src="img/rush-acrylic-doors-finished.jpg" srcset="img/rush-acrylic-doors-finished-sm.jpg 800w, img/rush-acrylic-doors-finished.jpg 1600w" sizes="100vw" alt="Finished fitting-room doors with acrylic panels cut by Hudson Valley CNC, set along a curved plywood wall at the Paloma Wool store in SoHo, New York City" style="object-position:50% 55%"><figcaption>Finished: the rush acrylic panels in the fitting-room doors at Paloma Wool, SoHo</figcaption></figure>
 </div></section>
 
 <section class="sec" style="padding-top:0" id="soho"><div class="wrap">
@@ -60,7 +63,13 @@
     <figure><img width="540" height="720" src="img/rush-acrylic-floor-sm.jpg" srcset="img/rush-acrylic-floor-sm.jpg 540w, img/rush-acrylic-floor.jpg 1200w" sizes="(max-width: 1100px) 50vw, 25vw" alt="Clear acrylic panels laid out on the floor of the Paloma Wool store during its fit-out" loading="lazy"><figcaption>Laid out at the store for install</figcaption></figure>
     <figure><img width="576" height="720" src="img/rush-acrylic-store-sm.jpg" srcset="img/rush-acrylic-store-sm.jpg 576w, img/rush-acrylic-store.jpg 1280w" sizes="(max-width: 1100px) 50vw, 25vw" alt="Curved fitting-room walls in the Paloma Wool store in SoHo during its fit-out" loading="lazy"><figcaption>Paloma Wool SoHo, fit-out in progress</figcaption></figure>
   </div>
-  <!-- Finished photos coming from the client; swap in when they arrive. -->
+  <h3 class="ru-fin-h rv">Finished at the store</h3>
+  <p class="ru-fin-p rv">Photos from the client once the doors were hung.</p>
+  <div class="ru-gal ru-gal3 ru-fin rv">
+    <figure><img width="540" height="720" src="img/rush-acrylic-frames-sm.jpg" srcset="img/rush-acrylic-frames-sm.jpg 540w, img/rush-acrylic-frames.jpg 1200w" sizes="(max-width: 560px) 50vw, 33vw" alt="Clear acrylic panels set into wood door frames at the Paloma Wool store, before hanging" loading="lazy"><figcaption>Panels set into the door frames</figcaption></figure>
+    <figure class="ru-wide"><img width="540" height="720" src="img/rush-acrylic-doors-run-sm.jpg" srcset="img/rush-acrylic-doors-run-sm.jpg 540w, img/rush-acrylic-doors-run.jpg 1200w" sizes="(max-width: 560px) 100vw, 33vw" alt="A row of finished fitting-room doors with acrylic panels along the curved wall of the Paloma Wool store in SoHo" loading="lazy"><figcaption>Doors hung along the curved wall</figcaption></figure>
+    <figure><img width="540" height="720" src="img/rush-acrylic-door-lit-sm.jpg" srcset="img/rush-acrylic-door-lit-sm.jpg 540w, img/rush-acrylic-door-lit.jpg 1200w" sizes="(max-width: 560px) 50vw, 33vw" alt="One finished fitting-room door with three acrylic panels, lit from behind, at the Paloma Wool store" loading="lazy"><figcaption>One finished door, lit from behind</figcaption></figure>
+  </div>
 </div></section>
 
 <section class="sec paper" id="film"><div class="wrap">
