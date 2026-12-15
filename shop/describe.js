@@ -7,7 +7,7 @@ const WORDS = { a: 1, an: 1, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6,
   eleven: 11, twelve: 12, fifteen: 15, twenty: 20, thirty: 30, forty: 40, fifty: 50, hundred: 100, dozen: 12, pair: 2, couple: 2 };
 const NUM = String.raw`(?:\d+\s+\d+\/\d+|\d+\/\d+|\d*\.\d+|\d+)`;
 // "in" counts as inches unless it reads as the word "in" ("3 in white acrylic").
-const UNIT = String.raw`(?:\s*(?:"|″|''|in\b\.?(?!\s+(?:clear|black|white|cast|acrylic|plexi\w*|baltic|birch|plywood|ply|mdf|pvc|colou?r|hdpe|king|the|a|an|my|our)\b)|inch(?:es)?\b|'|′|ft\b|feet\b|foot\b|mm\b|cm\b))?`;
+const UNIT = String.raw`(?:\s*(?:"|″|''|in\b\.?(?!\s+(?:clear|black|white|cast|acrylic|plexi\w*|baltic|birch|plywood|ply|mdf|pine|pvc|colou?r|hdpe|king|the|a|an|my|our)\b)|inch(?:es)?\b|'|′|ft\b|feet\b|foot\b|mm\b|cm\b))?`;
 const SHAPE_WORDS = String.raw`rect(?:angle)?s?|squares?|circles?|discs?|disks?|rounds?|ovals?|ellipses?|stars?|hearts?|triangles?|diamonds?|pentagons?|hexagons?|heptagons?|octagons?|nonagons?|decagons?|dodecagons?|polygons?|panels?|pieces?|pcs|parts?|blanks?|boards?|sheets?|signs?|plates?|tiles?|coasters?|tags?|letters?|shapes?|cutouts?|cut-outs?|strips?|rails?|stiles?|slats?|shelves|shelf|spacers?|blocks?|brackets?|cleats?|battens?|blanks?|labels?|ornaments?|rings?|washers?|discs?|feet|legs?|pads?|trays?|bases?|backers?|backs?|tops?|dividers?|fillers?|shims?|templates?|stencils?|plaques?|nameplates?|keychains?|magnets?|hangers?|tiles?`;
 
 function toNum(s) {
@@ -48,6 +48,7 @@ export function parseRequest(text, MATERIALS) {
   else if (/acrylic|plexi|perspex|lucite/.test(t)) mat = /black/.test(t) ? 'acrylic-black' : /white/.test(t) ? 'acrylic-white' : 'acrylic-clear';
   else if (/\bacx\b|cabinet[- ]grade/.test(t)) mat = 'acx';
   else if (/poplar/.test(t)) mat = 'poplar-ply';
+  else if (/\bpine\b/.test(t)) mat = 'white-pine';
   else if (/utility/.test(t) && /baltic|birch|plywood|\bply\b/.test(t)) mat = 'baltic-birch-utility';
   else if (/baltic|birch|plywood|\bply\b/.test(t)) mat = 'baltic-birch';
   else if (/\bmdf\b/.test(t)) mat = 'mdf';
@@ -75,7 +76,7 @@ export function parseRequest(text, MATERIALS) {
   const figure = ['star', 'polygon', 'heart'].includes(found.shape);
 
   // Thickness: "1/4 thick", "1/4" birch", "6mm acrylic", "thickness 1/2"
-  const matWord = String.raw`(?:clear |black |white |cast |utility |clear face )?(?:acrylic|plexi\w*|baltic|birch|plywood|ply|mdf|acx|cabinet|poplar|pvc|palight|sintra|colou?r ?core|hdpe${Object.values(MATERIALS).filter((m) => m.custom).flatMap((m) => [m.name, m.short]).filter(Boolean).map((n) => '|' + n.toLowerCase().split(' ')[0].replace(/[^a-z0-9]/g, '')).filter((x) => x.length > 2).join('')})`;
+  const matWord = String.raw`(?:clear |black |white |cast |utility |clear face )?(?:acrylic|plexi\w*|baltic|birch|plywood|ply|mdf|acx|cabinet|poplar|pine|pvc|palight|sintra|colou?r ?core|hdpe${Object.values(MATERIALS).filter((m) => m.custom).flatMap((m) => [m.name, m.short]).filter(Boolean).map((n) => '|' + n.toLowerCase().split(' ')[0].replace(/[^a-z0-9]/g, '')).filter((x) => x.length > 2).join('')})`;
   let th = take(new RegExp(`(${NUM})(${UNIT})\\s*(?:-\\s*)?(?:thick(?:ness)?\\b)`, 'i'), thin)
     || take(new RegExp(`thick(?:ness)?(?: of| is|:)?\\s*(${NUM})(${UNIT})`, 'i'), thin)
     || take(new RegExp(`(${NUM})(${UNIT})\\s*(?:-\\s*)?(?=${matWord})`, 'i'), thin);

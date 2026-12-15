@@ -18,7 +18,7 @@
 //   /admin/file/<id>        an uploaded drawing, as the customer sent it
 //
 // Sign-in is one password (the ADMIN_PASSWORD secret), kept in a signed cookie for 30 days.
-import { MATERIALS, SHOP, LASER, ROUTER_BITS, describe, fmtFrac, fmtBit, vDepth, shown } from '../shop/pricing.js';
+import { MATERIALS, SHOP, LASER, ROUTER_BITS, describe, fmtFrac, fmtBit, vDepth, shown, stockSize } from '../shop/pricing.js';
 import { pricesPage, savePrices, addPage, saveAdd, removePage, saveRemove } from './prices.js';
 import { loadStock, saveStock, quarter } from './stock.js';
 import { usePricing } from './settings.js';
@@ -319,7 +319,8 @@ async function groupLayout(env, g, inv) {
     const tabs = !sh.laser && Math.max(geo.w, geo.h) < SHOP.tabsUnder;
     const second = !sh.laser && e.l.plan && e.l.plan.secondBit ? e.l.plan.secondBit : 0;
     // Plywood parts more than twice as long as they are wide don't turn: the grain runs along their length (Matt, 2026-12-06).
-    const grain = /plywood/i.test(MATERIALS[g.item.material].name) && Math.max(geo.w, geo.h) > 2 * Math.min(geo.w, geo.h);
+    // Solid wood (grain: true, the pine boards) too.
+    const grain = (MATERIALS[g.item.material].grain || /plywood/i.test(MATERIALS[g.item.material].name)) && Math.max(geo.w, geo.h) > 2 * Math.min(geo.w, geo.h);
     parts.push({ label: e.label, w: geo.w, h: geo.h, contours: geo.contours, qty: e.qty, gap: tabs ? SHOP.tabExtra : 0, tabs, second, grain, tight: !!e.l.item.tight });
   }
   const mat = g.item.material, fitOpts = { bit: sh.cutBit, keep: keeper(mat), side: offcutMin(mat).side };
@@ -391,7 +392,7 @@ async function stockPage(env, msg = '') {
     const free = tracked ? a.free ?? st.counts[k] : null;
     const out = tracked && free <= 0.001 && !(a.offcuts || []).some(([w, h]) => Math.min(w, h) >= 6);
     const state = !tracked ? '<span class="muted">Not tracked: always in stock</span>' : out ? `<span class="pill s-cancelled">Out of stock</span><div class="muted">${st.mode === 'block' ? 'Can’t be ordered' : 'Orders show 2–3 weeks'}</div>` : free <= 0.001 ? '<span class="pill s-hold">Offcuts only</span><div class="muted">Parts that fit a free offcut</div>' : free < 1 ? '<span class="pill s-hold">Low</span>' : '<span class="pill s-ready">In stock</span>';
-    return `<tr class="${!shown(m) || th.hidden ? 'off' : ''}"><td><b>${esc(m.name)}</b><div>${esc(th.label)}</div><div class="muted">${th.sheet ? `${th.sheet[0] / 12}′ × ${th.sheet[1] / 12}′` : '4′ × 8′'} sheets${th.laserSheet ? ` (laser: ${th.laserSheet[0] / 12}′ × ${th.laserSheet[1] / 12}′)` : ''}${th.hidden || !shown(m) ? ' · hidden on the quote page' : ''}</div></td>
+    return `<tr class="${!shown(m) || th.hidden ? 'off' : ''}"><td><b>${esc(m.name)}</b><div>${esc(th.label)}</div><div class="muted">${stockSize(th)}s${th.laserSheet ? ` (laser: ${th.laserSheet[0] / 12}′ × ${th.laserSheet[1] / 12}′)` : ''}${th.hidden || !shown(m) ? ' · hidden on the quote page' : ''}</div></td>
       <td><input type="text" inputmode="decimal" name="c:${esc(k)}" value="${tracked ? esc(st.counts[k]) : ''}" placeholder="not tracked" style="width:110px;text-align:right"></td>
       <td><span class="row" style="flex-wrap:nowrap">+ <input type="text" inputmode="decimal" name="r:${esc(k)}" value="" placeholder="0" style="width:70px;text-align:right"></span></td>
       <td class="mono">${need[k] ? `${need[k]} sheet${need[k] === 1 ? '' : 's'}` : '—'}</td>

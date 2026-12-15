@@ -135,7 +135,9 @@ export const MATERIALS = {
       // sheets: 1/4″ $51.52, 1/2″ $90.16, 3/4″ $121.44. Laser jobs are priced from 5x5 sheets only (Matt 2026-12-15): 1/4″
       // $31.63 (laserCost, laserSheet). 1/8″ is laser only (Matt 2026-12-15), from 5x5 at $18.98 a sheet.
       // Cost is the sheet price over 25 or 32 sq ft. 9 mm is still an estimate; 24 mm: $215 a sheet from Atlantic.
+      // 6 mm: priced the same as 1/4″, router and laser (Matt 2026-12-15).
       '0.118': { pf: 1.15, label: '3\u00a0mm (1/8″)', cost: 0.7592, maxW: 48, maxL: 60, lbPerSqFt: 0.4, laser: true, laserOnly: true, sheet: [60, 60] },
+      '0.236': { pf: 1.25, label: '6\u00a0mm', cost: 1.61, maxW: 48, maxL: 96, lbPerSqFt: 0.8, laser: true, laserCost: 1.2652, laserSheet: [60, 60] },
       '0.25':  { pf: 1.25, label: '6.35\u00a0mm (1/4″)', cost: 1.61, maxW: 48, maxL: 96, lbPerSqFt: 0.85, laser: true, laserCost: 1.2652, laserSheet: [60, 60] },
       '0.354': { pf: 1.25, label: '9\u00a0mm (3/8″)', cost: 2.6, maxW: 48, maxL: 96, lbPerSqFt: 1.2 },
       '0.472': { pf: 1.25, label: '12\u00a0mm (1/2″)', cost: 2.8175, maxW: 48, maxL: 96, lbPerSqFt: 1.6 },
@@ -171,6 +173,19 @@ export const MATERIALS = {
     thicknesses: {
       // 5x5 sheets, so parts up to 48″ × 60″. Priced at 80% of 12 mm Baltic birch (Matt, 2026-12-05).
       '0.472': { pf: 1.25, label: '12\u00a0mm (1/2″)', cost: 2.48, maxW: 48, maxL: 60, lbPerSqFt: 1.1, sheet: [60, 60] },   // sheet: the stock sheet's size [X, Y] for the weekly batch; every other stock is 48 × 96
+    },
+  },
+  'white-pine': {
+    name: 'Eastern white pine', short: 'White pine', group: 'Wood', lead: 'stock',
+    grain: true,   // solid wood: long parts keep the grain along their length in the weekly batch, like plywood
+    router: { ipm: 400, passes: [[0.5, 2], [1, 3]] },
+    blurb: 'Solid pine boards: light, soft, and easy to carve, for signs and for painted or stained parts. Cut from 11″-wide boards, so parts go up to 10″ wide. Router-cut only.',
+    edges: ['cut', 'sanded'], tones: ['#f2e0b8', '#ddc28e'],
+    thicknesses: {
+      // Boards 11″ × 8′, $2 a linear foot (Matt, 2026-12-15): $16 a board, $2 × 12/11 per sq ft. Parts up to 10″ wide (Matt),
+      // which keeps 1/2″ off each edge; 95″ long by the same rule. board: priced by the share of the board's width a part uses.
+      '0.5':  { pf: 1.25, label: '1/2″ (12.7\u00a0mm)', cost: 2.1818, maxW: 10, maxL: 95, lbPerSqFt: 1.1, sheet: [11, 96], board: true },
+      '0.75': { pf: 1.25, label: '3/4″ (19\u00a0mm)', cost: 2.1818, maxW: 10, maxL: 95, lbPerSqFt: 1.6, sheet: [11, 96], board: true },
     },
   },
   'mdf': {
@@ -557,7 +572,13 @@ export function priceItem(it, floor = true) {
   const [sw, sl] = th.sheet ? [Math.min(...th.sheet), Math.max(...th.sheet)] : [48, 96];
   const shortSide = Math.min(it.width, it.height), longSide = Math.max(it.width, it.height);
   let sqft = ((it.width + extra) * (it.height + extra)) / 144, waste = SHOP.waste, sheetUse = '';
-  if (it.process !== 'laser' && shortSide > sw - SHOP.fullWidthStrip) {
+  if (th.board) {
+    // Narrow boards (the 11″ pine): a part pays for its share of the board's width along its length: the whole width when
+    // only one fits across, half when two do, and so on, with 1/2″ kept off each edge as in the weekly batch.
+    const across = Math.max(1, Math.floor((sw - 1 + extra) / (shortSide + extra)));
+    sqft = (sw / across) * (longSide + extra) / 144;
+  }
+  else if (it.process !== 'laser' && shortSide > sw - SHOP.fullWidthStrip) {
     if (longSide > sl - SHOP.fullSheetStrip) { sqft = (sw * sl) / 144; sheetUse = 'sheet'; }
     else { sqft = (sw * Math.min(sl, longSide + extra)) / 144; sheetUse = 'width'; }
     waste = 0;
@@ -566,7 +587,7 @@ export function priceItem(it, floor = true) {
   const markup = sheetUse === 'sheet' ? SHOP.fullSheetMarkup : sheetUse === 'width' ? SHOP.fullWidthMarkup : markupFor(cost);
   let material = sqft * cost * (1 + waste) * markup;
   // A full-width part never pays more for material than a whole sheet would.
-  if (sheetUse === 'width') material = Math.min(material, (sw * sl) / 144 * cost * SHOP.fullSheetMarkup);
+  if (sheetUse === 'width' || th.board) material = Math.min(material, (sw * sl) / 144 * cost * SHOP.fullSheetMarkup);   // nor a board part more than the whole board
   // Machine time: every pass around every cut path, slower in hard or thick stock, plus pierces.
   let cutLen, pierces, setupFee;
   let featureMin = 0, carving = false;
@@ -759,6 +780,9 @@ function setPath(path, v) {
 // set, the sheet laser jobs are priced from (`laserSheet`, the 5x5 birch), where a thickness has one.
 export const stockSheet = (th, laser = false) => (laser && th.laserSheet) || th.sheet || [48, 96];
 export const sheetSqFt = (th, laser = false) => { const [a, b] = stockSheet(th, laser); return (a * b) / 144; };
+// The stock size in words for the admin pages: "4′ × 8′ sheet", "5′ × 5′ sheet", "11″ × 8′ board".
+const ftIn = (n) => (n % 12 ? `${n}″` : `${n / 12}′`);
+export const stockSize = (th, laser = false) => { const [a, b] = stockSheet(th, laser); return `${ftIn(a)} × ${ftIn(b)} ${th.board && !laser ? 'board' : 'sheet'}`; };
 // Cost per sq ft for a job on this machine: laser jobs use laserCost where a thickness has one (Baltic birch 1/8″ and 1/4″).
 export const costFor = (th, process) => (process === 'laser' && th.laserCost ? th.laserCost : th.cost);
 const fracLabel = (n) => (n >= 1 ? '1″' : fmtFrac(n));

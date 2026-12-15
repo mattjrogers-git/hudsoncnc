@@ -1,7 +1,7 @@
 // /admin/prices: every number the instant quote uses, on one page. Type a new sheet price when a quote comes in,
 // put a material on sale for a while, change the order minimum, and save. Changes go live on the quote page and at
 // checkout within a few seconds (worker/settings.js); shop/pricing.js keeps the defaults.
-import { MATERIALS, pricingFields, defaultValue, currentValue, sheetSqFt, saleKey, shopToday, activeSale, isBuiltIn, shown,
+import { MATERIALS, pricingFields, defaultValue, currentValue, sheetSqFt, stockSize, saleKey, shopToday, activeSale, isBuiltIn, shown,
   cleanMaterial, cleanThickness, materialKey, thicknessKey, MATERIAL_GROUPS, fmtFrac, EDGES } from '../shop/pricing.js';
 import { loadInventory } from './offcuts.js';
 import { loadSettings, saveSettings, usePricing } from './settings.js';
@@ -120,7 +120,7 @@ export async function pricesPage(env, url, msg = '', posted = null, errors = [])
       const ended = sl.off > 0 && sl.until && sl.until < today;
       const sqft = sheetSqFt(th);
       const added = !isBuiltIn(mk, tk);
-      return `<tr data-mat="${esc(mk)}" data-th="${esc(tk)}" class="${th.hidden ? 'off' : ''}"><td><b>${esc(th.label)}</b>${added && isBuiltIn(mk) ? ' <span class="pill s-ready">Added</span>' : ''}<div class="muted">${th.sheet ? `${th.sheet[0] / 12}′ × ${th.sheet[1] / 12}′` : '4′ × 8′'} sheet, ${r(sqft, 1)} sq ft, ${th.laserOnly ? 'laser only' : th.laser ? (th.laserSheet ? `router; laser from ${th.laserSheet[0] / 12}′ × ${th.laserSheet[1] / 12}′` : 'laser or router') : 'router only'}</div>
+      return `<tr data-mat="${esc(mk)}" data-th="${esc(tk)}" class="${th.hidden ? 'off' : ''}"><td><b>${esc(th.label)}</b>${added && isBuiltIn(mk) ? ' <span class="pill s-ready">Added</span>' : ''}<div class="muted">${stockSize(th)}, ${r(sqft, 1)} sq ft, ${th.laserOnly ? 'laser only' : th.laser ? (th.laserSheet ? `router; laser from ${th.laserSheet[0] / 12}′ × ${th.laserSheet[1] / 12}′` : 'laser or router') : 'router only'}</div>
         <div class="muted mono">${r(parseFloat(tk), 3)}″ actual · parts up to ${th.maxW}″ × ${th.maxL}″</div>
         ${showBox(`${mk}/${tk}`, !th.hidden, posted, 'On the quote page')}
         ${added && (isBuiltIn(mk) || Object.keys(m.thicknesses).length > 1) ? `<div><a class="muted" href="/admin/prices/remove?key=${encodeURIComponent(`${mk}/${tk}`)}">Remove…</a></div>` : ''}</td>
