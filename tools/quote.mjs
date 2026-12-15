@@ -127,5 +127,5 @@ if (cart.lines.length) {
   const w = P.SHOP.welcome;
   if (w && w.percent) console.log(`(First-time customers with ${w.code}: ${w.percent}% off at checkout.)`);
   console.log(`Lead time ${cart.lead.days.join('–')} days · weight ${cart.weightLb} lb`);
-  console.log(`Shipping: ${cart.shipping.map((s) => `${s.label} ${s.amount ? money(s.amount) : 'free'}`).join(' · ')}${cart.upsEnabled && cart.shipping.length < 2 ? ' (too big or heavy for the online boxes)' : ''}`);
+  console.log(`Shipping: ${cart.shipping.map((s) => `${s.label} ${s.amount ? money(s.amount) : 'free'}${s.box ? ` [box ${s.box.l}×${s.box.w}${s.box.h ? `×${s.box.h}` : ''}${s.box.packedLb ? `, ${s.box.packedLb} lb packed` : ''}; flat price, the site quotes live UPS/USPS by ZIP]` : ''}`).join(' · ')}${cart.upsEnabled && cart.shipping.length < 2 ? ' (too big or heavy for the online boxes)' : ''}`);
 }
