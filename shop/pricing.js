@@ -370,11 +370,11 @@ export const SHIPPING = {
   },
   // Live label prices (Matt, 2026-12-15): the cart asks for the customer's ZIP, and the server (worker/shiprate.js) asks
   // EasyPost for the label price of the chosen box from the shop to that ZIP. The cheaper of the services below is
-  // charged, plus the box's packing amount. Labels are still bought in Pirate Ship. Needs the EASYPOST_API_KEY secret
+  // charged, plus the box's packing amount. Labels are bought on the order page (worker/labels.js). Needs the EASYPOST_API_KEY secret
   // on the Worker; without it, or when EasyPost doesn't answer, the flat box prices above are used.
   live: {
     enabled: true,
-    from: { street1: '30 Crispell Lane', city: 'New Paltz', state: 'NY', zip: '12561', country: 'US' },
+    from: { street1: '30 Crispell Lane', city: 'New Paltz', state: 'NY', zip: '12561', country: 'US', phone: '845-384-2994', email: 'hudsonvalleycnc@gmail.com' },
     services: [
       { carrier: 'UPS', service: 'Ground', label: 'UPS Ground' },
       { carrier: 'USPS', service: 'GroundAdvantage', label: 'USPS Ground Advantage' },

@@ -2,7 +2,7 @@
 //
 // The cart sends the customer's ZIP; the server picks the box (pickBox in shop/pricing.js) and asks EasyPost for the label
 // price from the shop to that ZIP. The cheapest of SHIPPING.live.services is charged, plus the box's packing amount
-// (pickRate). Labels are still bought in Pirate Ship, so EasyPost is only asked for prices: nothing is bought there.
+// (pickRate). Nothing is bought here: labels are bought from the order page (worker/labels.js).
 //
 // Needs the Worker secret EASYPOST_API_KEY, with UPS turned on under EasyPost's carrier accounts (USPS is on by default).
 // Without the key, with SHIPPING.live.enabled off, or when EasyPost doesn't answer in time, quoteRate returns null and the

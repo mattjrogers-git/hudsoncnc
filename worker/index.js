@@ -270,6 +270,9 @@ async function webhook(request, env, url) {
   order.emailed = new Date().toISOString();
   order.paid = { amount: s.amount_total / 100, payment_intent: s.payment_intent, customer: s.customer_details || null };
   order.ship = shipAddress(s);
+  // The address in parts, for buying the label on the order page (worker/labels.js).
+  const sd = shipDetails(s);
+  if (sd && sd.address) order.shipTo = { name: sd.name || '', street1: sd.address.line1 || '', street2: sd.address.line2 || '', city: sd.address.city || '', state: sd.address.state || '', zip: sd.address.postal_code || '', phone: (s.customer_details && s.customer_details.phone) || '', email: (s.customer_details && s.customer_details.email) || '' };
   order.notes = (s.custom_fields || []).map((f) => f.text && f.text.value).filter(Boolean).join(' ');
   order.status = 'new';
   order.log = [{ at: order.emailed, text: `Paid ${money(s.amount_total / 100)}` }];
@@ -318,7 +321,7 @@ async function orderEmail(order, s, env, site) {
     '',
     `Customer: ${c.name || ''}`, `Email: ${c.email || ''}`, `Phone: ${c.phone || ''}`,
     order.delivery.id === 'pickup' ? 'PICKUP at the shop' : `SHIP by ${order.delivery.live ? order.delivery.live.label : 'UPS'} (customer paid ${money(order.delivery.amount)})`,
-    order.delivery.box ? `Pack in: ${boxSize(order.delivery.box)}, about ${Math.max(1, Math.ceil(order.delivery.box.packedLb || order.weightLb || 0))} lb packed. ${order.delivery.live ? `Buy the ${order.delivery.live.label} label in Pirate Ship (EasyPost priced it at ${money(order.delivery.live.rate)} to ZIP ${order.delivery.live.zip}, plus ${money(order.delivery.live.packing)} packing)` : 'Buy the UPS label in Pirate Ship'} and print it on the 4×6 label printer.` : null,
+    order.delivery.box ? `Pack in: ${boxSize(order.delivery.box)}, about ${Math.max(1, Math.ceil(order.delivery.box.packedLb || order.weightLb || 0))} lb packed. ${order.delivery.live ? `Paid for ${order.delivery.live.label} (EasyPost priced it at ${money(order.delivery.live.rate)} to ZIP ${order.delivery.live.zip}, plus ${money(order.delivery.live.packing)} packing)` : 'Charged the flat box price'}. Buy the label on the order page (Shipping label) and print it on the 4×6 label printer.` : null,
     order.delivery.flatFallback ? 'CHECK: EasyPost didn\'t answer at checkout, so shipping was charged at the flat box price. Check the label price before buying it.' : null,
     order.zipFlag ? `CHECK: shipping was priced to ZIP ${order.zipFlag.quoted}, but the address is ZIP ${order.zipFlag.address}. Check the label price before buying it.` : null,
     addr ? `Address:\n${addr}` : null,

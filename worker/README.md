@@ -17,7 +17,8 @@ The page works on GitHub Pages today, but without payment: at checkout it offers
 | `worker/nest.js` | Builds cut files: layers by cut type and pocket depth, sheet layouts, DXF, and part pictures. |
 | `src/pages/custom-cut.html` | The page itself (rebuild with `node src/build.js --repo .`). |
 | `worker/index.js` | Uploads, Stripe Checkout, the payment webhook, and the order email. |
-| `worker/shiprate.js` | Live shipping prices from EasyPost, to the customer's ZIP (see Live shipping prices below). |
+| `worker/shiprate.js` | Live shipping prices from EasyPost, to the customer's ZIP (see step 3 below). |
+| `worker/labels.js` | Buying, printing, and voiding EasyPost labels from an order's page (see step 3 below). |
 | `wrangler.jsonc` | Cloudflare settings: the storage bucket, email, and non-secret settings. |
 
 The server recalculates every price from `shop/pricing.js` and re-measures every uploaded drawing from the stored file, so nothing typed or changed in the browser can lower a price.
@@ -49,17 +50,18 @@ The server recalculates every price from `shop/pricing.js` and re-measures every
 
 Every push to `main` then redeploys the site automatically.
 
-### 3. Live shipping prices (EasyPost)
+### 3. Live shipping prices and labels (EasyPost)
 
-Matt, 2026-12-15: shipping is priced to the customer's ZIP instead of one flat price per box.
+Matt, 2026-12-15: shipping is priced to the customer's ZIP, and labels are bought from the order page.
 
-1. Make a free EasyPost account at easypost.com. Under **Carriers**, turn on **UPS** (USPS is on by default).
-2. Under **API Keys**, copy the **production** key.
-3. In the Worker's **Settings > Variables and secrets**, add a secret `EASYPOST_API_KEY` with that key. Nothing else changes.
+1. Make a free EasyPost account at easypost.com with **wallet carriers**. Under **Carriers**, make sure **UPS** is on (USPS is on by default). Skip shipment protection (EP Guard).
+2. Under **Billing**, add a payment method: labels are paid for from the EasyPost wallet.
+3. Under **API Keys**, copy the **production** key and the **test** key.
+4. In the Worker's **Settings > Variables and secrets**, add two secrets: `EASYPOST_API_KEY` (production key) and `EASYPOST_TEST_API_KEY` (test key, optional: lets the workers.dev test site buy test labels).
 
-How it works: when a customer picks shipping, the cart asks for their ZIP and `POST /api/ship-rate` asks EasyPost for the label price of the box (`pickBox`: size `l × w × h`, weight of the parts plus `tareLb`) from 30 Crispell Lane to that ZIP, priced as a home address. The cheaper of UPS Ground and USPS Ground Advantage is charged, plus the box's `packing` amount (`SHIPPING.live` and `pickRate` in `shop/pricing.js`). Checkout prices it again on the server. EasyPost is only asked for prices; labels are still bought in Pirate Ship, and the order email and order page say which service was quoted and what EasyPost priced it at. If the address entered at checkout has a different ZIP, the email and order page flag it.
+Prices: when a customer picks shipping, the cart asks for their ZIP and `POST /api/ship-rate` asks EasyPost for the label price of the box (`pickBox`: size `l × w × h`, weight of the parts plus `tareLb`) from 30 Crispell Lane to that ZIP, priced as a home address. The cheaper of UPS Ground and USPS Ground Advantage is charged, plus the box's `packing` amount (`SHIPPING.live` and `pickRate` in `shop/pricing.js`, `worker/shiprate.js`). Checkout prices it again on the server. If the address entered at checkout has a different ZIP, the order email and order page flag it. Without the key, with **Live label prices from EasyPost** off on the Prices page, or when EasyPost doesn't answer within a few seconds, the flat box prices are used (and flagged). Box depths, box weights, and packing amounts are on the Prices page under Shipping.
 
-Without the secret, with **Live label prices from EasyPost** off on the Prices page, or when EasyPost doesn't answer within a few seconds, the flat box prices are used (the order email flags that too). Box depths, box weights, and packing amounts are on the Prices page under Shipping.
+Labels (`worker/labels.js`): each shipping order's page has a **Shipping label** card. Fix the packed weight (and box or address if needed), press **Get label prices**, pick a rate (the service the customer paid for is picked), and **Buy label**. The order gets the tracking number and moves to Shipped; **Print label (4×6)** prints it at actual size on the label printer. **Void label** asks EasyPost for a refund (USPS within 30 days, UPS within 90, only if it hasn't been scanned) and moves the order back to Cut. Real labels are bought only on hudsoncnc.com; the test site uses the test key or buys nothing. Labels can also be bought from a Claude chat with the EasyPost connector.
 
 ## Running orders: /admin
 
