@@ -270,6 +270,7 @@ async function webhook(request, env, url) {
   order.emailed = new Date().toISOString();
   order.paid = { amount: s.amount_total / 100, payment_intent: s.payment_intent, customer: s.customer_details || null };
   order.ship = shipAddress(s);
+  order.livemode = typeof event.livemode === 'boolean' ? event.livemode : !!s.livemode;   // test orders only get test labels
   // The address in parts, for buying the label on the order page (worker/labels.js).
   const sd = shipDetails(s);
   if (sd && sd.address) order.shipTo = { name: sd.name || '', street1: sd.address.line1 || '', street2: sd.address.line2 || '', city: sd.address.city || '', state: sd.address.state || '', zip: sd.address.postal_code || '', phone: (s.customer_details && s.customer_details.phone) || '', email: (s.customer_details && s.customer_details.email) || '' };

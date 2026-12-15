@@ -8,8 +8,10 @@
 //   4. Void label: asks EasyPost for a refund (POST /v2/shipments/:id/refund). USPS within 30 days, UPS within 90, and
 //      only if the carrier hasn't scanned it. The order goes back to Cut, ready to ship.
 //
-// Real labels are bought only on hudsoncnc.com, with the EASYPOST_API_KEY secret. The workers.dev test site buys test
-// labels with EASYPOST_TEST_API_KEY, and none without it, so a test order can never buy a real label.
+// The order decides the key: an order paid in Stripe test mode (order.livemode false) only ever gets test labels, with
+// EASYPOST_TEST_API_KEY; a live order gets real labels, with EASYPOST_API_KEY. The test site and hudsoncnc.com share the
+// same orders, so this, not the address the page is open on, is what keeps test orders from buying real labels.
+// Orders paid before livemode was kept: real labels on hudsoncnc.com only, test labels on the test site.
 import { SHIPPING } from '../shop/pricing.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -17,9 +19,12 @@ const money = (n) => '$' + (+n || 0).toFixed(2);
 const num = (v, lo, hi) => { const n = parseFloat(v); return Number.isFinite(n) && n >= lo && n <= hi ? n : null; };
 const DRAFT_HOURS = 24;
 
-export function labelKey(env, url) {
-  if (/(^|\.)hudsoncnc\.com$/i.test(url.hostname)) return env.EASYPOST_API_KEY ? { key: env.EASYPOST_API_KEY, test: false } : null;
-  return env.EASYPOST_TEST_API_KEY ? { key: env.EASYPOST_TEST_API_KEY, test: true } : null;
+export function labelKey(env, url, o) {
+  const real = env.EASYPOST_API_KEY ? { key: env.EASYPOST_API_KEY, test: false } : null;
+  const test = env.EASYPOST_TEST_API_KEY ? { key: env.EASYPOST_TEST_API_KEY, test: true } : null;
+  if (o && o.livemode === false) return test;
+  if (o && o.livemode === true) return real;
+  return /(^|\.)hudsoncnc\.com$/i.test(url.hostname) ? real : test;
 }
 
 async function easypost(env, key, method, path, body) {
@@ -58,7 +63,7 @@ export function shipTo(o) {
 // ---------- the card on the order page ----------
 export function labelCard(o, env, url) {
   if (!o.delivery || o.delivery.id === 'pickup') return '';
-  const key = labelKey(env, url), base = `/admin/order/${o.ref}/label`;
+  const key = labelKey(env, url, o), base = `/admin/order/${o.ref}/label`;
   const head = '<div class="card noprint" id="label"><h2 style="margin-top:0">Shipping label</h2>';
   const old = (o.oldLabels || []).map((l) => `<div class="muted">Voided: ${esc(l.label)} ${money(l.rate)}, tracking ${esc(l.tracking)} (refund ${esc(l.refund || 'asked')}, ${esc((l.voidedAt || '').slice(0, 10))})</div>`).join('');
   if (o.label) {
@@ -70,8 +75,10 @@ export function labelCard(o, env, url) {
       <form method="post" action="${base}" onsubmit="return confirm('Void this label and ask EasyPost for a refund? Only do this if the package hasn\\'t been handed to the carrier.')"><input type="hidden" name="act" value="void"><button class="light">Void label</button></form></div>${old}</div>`;
   }
   if (!key) {
-    const live = /(^|\.)hudsoncnc\.com$/i.test(url.hostname);
-    return `${head}<p class="sub">${live ? 'Add the EASYPOST_API_KEY secret to the Worker to buy labels here (worker/README.md).' : 'Real labels are bought only on hudsoncnc.com. Add EASYPOST_TEST_API_KEY to buy test labels on this test site.'}</p>${old}</div>`;
+    const why = o.livemode === false ? 'This is a Stripe test order, so it can only get a test label: add the EASYPOST_TEST_API_KEY secret.'
+      : o.livemode === true || /(^|\.)hudsoncnc\.com$/i.test(url.hostname) ? 'Add the EASYPOST_API_KEY secret to the Worker to buy labels here (worker/README.md).'
+      : 'Real labels are bought only on hudsoncnc.com. Add EASYPOST_TEST_API_KEY to buy test labels on this test site.';
+    return `${head}<p class="sub">${why}</p>${old}</div>`;
   }
   const t = o.labelDraft && o.labelDraft.form ? o.labelDraft.form : { ...shipTo(o), ...parcelOf(o) };
   const f = (name, label, val, attrs = '') => `<label>${label}<input type="text" name="${name}" value="${esc(val ?? '')}" ${attrs}></label>`;
@@ -106,8 +113,8 @@ function parcelOf(o) {
 export async function labelPost(request, env, url, o) {
   const form = await request.formData();
   const act = String(form.get('act') || '');
-  const key = labelKey(env, url);
-  if (!key) return 'Labels need the EasyPost key on this site.';
+  const key = labelKey(env, url, o);
+  if (!key) return 'Labels need the EasyPost key for this order.';
   const now = new Date().toISOString();
   const s = SHIPPING.live.from;
 
