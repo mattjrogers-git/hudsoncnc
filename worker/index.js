@@ -2,6 +2,7 @@
 // Cloudflare serves every page and image of the site as static files; this Worker only answers /api/*.
 //
 //   POST /api/upload          store an uploaded SVG or DXF in R2, after checking it can be measured
+//   POST /api/ship-rate       a live shipping price to the customer's ZIP from EasyPost (worker/shiprate.js)
 //   POST /api/checkout        re-price the order from shop/pricing.js and open a Stripe Checkout page
 //   POST /api/stripe-webhook  when a payment completes, email the shop the order and its drawings
 //   GET  /api/file/:id        a signed download link for an uploaded drawing (used in the order email)
@@ -10,10 +11,11 @@
 //
 // Setup is in worker/README.md.
 import { EmailMessage } from 'cloudflare:email';
-import { priceCart, SHOP, MATERIALS, LEAD, fmtBit } from '../shop/pricing.js';
+import { priceCart, withLiveRate, SHOP, MATERIALS, LEAD, fmtBit } from '../shop/pricing.js';
 import { parseDrawing, measure } from '../shop/drawing.js';
 import { admin, refreshStock } from './admin.js';
 import { usePricing, publicSettings } from './settings.js';
+import { liveOn, cleanZip, quoteRate } from './shiprate.js';
 
 const MAX_UPLOAD = 5 * 1024 * 1024;
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
@@ -26,7 +28,8 @@ export default {
     try {
       // Prices changed on the admin page apply to everything below (quote page, checkout, and the batch pages).
       if (p.startsWith('/api/') || p === '/admin' || p.startsWith('/admin/')) await usePricing(env).catch((e) => console.log('pricing settings', e && e.message));
-      if (p === '/api/pricing' && request.method === 'GET') return new Response(JSON.stringify(publicSettings(await usePricing(env))), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+      if (p === '/api/pricing' && request.method === 'GET') return new Response(JSON.stringify({ ...publicSettings(await usePricing(env)), liveShipping: liveOn(env) }), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+      if (p === '/api/ship-rate' && request.method === 'POST') return await shipRate(request, env);
       if (p === '/api/upload' && request.method === 'POST') return await upload(request, env);
       if (p === '/api/checkout' && request.method === 'POST') return await checkout(request, env, url);
       if (p === '/api/stripe-webhook' && request.method === 'POST') return await webhook(request, env, url);
@@ -84,6 +87,26 @@ async function remeasure(items, env) {
 // A short order number for people: HV-261205-1A2F (date and the start of the order's id).
 const orderNumber = (ref) => `HV-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${ref.slice(0, 4).toUpperCase()}`;
 
+// ---------- live shipping price ----------
+// The cart sends its parts and the customer's ZIP. The answer is the live price for the box these parts go in,
+// or { ok: false } (no box fits) or { ok: false, fallback } (EasyPost didn't answer: the flat box price stands).
+async function shipRate(request, env) {
+  let body;
+  try { body = await request.json(); } catch { return json({ error: 'Bad request.' }, 400); }
+  const zip = cleanZip(body && body.zip);
+  if (!zip) return json({ error: 'Enter a 5-digit ZIP code.' }, 400);
+  let items;
+  try { items = await remeasure(body && body.items, env); } catch { return json({ error: 'One of your drawings is missing. Remove it and upload it again.' }, 400); }
+  const cart = priceCart(items);
+  const ups = cart.shipping.find((s) => s.id === 'ups');
+  if (!ups) return json({ ok: false });
+  if (!liveOn(env)) return json({ ok: false, fallback: true, amount: ups.amount });
+  const q = await quoteRate(env, ups.box, zip);
+  if (!q) return json({ ok: false, fallback: true, amount: ups.amount });
+  const way = withLiveRate(cart, q).shipping.find((s) => s.id === 'ups');
+  return json({ ok: true, zip, box: ups.box, way: { label: way.label, amount: way.amount, days: way.days, live: way.live } });
+}
+
 // ---------- checkout ----------
 async function checkout(request, env, url) {
   if (!stripeKey(env, url)) return json({ error: 'not_configured' }, 503);
@@ -94,8 +117,18 @@ async function checkout(request, env, url) {
   const cart = priceCart(items);
   if (cart.errors.length) return json({ error: cart.errors.join(' ') }, 400);
   if (!cart.lines.length) return json({ error: 'Your order is empty.' }, 400);
+  // Shipping is priced live to the customer's ZIP when EasyPost is set up (worker/shiprate.js), else the flat box price.
+  const zip = cleanZip(body && body.zip);
+  const upsWay = cart.shipping.find((s) => s.id === 'ups');
+  let flatFallback = false;
+  if (body && body.delivery === 'ups' && upsWay && liveOn(env)) {
+    if (!zip) return json({ error: 'Enter your ZIP code to get a shipping price.' }, 400);
+    const q = await quoteRate(env, upsWay.box, zip);
+    if (q) withLiveRate(cart, q); else flatFallback = true;
+  }
   const way = cart.shipping.find((s) => s.id === (body && body.delivery));
   if (!way) return json({ error: 'Pick pickup or shipping.' }, 400);
+  if (flatFallback) way.flatFallback = true;
 
   const site = siteUrl(env, url);
   const ref = crypto.randomUUID();
@@ -146,6 +179,7 @@ async function checkout(request, env, url) {
   }
   f.append('metadata[order_ref]', ref);
   f.append('metadata[delivery]', way.id);
+  if (way.live) f.append('metadata[ship_zip]', way.live.zip);
   f.append('metadata[lead]', cart.lead === LEAD.order ? 'order' : 'stock');
   const sr = `shipping_options[0][shipping_rate_data]`;
   f.append(`${sr}[type]`, 'fixed_amount');
@@ -226,6 +260,9 @@ async function webhook(request, env, url) {
     await env.FILES.put(key, JSON.stringify({ last: ref, count: ((prior && (await prior.json()).count) || 0) + 1 }));
   }
   order.discount = discount / 100;
+  // Shipping was priced to the ZIP typed in the cart; flag it when the address given at checkout is somewhere else.
+  const shipZip = cleanZip(shipDetails(s) && shipDetails(s).address && shipDetails(s).address.postal_code);
+  if (order.delivery && order.delivery.live && shipZip && shipZip !== order.delivery.live.zip) order.zipFlag = { quoted: order.delivery.live.zip, address: shipZip };
   const mail = await orderEmail(order, s, env, site);
   if (env.MAILER && env.ORDER_TO && env.ORDER_FROM) {
     await env.MAILER.send(new EmailMessage(env.ORDER_FROM, env.ORDER_TO, mail));
@@ -243,8 +280,11 @@ async function webhook(request, env, url) {
 }
 
 // A plain-text order email with the drawings attached and signed download links.
+const shipDetails = (s) => (s.collected_information && s.collected_information.shipping_details) || s.shipping_details || null;
+// "Medium box (24″ × 24″ × 4″)"
+export const boxSize = (b) => `${b.name} (${b.l}″ × ${b.w}″${b.h ? ` × ${b.h}″` : ''})`;
 function shipAddress(s) {
-  const ship = (s.collected_information && s.collected_information.shipping_details) || s.shipping_details || null;
+  const ship = shipDetails(s);
   return ship && ship.address ? [ship.name, ship.address.line1, ship.address.line2, `${ship.address.city}, ${ship.address.state} ${ship.address.postal_code}`].filter(Boolean).join('\n') : '';
 }
 async function orderEmail(order, s, env, site) {
@@ -277,8 +317,10 @@ async function orderEmail(order, s, env, site) {
     `Order page: ${site}/admin/order/${order.ref}`,
     '',
     `Customer: ${c.name || ''}`, `Email: ${c.email || ''}`, `Phone: ${c.phone || ''}`,
-    order.delivery.id === 'pickup' ? 'PICKUP at the shop' : `SHIP by UPS (customer paid ${money(order.delivery.amount)})`,
-    order.delivery.box ? `Pack in: ${order.delivery.box.name} (${order.delivery.box.l}″ × ${order.delivery.box.w}″), about ${Math.max(1, Math.ceil(order.weightLb || 0))} lb. Buy the UPS label in Pirate Ship and print it on the 4×6 label printer.` : null,
+    order.delivery.id === 'pickup' ? 'PICKUP at the shop' : `SHIP by ${order.delivery.live ? order.delivery.live.label : 'UPS'} (customer paid ${money(order.delivery.amount)})`,
+    order.delivery.box ? `Pack in: ${boxSize(order.delivery.box)}, about ${Math.max(1, Math.ceil(order.delivery.box.packedLb || order.weightLb || 0))} lb packed. ${order.delivery.live ? `Buy the ${order.delivery.live.label} label in Pirate Ship (EasyPost priced it at ${money(order.delivery.live.rate)} to ZIP ${order.delivery.live.zip}, plus ${money(order.delivery.live.packing)} packing)` : 'Buy the UPS label in Pirate Ship'} and print it on the 4×6 label printer.` : null,
+    order.delivery.flatFallback ? 'CHECK: EasyPost didn\'t answer at checkout, so shipping was charged at the flat box price. Check the label price before buying it.' : null,
+    order.zipFlag ? `CHECK: shipping was priced to ZIP ${order.zipFlag.quoted}, but the address is ZIP ${order.zipFlag.address}. Check the label price before buying it.` : null,
     addr ? `Address:\n${addr}` : null,
     `Lead time promised: ${order.lead.text}`,
     notes ? `Customer notes: ${notes}` : null,

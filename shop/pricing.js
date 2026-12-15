@@ -354,17 +354,31 @@ export const SHIPPING = {
   ups: {
     enabled: true,           // set to false to offer only pickup
     label: 'Shipping',
-    perLb: 0.6,
+    perLb: 0.6,              // flat rates only: per pound on top of the box price
     maxLb: 50,
-    // Four box sizes. Each holds parts up to l x w lying flat; price is a flat rate for that box
-    // (estimates: compare against real labels in Pirate Ship and adjust). The smallest box that fits is used.
+    // Four box sizes. Each holds parts up to l x w lying flat, h deep. The smallest box that fits is used.
+    //   h, tareLb: inside depth and the weight of the box and packing, for live label prices (Matt, 2026-12-15)
+    //   packing:   added to the live label price for the box and packing (Matt, 2026-12-15)
+    //   price:     the flat rate (plus perLb) used when live prices are off or EasyPost doesn't answer
     boxes: [
-      { name: 'Mailer', l: 12, w: 9, price: 9, maxLb: 5 },         // padded flat mailer, USPS Ground Advantage
-      { name: 'Small box', l: 18, w: 12, price: 15, maxLb: 20 },
-      { name: 'Medium box', l: 24, w: 24, price: 26, maxLb: 40 },
-      { name: 'Large box', l: 36, w: 24, price: 42, maxLb: 50 },
+      { name: 'Mailer', l: 12, w: 9, h: 1, tareLb: 0.25, packing: 2, price: 9, maxLb: 5 },         // padded flat mailer
+      { name: 'Small box', l: 18, w: 12, h: 4, tareLb: 1, packing: 4, price: 15, maxLb: 20 },
+      { name: 'Medium box', l: 24, w: 24, h: 4, tareLb: 2, packing: 6, price: 26, maxLb: 40 },
+      { name: 'Large box', l: 36, w: 24, h: 4, tareLb: 3, packing: 10, price: 42, maxLb: 50 },
     ],
-    days: [2, 5],            // UPS transit days, added to the lead time ("then 2–5 days to ship")
+    days: [2, 5],            // transit days for flat rates, added to the lead time ("then 2–5 days to ship")
+  },
+  // Live label prices (Matt, 2026-12-15): the cart asks for the customer's ZIP, and the server (worker/shiprate.js) asks
+  // EasyPost for the label price of the chosen box from the shop to that ZIP. The cheaper of the services below is
+  // charged, plus the box's packing amount. Labels are still bought in Pirate Ship. Needs the EASYPOST_API_KEY secret
+  // on the Worker; without it, or when EasyPost doesn't answer, the flat box prices above are used.
+  live: {
+    enabled: true,
+    from: { street1: '30 Crispell Lane', city: 'New Paltz', state: 'NY', zip: '12561', country: 'US' },
+    services: [
+      { carrier: 'UPS', service: 'Ground', label: 'UPS Ground' },
+      { carrier: 'USPS', service: 'GroundAdvantage', label: 'USPS Ground Advantage' },
+    ],
   },
 };
 
@@ -645,13 +659,41 @@ export function describe(it) {
   return bits.join(', ');
 }
 
-// The box UPS would use for these parts, or null if they can't ship.
+// The box these parts ship in, or null if they can't ship. packedLb (parts plus the box) is what live prices are quoted on.
 export function pickBox(lines) {
   const ups = SHIPPING.ups;
   const weight = lines.reduce((s, l) => s + l.weightLb, 0);
   if (!lines.length || weight > ups.maxLb) return null;
   const box = ups.boxes.find((b) => weight <= (b.maxLb || ups.maxLb) && lines.every((l) => Math.max(l.item.width, l.item.height) <= b.l && Math.min(l.item.width, l.item.height) <= b.w));
-  return box ? { ...box, amount: round2(box.price + ups.perLb * Math.ceil(weight)) } : null;
+  return box ? { ...box, packedLb: round2(weight + (box.tareLb || 0)), amount: round2(box.price + ups.perLb * Math.ceil(weight)) } : null;
+}
+
+// From EasyPost's rates for one box, the cheapest of SHIPPING.live.services, plus the box's packing amount.
+// EasyPost names its own UPS account "UPSDAP", so carriers match by how their name starts.
+export function pickRate(rates, box) {
+  let best = null;
+  for (const r of Array.isArray(rates) ? rates : []) {
+    const carrier = String((r && r.carrier) || '').toUpperCase();
+    const svc = SHIPPING.live.services.find((w) => carrier.startsWith(w.carrier.toUpperCase()) && r.service === w.service);
+    const amt = parseFloat(r && r.rate);
+    if (!svc || !(amt > 0) || (r.currency && r.currency !== 'USD')) continue;
+    const d = Number(r.delivery_days);
+    if (!best || amt < best.rate) best = { carrier: svc.carrier, service: svc.service, label: svc.label, rate: round2(amt), deliveryDays: Number.isFinite(d) && d > 0 ? d : null };
+  }
+  if (!best) return null;
+  const packing = round2((box && box.packing) || 0);
+  return { ...best, packing, amount: round2(best.rate + packing) };
+}
+
+// Swap the flat shipping rate in a priced cart for a live quote from pickRate (plus zip). Returns the cart.
+export function withLiveRate(cart, q) {
+  const i = cart.shipping.findIndex((s) => s.id === 'ups');
+  if (i < 0 || !q || !(q.amount > 0)) return cart;
+  const s = cart.shipping[i], d = q.deliveryDays;
+  cart.shipping[i] = { ...s, label: `${q.label} (${s.box.name.toLowerCase()})`, amount: q.amount,
+    live: { carrier: q.carrier, service: q.service, label: q.label, rate: q.rate, packing: q.packing, zip: q.zip || '' },
+    days: d ? [cart.lead.days[0] + d, cart.lead.days[1] + d] : s.days };
+  return cart;
 }
 
 // True when a part pays the one-time drawing fee (see SHOP.drawingFeeFor). Uploaded drawings never do.
@@ -690,7 +732,7 @@ export function priceCart(rawItems) {
     { id: 'pickup', label: SHIPPING.pickup.label, amount: 0, days: lead.days },
   ];
   const box = SHIPPING.ups.enabled ? pickBox(lines) : null;
-  if (box) shipping.push({ id: 'ups', label: `${SHIPPING.ups.label} (${box.name.toLowerCase()})`, amount: box.amount, box: { name: box.name, l: box.l, w: box.w }, days: [lead.days[0] + SHIPPING.ups.days[0], lead.days[1] + SHIPPING.ups.days[1]] });
+  if (box) shipping.push({ id: 'ups', label: `${SHIPPING.ups.label} (${box.name.toLowerCase()})`, amount: box.amount, box: { name: box.name, l: box.l, w: box.w, h: box.h, packedLb: box.packedLb, packing: box.packing }, days: [lead.days[0] + SHIPPING.ups.days[0], lead.days[1] + SHIPPING.ups.days[1]] });
   return { lines, errors, subtotal, weightLb: round2(weight), lead, shipping, upsEnabled: SHIPPING.ups.enabled, partsTotal, drawings, drawingFee, minimumCharge, belowMinimum: false };
 }
 
@@ -766,11 +808,15 @@ export function pricingFields() {
   for (const [k, e] of Object.entries(EDGES)) if (e.perIn) add(g5, `EDGES/${k}/perIn`, `${e.label} edges, per inch of edge (1/4″ stock)`, 'money', 'claude', 'Thicker stock costs more in proportion.');
   const g6 = 'Shipping';
   add(g6, 'SHIPPING/ups/enabled', 'Offer shipping', 'bool', 'matt', 'Off = pickup only.');
-  add(g6, 'SHIPPING/ups/perLb', 'Per pound, on top of the box', 'money', 'claude');
+  add(g6, 'SHIPPING/live/enabled', 'Live label prices from EasyPost', 'bool', 'matt', 'Cheaper of UPS Ground and USPS Ground Advantage to the customer’s ZIP, plus packing. Needs the EASYPOST_API_KEY secret. Off = the flat box prices below.');
+  add(g6, 'SHIPPING/ups/perLb', 'Flat rates: per pound, on top of the box', 'money', 'claude');
   add(g6, 'SHIPPING/ups/maxLb', 'Heaviest order we ship (lb)', 'num', 'claude');
   SHIPPING.ups.boxes.forEach((b, i) => {
-    add(g6, `SHIPPING/ups/boxes/${i}/price`, `${b.name} (${b.l}″ × ${b.w}″)`, 'money', 'claude', 'Flat rate. Compare with real Pirate Ship labels.');
+    add(g6, `SHIPPING/ups/boxes/${i}/packing`, `${b.name}: packing on top of the live label price`, 'money', 'matt');
+    add(g6, `SHIPPING/ups/boxes/${i}/price`, `${b.name} (${b.l}″ × ${b.w}″): flat rate`, 'money', 'claude', 'Used when live prices are off or EasyPost doesn’t answer.');
     add(g6, `SHIPPING/ups/boxes/${i}/maxLb`, `${b.name}: up to (lb)`, 'num', 'claude');
+    add(g6, `SHIPPING/ups/boxes/${i}/h`, `${b.name}: depth (inches)`, 'num', 'matt', 'For live prices.');
+    add(g6, `SHIPPING/ups/boxes/${i}/tareLb`, `${b.name}: box and packing weight (lb)`, 'num', 'matt', 'Added to the parts’ weight for live prices.');
   });
   // Materials: one block each.
   for (const [mk, m] of Object.entries(MATERIALS)) {

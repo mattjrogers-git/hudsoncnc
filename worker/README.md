@@ -17,6 +17,7 @@ The page works on GitHub Pages today, but without payment: at checkout it offers
 | `worker/nest.js` | Builds cut files: layers by cut type and pocket depth, sheet layouts, DXF, and part pictures. |
 | `src/pages/custom-cut.html` | The page itself (rebuild with `node src/build.js --repo .`). |
 | `worker/index.js` | Uploads, Stripe Checkout, the payment webhook, and the order email. |
+| `worker/shiprate.js` | Live shipping prices from EasyPost, to the customer's ZIP (see Live shipping prices below). |
 | `wrangler.jsonc` | Cloudflare settings: the storage bucket, email, and non-secret settings. |
 
 The server recalculates every price from `shop/pricing.js` and re-measures every uploaded drawing from the stored file, so nothing typed or changed in the browser can lower a price.
@@ -47,6 +48,18 @@ The server recalculates every price from `shop/pricing.js` and re-measures every
 8. Live mode: in Stripe live mode, add a webhook to `https://hudsoncnc.com/api/stripe-webhook` (same two events). Add two more secrets: `STRIPE_LIVE_SECRET_KEY` (the live `sk_live_…` key) and `STRIPE_LIVE_WEBHOOK_SECRET` (that webhook's signing secret). Keep `STRIPE_SECRET_KEY` and `STRIPE_WEBHOOK_SECRET` as the test ones: checkouts on hudsoncnc.com use the live key, and the workers.dev test site keeps using test mode.
 
 Every push to `main` then redeploys the site automatically.
+
+### 3. Live shipping prices (EasyPost)
+
+Matt, 2026-12-15: shipping is priced to the customer's ZIP instead of one flat price per box.
+
+1. Make a free EasyPost account at easypost.com. Under **Carriers**, turn on **UPS** (USPS is on by default).
+2. Under **API Keys**, copy the **production** key.
+3. In the Worker's **Settings > Variables and secrets**, add a secret `EASYPOST_API_KEY` with that key. Nothing else changes.
+
+How it works: when a customer picks shipping, the cart asks for their ZIP and `POST /api/ship-rate` asks EasyPost for the label price of the box (`pickBox`: size `l × w × h`, weight of the parts plus `tareLb`) from 30 Crispell Lane to that ZIP, priced as a home address. The cheaper of UPS Ground and USPS Ground Advantage is charged, plus the box's `packing` amount (`SHIPPING.live` and `pickRate` in `shop/pricing.js`). Checkout prices it again on the server. EasyPost is only asked for prices; labels are still bought in Pirate Ship, and the order email and order page say which service was quoted and what EasyPost priced it at. If the address entered at checkout has a different ZIP, the email and order page flag it.
+
+Without the secret, with **Live label prices from EasyPost** off on the Prices page, or when EasyPost doesn't answer within a few seconds, the flat box prices are used (the order email flags that too). Box depths, box weights, and packing amounts are on the Prices page under Shipping.
 
 ## Running orders: /admin
 

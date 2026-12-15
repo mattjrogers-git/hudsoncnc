@@ -13,7 +13,9 @@ import { parseRequest } from './describe.js';
 
 // Prices changed on the shop's admin page (sheet costs, sales, and the rest). The server checks out with the same
 // numbers. If they can't be loaded, the page prices from the defaults in pricing.js and checkout still re-prices.
-await fetchSettings();
+const SETTINGS = await fetchSettings();
+// Live shipping prices (worker/shiprate.js): on when the server says EasyPost is set up. Otherwise the flat box prices.
+const LIVE = !!(SETTINGS && SETTINGS.liveShipping);
 
 const $ = (id) => document.getElementById(id);
 const saleDate = (d) => new Date(d + 'T12:00:00').toLocaleDateString('en-US', { month: 'long', day: 'numeric' });
@@ -33,6 +35,12 @@ try { cart = JSON.parse(localStorage.getItem(KEY) || '[]').filter((x) => { const
 const WAY_KEY = 'hvcnc-way';
 let way = 'pickup', wayUsed = 'pickup';
 try { way = localStorage.getItem(WAY_KEY) || 'pickup'; } catch {}
+// The customer's ZIP for live shipping prices, kept with the cart too. shipQ is the last price asked for:
+// key = what it was priced on (box, packed weight, ZIP), so a changed cart or ZIP asks again.
+const ZIP_KEY = 'hvcnc-zip';
+let zip = '';
+try { zip = (localStorage.getItem(ZIP_KEY) || '').replace(/\D/g, '').slice(0, 5); } catch {}
+let shipQ = { key: '', status: 'idle', way: null, error: '' };
 
 // ---------- controls ----------
 const radio = (name, value, checked, inner, cls = '') => `<label class="${cls}"><input type="radio" name="${name}" value="${value}"${checked ? ' checked' : ''}>${inner}</label>`;
@@ -426,14 +434,32 @@ function renderCart() {
   });
   $('cart-empty').hidden = c.lines.length > 0;
 
+  // Live shipping: price the box to the customer's ZIP (askRate). Until there's a price, shipping shows as pending.
+  const ups = c.shipping.find((s) => s.id === 'ups');
+  const zipOk = /^\d{5}$/.test(zip);
+  if (LIVE && ups) {
+    const key = `${ups.box.name}|${ups.box.packedLb}|${zip}`;
+    if (zipOk && shipQ.key !== key) askRate(key);
+    if (shipQ.key === key && shipQ.status === 'ok') Object.assign(ups, shipQ.way);
+    else if (!(shipQ.key === key && shipQ.status === 'fail')) ups.pending = true;
+  }
   // Keep the saved choice when it still applies; fall back to pickup for this render only, so a cart
   // that's still loading or briefly too big to ship doesn't erase it.
   const wayNow = wayUsed = c.shipping.find((s) => s.id === way) ? way : 'pickup';
-  const note = { pickup: 'We email you when it’s ready.', ups: `About ${Math.max(1, Math.ceil(c.weightLb))} lb, packed flat.` };
+  const lb = Math.max(1, Math.ceil((ups && ups.box.packedLb) || c.weightLb));
+  const note = { pickup: 'We email you when it’s ready.',
+    ups: !LIVE || !ups ? `About ${lb} lb, packed flat.` : ups.pending ? (zipOk ? 'Getting the label price…' : 'Enter your ZIP code below for the price.') : `About ${lb} lb packed${ups.live ? `, to ${ups.live.zip}` : ''}.` };
   const ways = c.shipping.slice();
-  if (c.upsEnabled && c.lines.length && !c.shipping.find((s) => s.id === 'ups')) ways.push({ id: 'ups', label: 'Shipping', off: true });
-  $('ways').innerHTML = ways.map((s) => `<label class="${s.off ? 'off' : ''}"><input type="radio" name="way" value="${s.id}"${s.id === wayNow ? ' checked' : ''}${s.off ? ' disabled' : ''}><b>${esc(s.label)}</b><em>${s.off ? '–' : s.amount ? money(s.amount) : 'Free'}</em><small>${s.off ? 'Parts over 36″ × 24″ or orders over 50 lb are pickup only, or ask us for a freight quote.' : note[s.id] || ''}</small></label>`).join('');
+  if (c.upsEnabled && c.lines.length && !ups) ways.push({ id: 'ups', label: 'Shipping', off: true });
+  const price = (s) => (s.off ? '–' : s.pending ? (zipOk ? '…' : 'ZIP?') : s.amount ? money(s.amount) : 'Free');
+  $('ways').innerHTML = ways.map((s) => `<label class="${s.off ? 'off' : ''}"><input type="radio" name="way" value="${s.id}"${s.id === wayNow ? ' checked' : ''}${s.off ? ' disabled' : ''}><b>${esc(s.label)}</b><em>${price(s)}</em><small>${s.off ? 'Parts over 36″ × 24″ or orders over 50 lb are pickup only, or ask us for a freight quote.' : note[s.id] || ''}</small></label>`).join('');
   const w = c.shipping.find((s) => s.id === wayNow);
+  // The ZIP box shows under the choices while shipping is picked.
+  $('ship-zip').hidden = !(LIVE && ups && wayNow === 'ups');
+  if (document.activeElement !== $('zip')) $('zip').value = zip;
+  $('zip-note').textContent = !LIVE || !ups ? '' : shipQ.status === 'fail' && shipQ.key.endsWith(`|${zip}`) && zipOk
+    ? (shipQ.error || 'We couldn’t get a live price just now, so this is our standard rate for the box.')
+    : !ups.pending ? 'UPS Ground or USPS Ground Advantage, whichever costs less, plus packing.' : '';
   $('s-sub').textContent = money(c.partsTotal);
   $('s-draw-row').hidden = !c.drawingFee;
   $('s-draw-lab').textContent = `Drawing setup (${c.drawings} design${c.drawings > 1 ? 's' : ''})`;
@@ -448,21 +474,38 @@ function renderCart() {
   $('s-min-row').hidden = !c.minimumCharge;
   $('s-min').textContent = money(c.minimumCharge);
   $('s-way-lab').textContent = w.id === 'pickup' ? 'Pickup' : 'Shipping';
-  $('s-way').textContent = w.amount ? money(w.amount) : 'Free';
-  $('s-tot').textContent = money(c.subtotal + w.amount);
+  $('s-way').textContent = w.pending ? (zipOk ? '…' : 'Enter ZIP') : w.amount ? money(w.amount) : 'Free';
+  $('s-tot').textContent = money(c.subtotal + (w.pending ? 0 : w.amount));
   $('lead-fine').textContent = c.lines.length ? `${SHOP.batch} ${c.lead.text}` : SHOP.batch;
-  $('checkout').disabled = !c.lines.length || c.belowMinimum;
+  $('checkout').disabled = !c.lines.length || c.belowMinimum || !!w.pending;
   $('c-err').textContent = '';
   $('s-min-note').hidden = !c.minimumCharge;
   $('s-min-note').textContent = c.minimumCharge ? `Orders under ${money(SHOP.orderMinimum)} in parts are charged ${money(SHOP.orderMinimum)}. Add more parts at no extra cost until you reach it.` : '';
   return c;
+}
+// Ask the server for the live shipping price of this cart's box to the ZIP. A late answer for an old cart or ZIP is dropped.
+let askT2 = 0;
+function askRate(key) {
+  shipQ = { key, status: 'loading', way: null, error: '' };
+  clearTimeout(askT2);
+  askT2 = setTimeout(async () => {
+    let out = null, bad = '';
+    try {
+      const res = await fetch('api/ship-rate', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items: cart.map(({ preview, ...x }) => x), zip }) });
+      out = await res.json().catch(() => null);
+      if (res.status === 400 && out && out.error) bad = out.error;
+    } catch { out = null; }
+    if (shipQ.key !== key) return;
+    shipQ = out && out.ok && out.way ? { key, status: 'ok', way: out.way, error: '' } : { key, status: 'fail', way: null, error: bad };
+    renderCart();
+  }, 200);
 }
 function orderText(c) {
   const w = c.shipping.find((s) => s.id === wayUsed) || c.shipping[0];
   const files = c.lines.filter((l) => l.item.kind === 'file').map((l) => l.item.fileName);
   return ['Custom cut order from hudsoncnc.com', '',
     ...c.lines.map((l, i) => `${i + 1}. ${l.text}\n   Qty ${l.item.qty} × ${money(l.unit)} = ${money(l.total)}${l.item.kind === 'file' ? `\n   ${l.item.cutLength}″ of cutting, ${l.item.pierces} cut paths, units: ${l.item.units}${l.item.insideRadius != null ? `, tightest inside corner ${l.item.insideRadius}″` : ''}` : ''}${l.item.note ? `\n   Note: ${l.item.note}` : ''}`),
-    '', `Parts: ${money(c.partsTotal)}`, ...(c.drawingFee ? [`Drawing setup (${c.drawings}): ${money(c.drawingFee)}`] : []), ...(c.minimumCharge ? [`Small-order minimum: ${money(c.minimumCharge)}`] : []), `${w.label}: ${w.amount ? money(w.amount) : 'Free'}`, `Total before tax: ${money(c.subtotal + w.amount)}`,
+    '', `Parts: ${money(c.partsTotal)}`, ...(c.drawingFee ? [`Drawing setup (${c.drawings}): ${money(c.drawingFee)}`] : []), ...(c.minimumCharge ? [`Small-order minimum: ${money(c.minimumCharge)}`] : []), `${w.label}: ${w.pending ? 'please quote' : w.amount ? money(w.amount) : 'Free'}`, `Total before tax: ${money(c.subtotal + (w.pending ? 0 : w.amount))}`,
     files.length ? `\nDrawings to attach: ${files.join(', ')}` : '', '',
     'Name:', 'Phone:', 'Shipping address (if shipping):'].join('\n');
 }
@@ -481,12 +524,22 @@ document.addEventListener('change', (e) => {
     state.sel = g; renderFeatures(); update(); return;
   }
   else if (t.name === 'shape') state.shape = t.value;
-  else if (t.name === 'way') { way = t.value; try { localStorage.setItem(WAY_KEY, way); } catch {} renderCart(); return; }
+  else if (t.name === 'way') { way = t.value; try { localStorage.setItem(WAY_KEY, way); } catch {} renderCart(); if (way === 'ups' && LIVE && !/^\d{5}$/.test(zip)) $('zip').focus(); return; }
+  else if (t.id === 'zip') return;
   else if (t.id === 'file') { loadFile(t.files[0]); t.value = ''; return; }
   else if (t.id === 'units') { remeasure(); return; }
   update();
 });
 ['w', 'h', 'r', 'n', 'hs', 'hi', 'note', 'q'].forEach((id) => $(id).addEventListener('input', update));
+// ZIP for live shipping prices: digits only, the first five (a ZIP+4 pasted in works too).
+$('zip').addEventListener('input', () => {
+  const v = $('zip').value.replace(/\D/g, '').slice(0, 5);
+  if (v === zip) return;
+  zip = v;
+  try { localStorage.setItem(ZIP_KEY, zip); } catch {}
+  renderCart();
+});
+$('zip').addEventListener('blur', () => { $('zip').value = zip; });
 ['holes', 'edge', 'color', 'tight'].forEach((id) => $(id).addEventListener('change', update));
 $('q-dn').addEventListener('click', () => { $('q').value = Math.max(1, (parseInt($('q').value, 10) || 1) - 1); update(); });
 $('q-up').addEventListener('click', () => { $('q').value = Math.min(SHOP.maxQty, (parseInt($('q').value, 10) || 0) + 1); update(); });
@@ -596,7 +649,7 @@ $('checkout').addEventListener('click', async () => {
   btn.disabled = true; btn.firstChild.textContent = 'Opening checkout… ';
   $('c-err').textContent = '';
   try {
-    const res = await fetch('api/checkout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items: cart.map(({ preview, ...x }) => x), delivery: wayUsed }) });
+    const res = await fetch('api/checkout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items: cart.map(({ preview, ...x }) => x), delivery: wayUsed, zip }) });
     const out = await res.json().catch(() => ({}));
     if (res.ok && out.url) { location.href = out.url; return; }
     if (res.status === 400 && out.error) $('c-err').textContent = out.error;
