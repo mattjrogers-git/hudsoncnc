@@ -479,7 +479,7 @@ function batchNotes(it, lay, sh, only = 0) {
   return n;
 }
 const n2 = (v) => +(+v).toFixed(2), mm = (v) => Math.round(v * 25.4);
-const frac8 = (v) => fmtFrac(Math.floor(v * 8 + 1e-6) / 8);
+const frac8 = (v) => fmtFrac(Math.floor(v * 8 + 1e-6) / 8).replace(' ', '\u00a0');
 // The sheet line of a laser DXF: where its sheet came from and where 0,0 is.
 function laserSheetNote(lay, s) {
   const where = 'Origin 0,0 at the front left corner of the laser bed (1000 x 800 mm), as in LightBurn.';
