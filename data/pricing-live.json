@@ -1,0 +1,137 @@
+{
+  "schema": "hvcnc-pricing/1",
+  "updated": "2026-12-08T20:23:53.199Z",
+  "values": {
+    "SHOP/minPiece": 3.5,
+    "SHOP/maxQty": 250,
+    "MATERIALS/poplar-ply/thicknesses/0.472/cost": 1.8,
+    "SHOP/machineRate": 210,
+    "SHOP/breaks/0/1": 0.3,
+    "SHOP/breaks/1/1": 0.2,
+    "SHOP/setup": 3,
+    "SHOP/secondTool": 3,
+    "SHOP/secondToolTime": 0.1,
+    "SHOP/drawingFee": 10
+  },
+  "sales": {
+    "acrylic-clear/0.118": {
+      "off": 0.5,
+      "until": "2027-02-28",
+      "note": "",
+      "from": ""
+    }
+  },
+  "custom": {
+    "materials": {
+      "pvc-reversible-building-panel": {
+        "name": "PVC Reversible Building Panel",
+        "short": "PVC Building Panel",
+        "group": "Plastic",
+        "lead": "stock",
+        "router": {
+          "ipm": 300,
+          "passes": [
+            [
+              0.5,
+              1
+            ],
+            [
+              1,
+              1
+            ]
+          ]
+        },
+        "blurb": "Reversible Smooth or Textured PVC trim panel",
+        "edges": [
+          "cut"
+        ],
+        "tones": [
+          "#ffffff",
+          "#ffffff"
+        ],
+        "thicknesses": {
+          "0.75": {
+            "label": "3/4″ (19 mm)",
+            "cost": 5.78125,
+            "maxW": 48,
+            "maxL": 96,
+            "lbPerSqFt": 2,
+            "pf": 1.25,
+            "added": "2026-12-08T19:59:03.401Z"
+          },
+          "0.375": {
+            "label": "3/8″ (9.5 mm)",
+            "cost": 3.4375,
+            "maxW": 48,
+            "maxL": 96,
+            "lbPerSqFt": 1,
+            "pf": 1.1,
+            "added": "2026-12-08T19:59:31.665Z"
+          }
+        },
+        "priceFactor": 1,
+        "added": "2026-12-08T19:59:03.401Z"
+      }
+    },
+    "thicknesses": {}
+  },
+  "hidden": [],
+  "stock": {
+    "mode": "order",
+    "avail": {
+      "acrylic-clear/0.217": {
+        "free": 1,
+        "offcuts": []
+      },
+      "acrylic-black/0.177": {
+        "free": 0,
+        "offcuts": []
+      },
+      "acrylic-white/0.118": {
+        "free": 0,
+        "offcuts": []
+      },
+      "baltic-birch/0.118": {
+        "free": 1,
+        "offcuts": []
+      },
+      "baltic-birch/0.25": {
+        "free": 5,
+        "offcuts": []
+      },
+      "baltic-birch/0.354": {
+        "free": 0,
+        "offcuts": []
+      },
+      "baltic-birch/0.709": {
+        "free": 2,
+        "offcuts": []
+      },
+      "baltic-birch/0.945": {
+        "free": 2,
+        "offcuts": []
+      },
+      "acx/0.703": {
+        "free": 5,
+        "offcuts": []
+      },
+      "poplar-ply/0.472": {
+        "free": 60,
+        "offcuts": []
+      },
+      "mdf/0.25": {
+        "free": 30,
+        "offcuts": []
+      },
+      "mdf/0.5": {
+        "free": 2,
+        "offcuts": []
+      },
+      "pvc/0.25": {
+        "free": 1,
+        "offcuts": []
+      }
+    }
+  },
+  "liveShipping": true
+}
