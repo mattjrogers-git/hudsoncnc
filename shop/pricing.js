@@ -130,13 +130,14 @@ export const MATERIALS = {
     blurb: 'The top grade: void-free, many-ply birch with clean faces. Strong and flat, and it takes engraving and paint well.',
     edges: ['cut', 'sanded'], tones: ['#ecd7b4', '#d9bd8f'],
     thicknesses: {
-      // True metric sizes (Matt, 2026-12-05), mostly 4x8 sheets. 24 mm: $215 a sheet from Atlantic,
-      // / 32 sq ft. 6.35, 12, and 18 mm are Matt-approved estimates; 9 mm is between them.
-      '0.118': { pf: 1.15, label: '3\u00a0mm (1/8″)', cost: 1.6, maxW: 48, maxL: 96, lbPerSqFt: 0.4, laser: true },   // Matt 2026-12-06: add to stock. Cost is Claude's estimate (~$51 per 4x8), unconfirmed.
-      '0.25':  { pf: 1.25, label: '6.35\u00a0mm (1/4″)', cost: 2.1, maxW: 48, maxL: 96, lbPerSqFt: 0.85, laser: true },
+      // True metric sizes. LeNoble quote 323806 (Sasha, 2026-12-15), BB/BB grade, plus 15% (Matt): 5x5 1/8″ $18.98 and
+      // 1/4″ $31.63 a sheet (laser stock has to be 5x5 birch, Matt 2026-12-15), 4x8 1/2″ $90.16, 4x8 3/4″ $121.44.
+      // Cost is the sheet price over 25 or 32 sq ft. 9 mm is still an estimate; 24 mm: $215 a sheet from Atlantic.
+      '0.118': { pf: 1.15, label: '3\u00a0mm (1/8″)', cost: 0.759, maxW: 48, maxL: 60, lbPerSqFt: 0.4, laser: true, sheet: [60, 60] },
+      '0.25':  { pf: 1.25, label: '6.35\u00a0mm (1/4″)', cost: 1.265, maxW: 48, maxL: 60, lbPerSqFt: 0.85, laser: true, sheet: [60, 60] },
       '0.354': { pf: 1.25, label: '9\u00a0mm (3/8″)', cost: 2.6, maxW: 48, maxL: 96, lbPerSqFt: 1.2 },
-      '0.472': { pf: 1.25, label: '12\u00a0mm (1/2″)', cost: 3.1, maxW: 48, maxL: 96, lbPerSqFt: 1.6 },
-      '0.709': { pf: 1.25, label: '18\u00a0mm (3/4″)', cost: 4.2, maxW: 48, maxL: 96, lbPerSqFt: 2.4 },
+      '0.472': { pf: 1.25, label: '12\u00a0mm (1/2″)', cost: 2.8175, maxW: 48, maxL: 96, lbPerSqFt: 1.6 },
+      '0.709': { pf: 1.25, label: '18\u00a0mm (3/4″)', cost: 3.795, maxW: 48, maxL: 96, lbPerSqFt: 2.4 },
       '0.945': { pf: 1.25, label: '24\u00a0mm (1″)', cost: 6.72, maxW: 48, maxL: 96, lbPerSqFt: 3.2 },
     },
   },
@@ -751,7 +752,7 @@ function setPath(path, v) {
   const o = ks.reduce((p, k) => (p == null ? undefined : p[k]), ROOTS);
   if (o != null && typeof o === 'object') o[last] = v;
 }
-// Square feet in one stock sheet: 5 x 5 for poplar and utility birch (their `sheet`), 4 x 8 for everything else.
+// Square feet in one stock sheet: 5 x 5 for poplar, utility birch, and 1/8″ and 1/4″ birch (their `sheet`), 4 x 8 for everything else.
 export const sheetSqFt = (th) => (th.sheet ? th.sheet[0] * th.sheet[1] : 48 * 96) / 144;
 const fracLabel = (n) => (n >= 1 ? '1″' : fmtFrac(n));
 
@@ -835,11 +836,7 @@ export function pricingFields() {
 }
 // Sheet costs that are still Claude's estimates (everything else is from Matt's invoices or his say-so).
 const EST = {
-  'baltic-birch/0.118': '$51 a sheet is an estimate.',
-  'baltic-birch/0.25': 'Estimate Matt OK’d.',
   'baltic-birch/0.354': 'Estimate, between 1/4″ and 1/2″.',
-  'baltic-birch/0.472': 'Estimate Matt OK’d.',
-  'baltic-birch/0.709': 'Estimate Matt OK’d.',
   'acx/0.703': '$60 a sheet is an estimate: check the receipt.',
   'poplar-ply/0.472': '80% of 12 mm birch (Matt’s rule).',
   'mdf/0.25': 'Estimate.', 'mdf/0.5': 'Estimate.', 'mdf/0.75': 'Estimate.',
