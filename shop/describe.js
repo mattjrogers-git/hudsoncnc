@@ -23,6 +23,9 @@ function unitOf(u) {
   if (/^('|′|ft|feet|foot)/.test(u) && u !== "''") return 12;
   return 1;
 }
+// A fraction straight after the second number of a size ("6x24 1/2", "6 by 24 1/2"), for the thickness rules. Not when the
+// first number has a fraction too ("8 1/2 x 11 1/4"): then both are sizes.
+const SIZE_FRAC = String.raw`(?<=(?:x|by|\*)\s*\d+(?:\.\d+)?\s)(?<!\d\/\d+\s*(?:"|''|in\b\.?|inch(?:es)?)?\s*(?:x|by|\*)\s*\d+(?:\.\d+)?\s)(\d+\/\d+)`;
 const measureRe = new RegExp(`(${NUM})(${UNIT})`, 'gi');
 
 export function parseRequest(text, MATERIALS) {
@@ -31,7 +34,7 @@ export function parseRequest(text, MATERIALS) {
     .replace(/[“”″]/g, '"').replace(/[‘’′]/g, "'").replace(/×/g, ' x ')
     .replace(/(\d)\s*-\s*(?=(?:inch|in\b|mm\b|cm\b|ft\b|foot\b|feet\b))/g, '$1 ')   // "12-inch" -> "12 inch"
     .replace(/\s+/g, ' ') + ' ';
-  const take = (re, ok) => { const m = t.match(re); if (m && (!ok || ok(m))) { t = t.replace(m[0], ' '); return m; } return null; };
+  const take = (re, ok) => { const m = t.match(re); if (m && (!ok || ok(m))) { t = t.slice(0, m.index) + ' ' + t.slice(m.index + m[0].length); return m; } return null; };
   const thin = (m) => { const v = toNum(m[1]) * unitOf(m[2]); return v > 0 && v <= 1.5; };
 
   // Machine
@@ -79,7 +82,15 @@ export function parseRequest(text, MATERIALS) {
   const matWord = String.raw`(?:clear |black |white |cast |utility |clear face )?(?:acrylic|plexi\w*|baltic|birch|plywood|ply|mdf|acx|cabinet|poplar|pine|pvc|palight|sintra|colou?r ?core|hdpe${Object.values(MATERIALS).filter((m) => m.custom).flatMap((m) => [m.name, m.short]).filter(Boolean).map((n) => '|' + n.toLowerCase().split(' ')[0].replace(/[^a-z0-9]/g, '')).filter((x) => x.length > 2).join('')})`;
   let th = take(new RegExp(`(${NUM})(${UNIT})\\s*(?:-\\s*)?(?:thick(?:ness)?\\b)`, 'i'), thin)
     || take(new RegExp(`thick(?:ness)?(?: of| is|:)?\\s*(${NUM})(${UNIT})`, 'i'), thin)
-    || take(new RegExp(`(${NUM})(${UNIT})\\s*(?:-\\s*)?(?=${matWord})`, 'i'), thin);
+    || take(new RegExp(`(${NUM})(${UNIT})\\s*(?:-\\s*)?(?=${matWord})`, 'i'), thin)
+    // "6x24 1/2" pine": after the second size, a whole number and a fraction run together, and "24 1/2" is too thick to be
+    // the thickness. Then the fraction is the thickness and the whole number the size: always before "thick", and before a
+    // material only when that material comes in that thickness ("3 x 5 1/2 white acrylic" stays 5 1/2″ long).
+    || take(new RegExp(`${SIZE_FRAC}(${UNIT})\\s*(?:-\\s*)?(?:thick(?:ness)?\\b)`, 'i'), thin)
+    || take(new RegExp(`${SIZE_FRAC}(${UNIT})\\s*(?:-\\s*)?(?=${matWord})`, 'i'), (m) => {
+      const v = toNum(m[1]) * unitOf(m[2]), mm = MATERIALS[found.material || mat || ''];
+      return thin(m) && !!mm && Object.entries(mm.thicknesses).some(([k, x]) => !x.hidden && Math.abs(k - v) < 0.06);
+    });
   if (th) {
     const v = toNum(th[1]) * unitOf(th[2]);
     const m = MATERIALS[found.material || mat || ''];
