@@ -59,7 +59,7 @@ if (opt.list) {
     console.log(`\n${mk}${m.hidden ? ' (hidden on the quote page)' : ''}: ${m.name}${m.priceFactor && m.priceFactor !== 1 ? ` · price factor ${m.priceFactor}` : ''} · edges ${m.edges.join('/')}`);
     for (const [tk, th] of Object.entries(m.thicknesses)) {
       const sale = P.activeSale(th), st = th.stock ? (P.thicknessOut(th) ? 'OUT of stock' : `${th.stock.free} sheets free`) : '';
-      console.log(`  ${tk.padEnd(6)} ${th.label.padEnd(26)} ${money(th.cost)}/sq ft${th.sheet ? ` · sheet ${th.sheet.join('×')}` : ''}${th.laserCost ? ` · laser ${money(th.laserCost)}/sq ft on ${th.laserSheet.join('×')}` : ''}${th.pf && th.pf !== 1 ? ` · pf ${th.pf}` : ''}${th.laser ? ' · laser ok' : ''}${th.hidden ? ' · hidden' : ''}${th.custom ? ' · added on admin' : ''}${sale ? ` · SALE ${Math.round(sale.off * 100)}% off${sale.until ? ` until ${sale.until}` : ''}` : ''}${st ? ` · ${st}` : ''}`);
+      console.log(`  ${tk.padEnd(6)} ${th.label.padEnd(26)} ${money(th.cost)}/sq ft${th.sheet ? ` · sheet ${th.sheet.join('×')}` : ''}${th.laserCost ? ` · laser ${money(th.laserCost)}/sq ft on ${th.laserSheet.join('×')}` : ''}${th.pf && th.pf !== 1 ? ` · pf ${th.pf}` : ''}${th.laserOnly ? ' · laser only' : th.laser ? ' · laser ok' : ''}${th.hidden ? ' · hidden' : ''}${th.custom ? ' · added on admin' : ''}${sale ? ` · SALE ${Math.round(sale.off * 100)}% off${sale.until ? ` until ${sale.until}` : ''}` : ''}${st ? ` · ${st}` : ''}`);
     }
   }
   process.exit(0);

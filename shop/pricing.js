@@ -84,7 +84,7 @@ export const ROUTER = { maxW: 48, maxL: 96, minRadius: 1 / 16 };       // 4′ �
 // Each material: router feed (inches per minute) and passes ([up to this thickness, number of passes]).
 // Matt's numbers (2026-12-05): wood and PVC at 400 ipm, acrylic at 150; wood 2 passes up to 1/2″ and
 // 3 passes for 3/4″ and 1″; PVC always 1 pass. Acrylic uses the same passes as wood. Each thickness: label, cost ($ per sq ft we pay), maxW x maxL (largest part,
-// inches), lbPerSqFt (for shipping and handling), and laser: true where the laser can cut it.
+// inches), lbPerSqFt (for shipping and handling), laser: true where the laser can cut it, and laserOnly: true where only the laser does.
 // Price is worked out as a router job on either machine. The one difference: a laser job pays for material at laserCost
 // where a thickness has one (Baltic birch 1/8″ and 1/4″, priced from 5x5 sheets).
 export const MATERIALS = {
@@ -132,10 +132,10 @@ export const MATERIALS = {
     edges: ['cut', 'sanded'], tones: ['#ecd7b4', '#d9bd8f'],
     thicknesses: {
       // True metric sizes. LeNoble quote 323806 (Sasha, 2026-12-15), BB/BB grade, plus 15% (Matt). The router cuts from 4x8
-      // sheets: 1/4″ $51.52, 1/2″ $90.16, 3/4″ $121.44 (1/8″ 4x8 isn't on the quote: still the ~$51 estimate). Laser jobs are
-      // priced from 5x5 sheets only (Matt 2026-12-15): laserCost and laserSheet, 1/8″ $18.98 and 1/4″ $31.63 a sheet.
+      // sheets: 1/4″ $51.52, 1/2″ $90.16, 3/4″ $121.44. Laser jobs are priced from 5x5 sheets only (Matt 2026-12-15): 1/4″
+      // $31.63 (laserCost, laserSheet). 1/8″ is laser only (Matt 2026-12-15), from 5x5 at $18.98 a sheet.
       // Cost is the sheet price over 25 or 32 sq ft. 9 mm is still an estimate; 24 mm: $215 a sheet from Atlantic.
-      '0.118': { pf: 1.15, label: '3\u00a0mm (1/8″)', cost: 1.6, maxW: 48, maxL: 96, lbPerSqFt: 0.4, laser: true, laserCost: 0.7592, laserSheet: [60, 60] },
+      '0.118': { pf: 1.15, label: '3\u00a0mm (1/8″)', cost: 0.7592, maxW: 48, maxL: 60, lbPerSqFt: 0.4, laser: true, laserOnly: true, sheet: [60, 60] },
       '0.25':  { pf: 1.25, label: '6.35\u00a0mm (1/4″)', cost: 1.61, maxW: 48, maxL: 96, lbPerSqFt: 0.85, laser: true, laserCost: 1.2652, laserSheet: [60, 60] },
       '0.354': { pf: 1.25, label: '9\u00a0mm (3/8″)', cost: 2.6, maxW: 48, maxL: 96, lbPerSqFt: 1.2 },
       '0.472': { pf: 1.25, label: '12\u00a0mm (1/2″)', cost: 2.8175, maxW: 48, maxL: 96, lbPerSqFt: 1.6 },
@@ -403,13 +403,13 @@ export function normalize(raw) {
   if (!(qty >= 1)) qty = 1;
   if (qty > SHOP.maxQty) errors.push(`For more than ${SHOP.maxQty} pieces, ask for a quote.`);
   const note = typeof r.note === 'string' ? r.note.slice(0, 200) : '';
-  const process = r.process === 'laser' && th.laser ? 'laser' : 'router';
+  const process = th.laserOnly || (r.process === 'laser' && th.laser) ? 'laser' : 'router';   // laserOnly: 1/8″ birch
   const tight = process === 'router' && (r.tight === true || r.tight === 'true');
   const base = { kind, material: r.material, thickness: r.thickness, process, color, edge, qty, note, ...(tight ? { tight } : {}) };
   const fits = (w, h) => {
     const lo = Math.min(w, h), hi = Math.max(w, h);
     const lim = maxSize(mat, th, process);
-    if (lo > lim.w || hi > lim.l) errors.push(process === 'laser' && lo <= Math.min(th.maxW, ROUTER.maxW) && hi <= Math.min(th.maxL, ROUTER.maxL)
+    if (lo > lim.w || hi > lim.l) errors.push(process === 'laser' && !th.laserOnly && lo <= Math.min(th.maxW, ROUTER.maxW) && hi <= Math.min(th.maxL, ROUTER.maxL)
       ? `The laser takes parts up to ${lim.w}″ × ${lim.l}″. Pick the router for this size.`
       : `${th.label.split(' ')[0]} ${mat.short} goes up to ${lim.w}″ × ${lim.l}″ online. Larger parts are quoted: send us the drawing.`);
     if (lo < 0.25) errors.push('Parts must be at least 1/4″ across.');
@@ -844,7 +844,6 @@ export function pricingFields() {
 }
 // Sheet costs that are still Claude's estimates (everything else is from Matt's invoices or his say-so).
 const EST = {
-  'baltic-birch/0.118': '4x8 router sheet: ~$51 is an estimate (not on the LeNoble quote).',
   'baltic-birch/0.354': 'Estimate, between 1/4″ and 1/2″.',
   'acx/0.703': '$60 a sheet is an estimate: check the receipt.',
   'poplar-ply/0.472': '80% of 12 mm birch (Matt’s rule).',

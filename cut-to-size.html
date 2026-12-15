@@ -242,10 +242,11 @@ function cutTable({ MATERIALS, LEAD, maxSize, shown, shownThicknesses }) {
   const rows = Object.values(MATERIALS).filter(shown).map((m) => {
     const ths = shownThicknesses(m);
     const laser = ths.filter(([, t]) => t.laser).map(([, t]) => t.label.split(' ')[0]);
-    const sizes = ths.map(([, t]) => maxSize(m, t, 'router')).sort((a, b) => a.w * a.l - b.w * b.l);
+    const sizes = ths.map(([, t]) => maxSize(m, t, t.laserOnly ? 'laser' : 'router')).sort((a, b) => a.w * a.l - b.w * b.l);
     const big = sizes[sizes.length - 1], small = sizes[0];
     const size = big.w === small.w && big.l === small.l ? fmt(big) : `${fmt(small)} to ${fmt(big)}`;
-    const how = laser.length ? (laser.length === ths.length ? 'Router or laser' : `Router; laser up to ${laser[laser.length - 1]}`) : 'Router';
+    const lonly = ths.filter(([, t]) => t.laserOnly).map(([, t]) => t.label.split(' ')[0]);
+    const how = (laser.length ? (laser.length === ths.length && !lonly.length ? 'Router or laser' : `Router; laser up to ${laser[laser.length - 1]}`) : 'Router') + (lonly.length ? ` (${lonly.join(', ')} laser only)` : '');
     const lead = m.lead === 'order' ? `${LEAD.order.days[0] / 7}–${LEAD.order.days[1] / 7} weeks (ordered in)` : days(LEAD.stock.days);
     return `<tr><th scope="row">${m.name}</th><td>${ths.map(([, t]) => t.label).join(', ')}</td><td>${how}</td><td>${size}</td><td>${lead}</td></tr>`;
   });

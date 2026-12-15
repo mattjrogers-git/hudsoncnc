@@ -70,8 +70,9 @@ function renderThicknesses() {
 function renderProcs() {
   const th = MATERIALS[state.material].thicknesses[state.thickness];
   if (!th.laser) state.process = 'router';
-  $('procs').innerHTML = [['laser', 'Laser', th.laser], ['router', 'CNC router', true]].map(([k, l, ok]) =>
-    `<label${ok ? '' : ' title="The laser can’t cut this material or thickness"'}><input type="radio" name="proc" value="${k}"${k === state.process ? ' checked' : ''}${ok ? '' : ' disabled'}><span>${l}</span></label>`).join('');
+  if (th.laserOnly) state.process = 'laser';
+  $('procs').innerHTML = [['laser', 'Laser', th.laser], ['router', 'CNC router', !th.laserOnly]].map(([k, l, ok]) =>
+    `<label${ok ? '' : ` title="${k === 'laser' ? 'The laser can’t cut this material or thickness' : 'This thickness is cut on the laser only'}"`}><input type="radio" name="proc" value="${k}"${k === state.process ? ' checked' : ''}${ok ? '' : ' disabled'}><span>${l}</span></label>`).join('');
 }
 function renderStatic() {
   $('shapes').innerHTML = Object.entries(SHAPES).map(([k, s]) => radio('shape', k, k === state.shape, `<span>${s.label}</span>`)).join('');
@@ -212,7 +213,7 @@ function update() {
   $('hi-fld').hidden = !INSET_SHAPES.includes(state.shape) || ['none', 'center'].includes($('holes').value);
   { const w = parseFloat($('w').value) || 0, h = parseFloat($('h').value) || 0; if (w && h) $('hi').placeholder = `auto (${fmtFrac(Math.round(autoInset({ width: w, height: h, holeSize: inches($('hs').value) }) * 16) / 16).replace('″', '')})`; }
   const lim = maxSize(m, th, state.process);
-  $('size-hint').textContent = `${th.label.split(' ')[0]} ${m.short} on the ${state.process === 'laser' ? 'laser' : 'router'}: parts up to ${lim.w}″ × ${lim.l}″ online. Bigger parts are quoted.${th.laser ? '' : ' Router only.'}`;
+  $('size-hint').textContent = `${th.label.split(' ')[0]} ${m.short} on the ${state.process === 'laser' ? 'laser' : 'router'}: parts up to ${lim.w}″ × ${lim.l}″ online. Bigger parts are quoted.${th.laserOnly ? ' Laser only.' : th.laser ? '' : ' Router only.'}`;
   $('cc-tag').textContent = `${th.label.split(' ')[0]} ${m.short}`;
   $('t-th').textContent = th.label;
   $('t-4l').textContent = state.mode === 'file' ? 'Cut paths' : 'Weight';
