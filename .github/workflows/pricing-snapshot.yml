@@ -1,0 +1,56 @@
+# Copies the live prices (everything saved on /admin/prices: machine rate, material costs, added materials,
+# sales, hidden materials, stock) from https://hudsoncnc.com/api/pricing into this repo, so tools/quote.mjs can
+# price parts exactly like the instant price tool from anywhere GitHub is reachable.
+#
+# The copy lives on its own branch, pricing-snapshot (current main + one commit adding data/pricing-live.json),
+# so a price change never redeploys the live site. The branch is only pushed when the prices actually changed.
+# Runs every hour, and on demand: tools/fetch-live-pricing.sh starts it and downloads the result.
+name: Pricing snapshot
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '17 * * * *'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: pricing-snapshot
+  cancel-in-progress: false
+
+jobs:
+  snapshot:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Fetch live prices
+        run: |
+          curl -fsS --retry 3 --retry-delay 5 -m 30 -A 'hudsoncnc-pricing-snapshot (GitHub Actions)' \
+            -H 'cache-control: no-cache' https://hudsoncnc.com/api/pricing -o /tmp/raw.json
+          jq -e '.schema == "hvcnc-pricing/1"' /tmp/raw.json > /dev/null
+          jq . /tmp/raw.json > /tmp/pricing-live.json
+          echo "Last saved on /admin/prices: $(jq -r '.updated // "never"' /tmp/pricing-live.json)"
+
+      - name: Update the pricing-snapshot branch if prices changed
+        run: |
+          if git fetch --depth 1 origin pricing-snapshot 2>/dev/null \
+             && git show FETCH_HEAD:data/pricing-live.json > /tmp/old.json 2>/dev/null \
+             && cmp -s /tmp/old.json /tmp/pricing-live.json; then
+            echo "No change since the last snapshot."
+            exit 0
+          fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git checkout -B pricing-snapshot
+          mkdir -p data
+          cp /tmp/pricing-live.json data/pricing-live.json
+          git add data/pricing-live.json
+          git commit -q -m "Live prices (saved on /admin/prices $(jq -r '.updated // "never"' data/pricing-live.json))"
+          git push -f origin pricing-snapshot
+          echo "Snapshot updated."

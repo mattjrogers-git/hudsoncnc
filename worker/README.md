@@ -94,6 +94,15 @@ Sign in at `https://hudsoncnc.com/admin` with `ADMIN_PASSWORD`.
 - **Shipping**: `SHIPPING.ups` in `shop/pricing.js`. Set `enabled: false` to offer only pickup. There is no local delivery online; it is quoted with project work. The four box sizes and their flat prices are estimates; compare them with real labels and adjust.
 - **Materials**: copy an entry in `MATERIALS`. Use `lead: 'order'` for materials bought for each job (2–3 weeks) and `laser: false` for anything that must never go on the laser (PVC, ColorCore).
 
+## Pricing a drawing outside the browser (emailed drawings, quotes)
+
+The numbers in `shop/pricing.js` are only the defaults. What the site actually charges is those plus everything saved on `/admin/prices` (R2 `settings/pricing.json`, served at `/api/pricing`). To price a part exactly like the instant price tool:
+
+1. `tools/fetch-live-pricing.sh /tmp/pricing-live.json` starts the **Pricing snapshot** Action (`.github/workflows/pricing-snapshot.yml`), which copies `/api/pricing` to `data/pricing-live.json` on the `pricing-snapshot` branch, then downloads it with `gh`. The Action also runs every hour and only pushes when prices changed; the branch is current main plus that one file, and it never touches the live site.
+2. `node tools/quote.mjs --settings /tmp/pricing-live.json --file part.dxf --material baltic-birch --thickness 0.709 --qty 2` prints the same price, minimum, lead time and shipping the page shows, plus the per-piece breakdown and drawing checks. `--list` shows every material and thickness key with its live cost, sale and stock; `--parts parts.json` prices several parts as one order; `--show-hidden` prices hidden materials; parts too big for the online tool are still priced with the same formula and flagged.
+
+Without `--settings` the script refuses to run unless you pass `--defaults`, so a quote never silently uses the repo numbers.
+
 ## Testing on your own computer
 
 ```
