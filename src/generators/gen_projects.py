@@ -103,7 +103,7 @@ STORIES = [
  ('full-circle-community-loom.html', 'loom-tapestry', 'The Full Circle community tapestry', '05 · Community', 'A 22-foot community loom', ''),
  ('rh-boxwood-banquettes.html', 'rh-boxwood-finished', 'Preserved boxwood on an RH restaurant banquette', '06 · Contractors', 'Boxwood banquettes for RH', ''),
  ('gardiner-library-brick-project.html', 'library-plaque-detail', 'Gardiner Library donor wall', '07 · Institutions', 'Gardiner Library brick wall', ''),
- ('wildflower-farms.html', 'wildflower-shuffleboard-logo', 'The Wildflower Farms logo inlaid in a maple tabletop', '08 · Hospitality', 'Work for Wildflower Farms', ''),
+ ('wildflower-farms.html', 'wildflower-shuffleboard-installed', 'The maple shuffleboard top with its epoxy logo, in place at Wildflower Farms', '08 · Hospitality', 'Work for Wildflower Farms', ''),
  ('rush-cnc-cutting.html#soho', 'rush-acrylic-frames', 'Clear acrylic panels set into wood frames at the Paloma Wool store in SoHo', '09 · Retail', 'Rush acrylic panels for Paloma Wool', ''),
 ]
 stories = []
