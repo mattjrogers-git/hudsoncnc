@@ -239,9 +239,12 @@ const CC_COLORS = ['Black/White/Black', 'White/Black/White', 'Blue/White/Blue', 
 // sqftRate: the price per square foot of blank (Matt sets these on the Prices page). cost: what a blank costs us per sq ft
 // with shipping to New Paltz, for reference only (BuyPlastic, Dec 2026). HDPE weighs about 5 lb per sq ft per inch.
 const signThicknesses = () => ({
-  '0.25': { label: '1/4″', sqftRate: 30, cost: 0, maxW: 23.5, maxL: 47.5, lbPerSqFt: 1.25 },
-  '0.5':  { label: '1/2″', sqftRate: 34, cost: 0, maxW: 23.5, maxL: 47.5, lbPerSqFt: 2.5 },
-  '0.75': { label: '3/4″', sqftRate: 40, cost: 0, maxW: 23.5, maxL: 47.5, lbPerSqFt: 3.75 },
+  // BuyPlastic Dec 16, 2026, ColorCore with shipping to 12561, per sq ft: 1/4″ 12x12 $26.75, 12x24 $20.68, 24x24 $15.12,
+  // 24x36 $12.83, 24x48 $16.26; 1/2″ $37.68 / $29.36 / $22.58 / $20.05 / $23.07; 3/4″ $47.22 / $36.99 / $29.77 / $27.28 /
+  // $30.69 (12x48 pending availability; 1/2″ shipping partly estimated). ColorBoard runs about 5% less. cost = the 24x24 figure.
+  '0.25': { label: '1/4″', sqftRate: 30, cost: 15.12, maxW: 23.5, maxL: 47.5, lbPerSqFt: 1.25 },
+  '0.5':  { label: '1/2″', sqftRate: 38, cost: 22.58, maxW: 23.5, maxL: 47.5, lbPerSqFt: 2.5 },
+  '0.75': { label: '3/4″', sqftRate: 46, cost: 29.77, maxW: 23.5, maxL: 47.5, lbPerSqFt: 3.75 },
 });
 Object.assign(MATERIALS, {
   'colorcore': {
@@ -931,7 +934,7 @@ export function pricingFields() {
     if (m.sign) {
       for (const [tk, th] of Object.entries(m.thicknesses)) {
         add(g, `MATERIALS/${mk}/thicknesses/${tk}/sqftRate`, `${th.label}: price per sq ft of blank`, 'money', 'matt', 'Customers pay this times the blank’s square feet (rounded up). Covers cutting, engraving, V-carve, and pockets.', { th: tk });
-        add(g, `MATERIALS/${mk}/thicknesses/${tk}/cost`, `${th.label}: our cost per sq ft with shipping`, 'money', 'claude', 'For reference only: not used in the price.', { th: tk });
+        add(g, `MATERIALS/${mk}/thicknesses/${tk}/cost`, `${th.label}: our cost per sq ft with shipping`, 'money', 'claude', 'For reference only, not used in the price: a 24″ × 24″ blank with shipping. Small blanks cost more per sq ft (a 12″ × 12″ about 1.6–1.8× this).', { th: tk });
         add(g, `MATERIALS/${mk}/thicknesses/${tk}/lbPerSqFt`, `${th.label}: pounds per sq ft`, 'num', 'claude', '', { th: tk });
       }
       continue;
