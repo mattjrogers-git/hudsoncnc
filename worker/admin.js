@@ -245,6 +245,7 @@ async function openGroups(env, statuses = ['new'], all = null) {
   const groups = new Map();
   for (const o of orders) o.lines.forEach((l, i) => {
     if (l.cut) return;
+    if (MATERIALS[l.item.material] && MATERIALS[l.item.material].sign) return;   // sign blanks: their own list (signList)
     const k = groupKey(l.item);
     if (!groups.has(k)) groups.set(k, { key: k, item: l.item, entries: [] });
     groups.get(k).entries.push(entryOf(o, l, i));
@@ -527,8 +528,22 @@ function sheetSummary(lay, laser) {
   if (keep.length) parts.push(`leaves ${keep.length} offcut${keep.length > 1 ? 's' : ''} to keep (${keep.map((k) => `${inchD(Math.min(k.w, k.h))} × ${inchD(Math.max(k.w, k.h))}`).join(', ')})`);
   return parts.join(' · ');
 }
+// Sign blanks (ColorCore, ColorBoard; Matt, 2026-12-16): bought one per sign, so they skip nesting. The batch page lists
+// what to order (color, thickness, blank) and each sign's size and drawing; tick them cut on the order page.
+async function signList(env) {
+  const orders = (await listOrders(env)).filter((o) => o.status === 'new');
+  const rows = [];
+  for (const o of orders) o.lines.forEach((l, i) => { if (!l.cut && MATERIALS[l.item.material] && MATERIALS[l.item.material].sign) rows.push({ o, l, label: `${o.number.slice(-4)}-${i + 1}` }); });
+  if (!rows.length) return '';
+  const buy = new Map();
+  for (const r of rows) { const it = r.l.item, k = `${MATERIALS[it.material].short} ${it.color} · ${MATERIALS[it.material].thicknesses[it.thickness].label} · ${it.blank.replace('x', '″ × ')}″`; buy.set(k, (buy.get(k) || 0) + it.qty); }
+  return `<div class="card"><h2 style="margin:0">Sign blanks to order and cut</h2><p class="sub" style="margin:4px 0 8px">One blank per sign, bought for the order. Center each design on its blank at the size shown, then tick the part cut on its order page.</p>
+    <p><b>To order:</b> ${[...buy].map(([k, n]) => `${n} × ${esc(k)}`).join(' · ')}</p>
+    <table><tr><th>Label</th><th>Order</th><th>Part</th><th>Qty</th><th>Notes</th></tr>${rows.map((r) => `<tr><td class="mono"><b>${esc(r.label)}</b></td><td><a href="/admin/order/${r.o.ref}">${esc(r.o.number)}</a><div class="muted">${esc(customer(r.o).name || '')} · ${shipping(r.o) ? 'ship' : 'pickup'} · ${ago(r.o.created)}</div></td><td>${esc(r.l.text)}</td><td class="mono">${esc(r.l.item.qty)}</td><td>${esc(r.l.item.note || '')}</td></tr>`).join('')}</table></div>`;
+}
 async function batchPage(env) {
   const groups = await batchGroups(env);
+  const signs = await signList(env);
   const inv = await loadInventory(env);
   const legend = `<div class="legend card"><b>Layers in each DXF:</b><br><span><i style="border-color:#c0392b"></i>CUT_OUTSIDE (red)</span><span><i style="border-color:#8e44ad"></i>CUT_INSIDE (magenta)</span><span><i style="border-color:#27ae60"></i>POCKET_… one layer per depth (green)</span><span><i style="border-color:#1d4fd0;border-top-style:dashed"></i>ENGRAVE (blue)</span><span><i style="border-color:#00a5b8"></i>VCARVE_MAX_… (cyan)</span><span><i style="border-color:#d47c17"></i>CUT_BLANK square blanks from the waste (orange)</span><span><i style="border-color:#d4a017;border-top-style:dashed"></i>TRIM square-off cuts (yellow, cut last, to the onion skin; all the way through on the laser)</span><span><i style="border-color:#9aa1a6"></i>SHEET or SHEET_OFFCUT_&lt;id&gt;, OFFCUT_NEW, LABELS, and NOTES (gray, don't cut)</span><span><i style="border-color:#b5bbc0"></i>DONE_NOCUT, in recut files: what was already cut (don't cut)</span>
     <p class="muted" style="margin:8px 0 0">Each sheet is its own DXF, in inches, with 0,0 at the sheet's bottom left corner. Parts fill the sheet from the bottom up, so a small batch only needs the vacuum zones nearest the origin. Notes beside the sheet give each layer's depth, the bit, and which parts need tabs. Router and laser groups use matching offcuts first (smallest first), then full sheets, and each sheet ends with square-off cuts that leave pieces worth keeping, or, when more than ${KEEP_WHOLE.area / 144} sq ft is left with a section at least ${KEEP_WHOLE.side}″ wide, goes back whole as one shaped offcut, stored turned so the bulk of it starts at 0,0. Blanks are cut only from sheets too small to keep whole. Labels like 1A2F-1 are the last four of the order number and the part number. Downloading a DXF locks that group's layout, so parts paid for after that wait for the next batch. <b>Mark all cut</b> first asks if anything needs recutting: tap the bad parts and it makes a recut file that nests them into what's left of the sheet, right where it sits. Then it uses up the offcuts and adds the new ones to <a href="/admin/offcuts">Offcuts</a>.</p>
@@ -555,7 +570,7 @@ async function batchPage(env) {
       <table><tr><th>Label</th><th>Order</th><th>Part</th><th>Qty</th><th>Notes</th></tr>${g.entries.map((e) => `<tr><td class="mono"><b>${esc(e.label)}</b></td><td><a href="/admin/order/${e.o.ref}">${esc(e.o.number)}</a><div class="muted">${esc(customer(e.o).name || '')} · ${shipping(e.o) ? 'ship' : 'pickup'} · ${ago(e.o.created)}</div></td><td>${esc(e.l.text)}</td><td class="mono">${esc(e.qty)}${e.l.recut && !g.lock ? ` <span class="muted">(recut of ${esc(e.l.item.qty)})</span>` : ''}</td><td>${esc(e.l.item.note || '')}</td></tr>`).join('')}</table></div>`;
   }));
   return shell('Weekly batch', `<h1>Weekly batch</h1><p class="sub">Every paid part not yet cut, grouped by material, thickness, and machine. Orders on hold are left out.</p>
-    ${groups.length ? legend + blocks.join('') : '<div class="card">Nothing waiting to be cut.</div>'}`, 'batch');
+    ${signs}${groups.length ? legend + blocks.join('') : signs ? '' : '<div class="card">Nothing waiting to be cut.</div>'}`, 'batch');
 }
 // One recut, as a line: when, why, which parts, its DXF, and what didn't fit.
 function recutLine(g, r, i) {

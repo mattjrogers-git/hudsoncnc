@@ -1,6 +1,6 @@
 // Custom Cut page: reads an uploaded drawing (or builds a simple shape), draws it to scale,
 // prices it live from pricing.js, and keeps the order in this browser until checkout.
-import { SHOP, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, maxPocket, fetchSettings, needsDrawing, maxBreak, activeSale, shown as offered, shownThicknesses, stockState, thicknessOut, STOCK } from './pricing.js';
+import { SHOP, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, maxPocket, fetchSettings, needsDrawing, maxBreak, activeSale, SIGN, blankDims, blankUsable, blankSqFt, blankFor, shown as offered, shownThicknesses, stockState, thicknessOut, STOCK } from './pricing.js';
 // Reads "3/16", "1 1/2", "2", or "0.25" as inches.
 function inches(v) {
   const t = String(v || '').trim().replace(/["″]|in(ch(es)?)?$/i, '').trim();
@@ -61,11 +61,23 @@ function renderThicknesses() {
   const prevEdge = $('edge').value;
   $('edge').innerHTML = m.edges.map((k) => `<option value="${k}"${k === prevEdge ? ' selected' : ''}>${EDGES[k].label}${EDGES[k].perIn ? ` (${EDGES[k].note.toLowerCase()})` : ''}</option>`).join('');
   $('color-fld').hidden = !m.colors;
+  $('blank-fld').hidden = !m.sign; $('edge-fld').hidden = !!m.sign;
+  if (m.sign) renderBlanks();
   if (m.colors) {
     const prev = $('color').value;
     $('color-lab').textContent = m.colorLabel || 'Color';
     $('color').innerHTML = m.colors.map((c) => `<option${c === prev ? ' selected' : ''}>${c}</option>`).join('');
   }
+}
+// Sign blanks (ColorCore, ColorBoard): the customer picks the blank; the smallest one their sign fits is marked.
+// blankAuto: the pick follows the sign's size until the customer chooses one themselves.
+let blankAuto = true;
+function renderBlanks() {
+  const th = MATERIALS[state.material].thicknesses[state.thickness], prev = $('blank').value;
+  const sp = readSpec(), fit = sp && +sp.width > 0 && +sp.height > 0 ? blankFor(+sp.width, +sp.height) : '';
+  const pick = blankAuto && fit ? fit : prev || fit || SIGN.blanks[0];
+  $('blank').innerHTML = SIGN.blanks.map((b) => { const [a, c] = blankDims(b), [ua, uc] = blankUsable(b), sq = blankSqFt(b);
+    return `<option value="${b}"${b === pick ? ' selected' : ''}>${a}″ × ${c}″ · up to ${fmtIn(ua)} × ${fmtIn(uc)} · ${sq} sq ft · ${money(sq * (th.sqftRate || 0))}</option>`; }).join('');
 }
 function renderProcs() {
   const th = MATERIALS[state.material].thicknesses[state.thickness];
@@ -88,7 +100,7 @@ function setMode(mode) {
 }
 
 function readSpec() {
-  const common = { material: state.material, thickness: state.thickness, process: state.process, edge: $('edge').value, color: $('color').value, qty: $('q').value, note: $('note').value.trim(), tight: $('tight').checked };
+  const common = { blank: MATERIALS[state.material].sign ? $('blank').value : undefined, material: state.material, thickness: state.thickness, process: state.process, edge: $('edge').value, color: $('color').value, qty: $('q').value, note: $('note').value.trim(), tight: $('tight').checked };
   if (state.mode === 'file') {
     const f = state.file;
     if (!f) return null;
@@ -212,8 +224,10 @@ function update() {
   // "From edge" only applies to holes near the edges of rectangles; the placeholder shows where "auto" puts them.
   $('hi-fld').hidden = !INSET_SHAPES.includes(state.shape) || ['none', 'center'].includes($('holes').value);
   { const w = parseFloat($('w').value) || 0, h = parseFloat($('h').value) || 0; if (w && h) $('hi').placeholder = `auto (${fmtFrac(Math.round(autoInset({ width: w, height: h, holeSize: inches($('hs').value) }) * 16) / 16).replace('″', '')})`; }
+  if (m.sign) renderBlanks();
   const lim = maxSize(m, th, state.process);
-  $('size-hint').textContent = `${th.label.split(' ')[0]} ${m.short} on the ${state.process === 'laser' ? 'laser' : 'router'}: parts up to ${lim.w}″ × ${lim.l}″ online. Bigger parts are quoted.${th.laserOnly ? ' Laser only.' : th.laser ? '' : ' Router only.'}`;
+  if (m.sign) $('size-hint').textContent = `Your design is cut at the size in your drawing (or the size you type), centered on the blank you pick, with at least ${fmtFrac(SIGN.under / 2)} of border all round: blanks run about ${fmtFrac(SIGN.under / 2)} under their nominal size, so the usable area is ${fmtFrac(SIGN.under)} under. Signs up to ${fmtIn(blankUsable(SIGN.blanks[SIGN.blanks.length - 1])[0])} × ${fmtIn(blankUsable(SIGN.blanks[SIGN.blanks.length - 1])[1])} online. Router only.`;
+  else $('size-hint').textContent = `${th.label.split(' ')[0]} ${m.short} on the ${state.process === 'laser' ? 'laser' : 'router'}: parts up to ${lim.w}″ × ${lim.l}″ online. Bigger parts are quoted.${th.laserOnly ? ' Laser only.' : th.laser ? '' : ' Router only.'}`;
   $('cc-tag').textContent = `${th.label.split(' ')[0]} ${m.short}`;
   $('t-th').textContent = th.label;
   $('t-4l').textContent = state.mode === 'file' ? 'Cut paths' : 'Weight';
@@ -242,6 +256,8 @@ function update() {
   } else emptyBoard('Enter a size');
   const p = priceItem(it);
   $('plan').textContent = it.width > 0 ? planText(it, p.plan) : '';
+  $('breaks').style.display = m.sign ? 'none' : '';
+  $('tight-fld').style.display = m.sign ? 'none' : '';
   $('tight-fld').hidden = !(it.width > 0) || it.process === 'laser' || (it.kind !== 'file' && it.shape !== 'star');
   $('t-size').textContent = it.kind !== 'file' && it.shape === 'circle' ? `⌀ ${fmtIn(it.width)}` : `${fmtIn(it.width)} × ${fmtIn(it.height)}`;
   $('t-cut').textContent = `${perimeter(it).toFixed(1)}″`;
@@ -255,8 +271,8 @@ function update() {
     tick($('p-total'), p.total);
     $('m-total').textContent = money(p.total);
     const fee = needsDrawing(it) ? SHOP.drawingFee : 0;
-    const next = SHOP.breaks.slice().reverse().find(([b]) => it.qty < b);
-    $('p-unit').textContent = `${money(p.unit)} each × ${it.qty}` + (p.discount ? ` · ${Math.round(p.discount * 100)}% off` : '') + (next ? ` · ${next[0]}+ saves ${Math.round(next[1] * 100)}%` : '')
+    const next = p.sign ? null : SHOP.breaks.slice().reverse().find(([b]) => it.qty < b);
+    $('p-unit').textContent = `${money(p.unit)} each × ${it.qty}` + (p.sign ? ` · ${p.sign.sqft} sq ft × ${money(p.sign.rate)}, carving and cutting included` : '') + (p.discount ? ` · ${Math.round(p.discount * 100)}% off` : '') + (next ? ` · ${next[0]}+ saves ${Math.round(next[1] * 100)}%` : '')
       + (fee ? ` · plus ${money(fee)} drawing setup, once` : '')
       + (p.total + fee < SHOP.orderMinimum ? ` · orders under ${money(SHOP.orderMinimum).replace('.00', '')} are charged ${money(SHOP.orderMinimum).replace('.00', '')}, so add more parts at no extra cost` : '')
       + (p.sale ? ` · sale price, ${Math.round(p.sale.off * 100)}% off ${MATERIALS[it.material].thicknesses[it.thickness].label.split(' ')[0]} ${MATERIALS[it.material].short.toLowerCase()}${p.sale.until ? ` through ${saleDate(p.sale.until)}` : ''}` : '');
@@ -515,8 +531,8 @@ function orderText(c) {
 document.addEventListener('change', (e) => {
   const t = e.target;
   if (t.name === 'mode') { setMode(t.value); renderFeatures(); }
-  else if (t.name === 'mat') { state.material = t.value; state.process = MATERIALS[t.value].group === 'Acrylic' ? 'laser' : 'router'; renderThicknesses(); fixOps(); renderFeatures(); }
-  else if (t.name === 'th') { state.thickness = t.value; renderProcs(); fixOps(); renderFeatures(); }
+  else if (t.name === 'mat') { blankAuto = true; state.material = t.value; state.process = MATERIALS[t.value].group === 'Acrylic' ? 'laser' : 'router'; renderThicknesses(); fixOps(); renderFeatures(); }
+  else if (t.name === 'th') { state.thickness = t.value; renderProcs(); if (MATERIALS[state.material].sign) renderBlanks(); fixOps(); renderFeatures(); }
   else if (t.name === 'proc') { state.process = t.value; fixOps(); renderFeatures(); }
   else if (t.closest && t.closest('#feat-list')) {
     const li = t.closest('li'), g = +li.dataset.g, f = state.file;
@@ -542,6 +558,7 @@ $('zip').addEventListener('input', () => {
 });
 $('zip').addEventListener('blur', () => { $('zip').value = zip; });
 ['holes', 'edge', 'color', 'tight'].forEach((id) => $(id).addEventListener('change', update));
+$('blank').addEventListener('change', () => { blankAuto = false; update(); });
 $('q-dn').addEventListener('click', () => { $('q').value = Math.max(1, (parseInt($('q').value, 10) || 1) - 1); update(); });
 $('q-up').addEventListener('click', () => { $('q').value = Math.min(SHOP.maxQty, (parseInt($('q').value, 10) || 0) + 1); update(); });
 $('cc-svg').addEventListener('click', (e) => { const h = e.target.closest('[data-g]'); if (h) selectFeature(+h.dataset.g, true); });
@@ -631,6 +648,7 @@ $('cart-list').addEventListener('click', (e) => {
     $('w').value = it.width; $('h').value = it.height; $('r').value = it.radius || 0.5; $('n').value = it.sides || 6;
     $('holes').value = it.holes; $('hs').value = fmtFrac(parseFloat(it.holeSize)).replace('″', ''); $('hi').value = it.holeInset ? fmtFrac(it.holeInset).replace('″', '') : ''; $('edge').value = it.edge; $('q').value = it.qty; $('note').value = it.note || ''; $('tight').checked = !!it.tight;
     if (it.color) $('color').value = it.color;
+    if (it.blank) { blankAuto = false; renderBlanks(); $('blank').value = it.blank; }
     cart.splice(+ed.dataset.edit, 1); save(); renderCart(); update();
     $('build').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' });
   }

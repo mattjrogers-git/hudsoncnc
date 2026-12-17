@@ -215,6 +215,51 @@ export const MATERIALS = {
   },
 };
 
+// Sign blanks (Matt, 2026-12-16): King ColorCore and ColorBoard are bought for each order, one blank per sign, in these
+// nominal sizes (inches), so every color can be offered. The customer picks the blank; we scale their design to the size
+// they ask for inside it. Raw blanks run about 1/4″ under nominal; the page promises 1/2″ under nominal, so that's the
+// border. Price: square feet of the blank's nominal size, rounded up, times the thickness's sqftRate (set on /admin/prices),
+// covering outline, engraving, V-carve, and pockets. No quantity breaks: every sign takes its own blank.
+export const SIGN = { blanks: ['12x12', '12x24', '12x48', '24x24', '24x36', '24x48'], under: 0.5 };
+export const blankDims = (b) => String(b).split('x').map(Number);
+export const blankUsable = (b) => blankDims(b).map((n) => n - SIGN.under);
+export const blankSqFt = (b) => { const [a, c] = blankDims(b); return Math.ceil((a * c) / 144 - 1e-9); };
+export const isSign = (it) => !!(it && MATERIALS[it.material] && MATERIALS[it.material].sign);
+// The smallest blank a w x h sign fits in (either way round), or '' if none does.
+export function blankFor(w, h) {
+  const lo = Math.min(w, h), hi = Math.max(w, h);
+  return SIGN.blanks.map((b) => [b, blankUsable(b)]).filter(([, [a, c]]) => lo <= Math.min(a, c) + 1e-6 && hi <= Math.max(a, c) + 1e-6)
+    .sort((x, y) => blankSqFt(x[0]) - blankSqFt(y[0]))[0]?.[0] || '';
+}
+const fitsBlank = (b, w, h) => { const [a, c] = blankUsable(b); return Math.min(w, h) <= Math.min(a, c) + 1e-6 && Math.max(w, h) <= Math.max(a, c) + 1e-6; };
+// ColorCore color combos are face/core/face. Prices don't change with color.
+const CC_COLORS = ['Black/White/Black', 'White/Black/White', 'Blue/White/Blue', 'White/Blue/White', 'Red/White/Red', 'White/Red/White',
+  'Green/White/Green', 'White/Green/White', 'Brown/White/Brown', 'White/Brown/White', 'Tan/Green/Tan', 'Green/Tan/Green',
+  'Brown/Tan/Brown', 'Tan/Brown/Tan', 'Black/Yellow/Black', 'Yellow/Black/Yellow', 'Red/Black/Red', 'Black/Red/Black'];
+// sqftRate: the price per square foot of blank (Matt sets these on the Prices page). cost: what a blank costs us per sq ft
+// with shipping to New Paltz, for reference only (BuyPlastic, Dec 2026). HDPE weighs about 5 lb per sq ft per inch.
+const signThicknesses = () => ({
+  '0.25': { label: '1/4″', sqftRate: 30, cost: 0, maxW: 23.5, maxL: 47.5, lbPerSqFt: 1.25 },
+  '0.5':  { label: '1/2″', sqftRate: 34, cost: 0, maxW: 23.5, maxL: 47.5, lbPerSqFt: 2.5 },
+  '0.75': { label: '3/4″', sqftRate: 40, cost: 0, maxW: 23.5, maxL: 47.5, lbPerSqFt: 3.75 },
+});
+Object.assign(MATERIALS, {
+  'colorcore': {
+    sign: true, name: 'King ColorCore two-color HDPE', short: 'ColorCore', group: 'Sign blank', lead: 'order',
+    router: { ipm: 400, passes: [[1, 1]] },
+    blurb: 'Two-color sign board: a thin face color over a contrasting core, so carved letters show the core color. Weatherproof and never needs paint. Pick a blank size below; we size your design inside it. Router-cut only.',
+    edges: ['cut'], tones: ['#1f2a44', '#f2f2ee'], colors: CC_COLORS, colorLabel: 'Colors (face/core/face)',
+    thicknesses: signThicknesses(),
+  },
+  'colorboard': {
+    sign: true, name: 'King ColorBoard solid-color HDPE', short: 'ColorBoard', group: 'Sign blank', lead: 'order',
+    router: { ipm: 400, passes: [[1, 1]] },
+    blurb: 'Solid-color HDPE sign board that matches ColorCore: weatherproof, colorfast, and never needs paint. Pick a blank size below; we size your design inside it. Router-cut only.',
+    edges: ['cut'], tones: ['#c8352d', '#e0574d'], colors: ['Red', 'Orange', 'Yellow', 'Green', 'Blue', 'Tan'],
+    thicknesses: signThicknesses(),
+  },
+});
+
 export const EDGES = {
   // perIn is for 1/4" stock; thicker edges cost more in proportion.
   cut:      { label: 'As cut', note: 'Laser or router edge, cleaned up', perIn: 0 },
@@ -421,7 +466,20 @@ export function normalize(raw) {
   const process = th.laserOnly || (r.process === 'laser' && th.laser) ? 'laser' : 'router';   // laserOnly: 1/8″ birch
   const tight = process === 'router' && (r.tight === true || r.tight === 'true');
   const base = { kind, material: r.material, thickness: r.thickness, process, color, edge, qty, note, ...(tight ? { tight } : {}) };
+  if (mat.sign) {
+    // A sign blank: the drawing (or shape) is the size the customer wants, and it has to fit inside the blank's border.
+    const w0 = num(r.width), h0 = num(r.height);
+    const want = SIGN.blanks.includes(r.blank) ? r.blank : '';
+    if (w0 > 0 && h0 > 0) {
+      const big = SIGN.blanks[SIGN.blanks.length - 1], [ua, ub] = blankUsable(big);
+      if (!blankFor(w0, h0)) errors.push(`Signs go up to ${fmtIn(ua)} × ${fmtIn(ub)} online (a ${blankDims(big).join('″ × ')}″ blank). Bigger signs are quoted: send us the drawing.`);
+      else if (want && !fitsBlank(want, w0, h0)) { const [a, c] = blankUsable(want); errors.push(`A ${fmtIn(round2(w0))} × ${fmtIn(round2(h0))} sign doesn’t fit a ${blankDims(want).join('″ × ')}″ blank (${fmtIn(a)} × ${fmtIn(c)} inside the border). Pick ${blankDims(blankFor(w0, h0)).join('″ × ')}″ or bigger, or change your size.`); }
+    }
+    base.blank = want || blankFor(w0 > 0 ? w0 : 1, h0 > 0 ? h0 : 1) || SIGN.blanks[0];
+    base.process = 'router'; delete base.tight;
+  }
   const fits = (w, h) => {
+    if (mat.sign) { if (Math.min(w, h) < 0.25) errors.push('Parts must be at least 1/4″ across.'); return; }
     const lo = Math.min(w, h), hi = Math.max(w, h);
     const lim = maxSize(mat, th, process);
     if (lo > lim.w || hi > lim.l) errors.push(process === 'laser' && !th.laserOnly && lo <= Math.min(th.maxW, ROUTER.maxW) && hi <= Math.min(th.maxL, ROUTER.maxL)
@@ -562,6 +620,7 @@ export function markupFor(cost) {
 
 export function priceItem(it, floor = true) {
   const mat = MATERIALS[it.material], th = mat.thicknesses[it.thickness];
+  if (mat.sign) return priceSign(it, mat, th);
   const t = parseFloat(it.thickness);
   const plan = routerPlan(it);
   // Material: the part plus the space around it (bit width and a gap), plus tab material on small parts.
@@ -653,6 +712,21 @@ export function priceItem(it, floor = true) {
   };
 }
 
+// A sign blank: whole square feet of the blank times the thickness's rate, everything on it included.
+function priceSign(it, mat, th) {
+  const sqft = blankSqFt(it.blank), [a, c] = blankDims(it.blank);
+  let base = sqft * (th.sqftRate || 0);
+  const sale = activeSale(th);
+  if (sale) base *= 1 - sale.off;
+  const unit = round2(base);
+  return {
+    unit, total: round2(unit * it.qty), discount: 0, listUnit: unit, sale: sale ? { off: sale.off, until: sale.until } : null,
+    weightLb: round2((a * c) / 144 * th.lbPerSqFt * it.qty), plan: routerPlan(it), sheetUse: '', sign: { blank: it.blank, sqft, rate: th.sqftRate },
+    minutes: { cut: 0, features: 0, pierces: 0, rapids: 0, total: 0 },
+    parts: { material: unit, cutting: 0, cleanup: 0, edge: 0, handling: 0, setup: 0 },
+  };
+}
+
 // 0.125 -> 1/8″, 1.5 -> 1 1/2″; anything that isn't a 64th falls back to decimals.
 export function fmtFrac(n) {
   const t = Math.round(n * 64);
@@ -679,6 +753,7 @@ export function describe(it) {
     bits.push(it.shape === 'circle' ? `${fmtIn(it.width)} circle` : `${fmtIn(it.width)} × ${fmtIn(it.height)}${shapePoints(it) ? ' ' + shapeName(it) : it.shape === 'oval' ? ' oval' : it.shape === 'rounded' ? `, ${fmtIn(it.radius)} corners` : ''}`);
     if (it.holes !== 'none') bits.push(`${HOLE_LAYOUTS[it.holes].desc} (${fmtFrac(parseFloat(it.holeSize))}${it.holeInset ? `, centers ${fmtFrac(it.holeInset)} from the edge` : ''})`);
   }
+  if (it.blank) { const [a, c] = blankUsable(it.blank); bits.push(`on a ${blankDims(it.blank).join('″ × ')}″ blank (up to ${fmtIn(a)} × ${fmtIn(c)} inside the border)`); }
   if (it.tight) bits.push('tighter inside corners');
   if (it.edge !== 'cut') bits.push(`${EDGES[it.edge].label.toLowerCase()} edges`);
   return bits.join(', ');
@@ -689,7 +764,7 @@ export function pickBox(lines) {
   const ups = SHIPPING.ups;
   const weight = lines.reduce((s, l) => s + l.weightLb, 0);
   if (!lines.length || weight > ups.maxLb) return null;
-  const box = ups.boxes.find((b) => weight <= (b.maxLb || ups.maxLb) && lines.every((l) => Math.max(l.item.width, l.item.height) <= b.l && Math.min(l.item.width, l.item.height) <= b.w));
+  const box = ups.boxes.find((b) => weight <= (b.maxLb || ups.maxLb) && lines.every((l) => { const [pw, ph] = l.item.blank ? blankDims(l.item.blank) : [l.item.width, l.item.height]; return Math.max(pw, ph) <= b.l && Math.min(pw, ph) <= b.w; }));
   return box ? { ...box, packedLb: round2(weight + (box.tareLb || 0)), amount: round2(box.price + ups.perLb * Math.ceil(weight)) } : null;
 }
 
@@ -853,6 +928,14 @@ export function pricingFields() {
   // Materials: one block each.
   for (const [mk, m] of Object.entries(MATERIALS)) {
     const g = `mat:${mk}`;
+    if (m.sign) {
+      for (const [tk, th] of Object.entries(m.thicknesses)) {
+        add(g, `MATERIALS/${mk}/thicknesses/${tk}/sqftRate`, `${th.label}: price per sq ft of blank`, 'money', 'matt', 'Customers pay this times the blank’s square feet (rounded up). Covers cutting, engraving, V-carve, and pockets.', { th: tk });
+        add(g, `MATERIALS/${mk}/thicknesses/${tk}/cost`, `${th.label}: our cost per sq ft with shipping`, 'money', 'claude', 'For reference only: not used in the price.', { th: tk });
+        add(g, `MATERIALS/${mk}/thicknesses/${tk}/lbPerSqFt`, `${th.label}: pounds per sq ft`, 'num', 'claude', '', { th: tk });
+      }
+      continue;
+    }
     add(g, `MATERIALS/${mk}/priceFactor`, 'Price factor (whole material)', 'num', 'matt', '1 = formula price; 1.25 = 25% more.', { def1: true });
     add(g, `MATERIALS/${mk}/router/ipm`, 'Profile cut feed (ipm)', 'num', 'matt', 'Cutting outlines and holes through the sheet. Pockets use it too.');
     m.router.passes.forEach(([upTo], i) => add(g, `MATERIALS/${mk}/router/passes/${i}/1`, m.router.passes.length === 1 ? 'Profile cut passes' : `Profile cut passes, stock up to ${fracLabel(upTo)}`, 'int', 'matt'));

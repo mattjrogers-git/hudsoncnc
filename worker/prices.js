@@ -99,6 +99,22 @@ const confirmBox = (fl, s) => {
 const row = (fl, s, posted) => `<tr><td><b>${esc(fl.label)}</b>${fl.note ? `<div class="muted">${esc(fl.note)}</div>` : ''}</td><td>${box(fl, s, posted)}</td>
   <td class="muted mono def">${customPath(fl.path) ? '—' : fl.kind === 'bool' ? (defaultValue(fl.path) ? 'On' : 'Off') : esc(unitPre(fl) + show(fl, defaultValue(fl.path)) + (unitPost(fl) && fl.kind !== 'sheet' ? unitPost(fl) : ''))}</td><td>${sourcePill(fl, s)} ${confirmBox(fl, s)}</td></tr>`;
 
+// A sign-blank thickness (ColorCore, ColorBoard): the price per square foot of blank, our cost for reference, weight, and sale.
+function signRow(mk, tk, th, f, s, posted, today) {
+  const rate = f('/sqftRate'), cost = f('/cost'), lb = f('/lbPerSqFt');
+  const key = saleKey(mk, tk), sl = (s.sales || {})[key] || {};
+  const pv = (n, d) => (posted && n in posted ? posted[n] : d);
+  const live = activeSale(th, today), ended = sl.off > 0 && sl.until && sl.until < today;
+  const cell = (fl) => `<td>${box(fl, s, posted)}<div class="muted mono">default ${esc(unitPre(fl) + show(fl, defaultValue(fl.path)))}</div><div>${sourcePill(fl, s)} ${confirmBox(fl, s)}</div>${fl.note ? `<div class="muted">${esc(fl.note)}</div>` : ''}</td>`;
+  return `<tr data-mat="${esc(mk)}" data-th="${esc(tk)}" class="${th.hidden ? 'off' : ''}"><td><b>${esc(th.label)}</b><div class="muted">bought per sign, blanks up to 24″ × 48″, router only</div>${showBox(`${mk}/${tk}`, !th.hidden, posted, 'On the quote page')}</td>
+    ${cell(rate)}${cell(cost)}${cell(lb)}
+    <td class="sale-cell"><span class="inp"><input type="text" inputmode="decimal" name="so:${esc(key)}" value="${esc(pv(`so:${key}`, sl.off > 0 ? String(r(sl.off * 100, 2)) : ''))}" placeholder="0" aria-label="Sale percent off"><i>% off</i></span>
+      <label class="muted" style="margin-top:6px">Ends (blank = until you clear it)<input type="date" name="su:${esc(key)}" value="${esc(pv(`su:${key}`, sl.until || ''))}"></label>
+      <label class="muted">Note<input type="text" name="sn:${esc(key)}" value="${esc(pv(`sn:${key}`, sl.note || ''))}"></label>
+      ${live ? '<span class="pill s-ready">On sale now</span>' : ended ? `<span class="pill">Ended ${esc(sl.until)}</span>` : ''}</td>
+    <td class="mono ex" data-mat="${esc(mk)}" data-th="${esc(tk)}">…</td></tr>`;
+}
+
 export async function pricesPage(env, url, msg = '', posted = null, errors = []) {
   const s = await usePricing(env, true);
   const fields = pricingFields();
@@ -113,6 +129,7 @@ export async function pricesPage(env, url, msg = '', posted = null, errors = [])
     const top = fs.filter((f) => !f.th);
     const ths = Object.entries(m.thicknesses).map(([tk, th]) => {
       const f = (end) => fs.find((x) => x.th === tk && x.path.endsWith(end));
+      if (m.sign) return signRow(mk, tk, th, f, s, posted, today);
       const cost = f('/cost'), lcost = f('/laserCost'), pf = f('/pf'), lb = f('/lbPerSqFt');
       const key = saleKey(mk, tk), sl = (s.sales || {})[key] || {};
       const pv = (n, d) => (posted && n in posted ? posted[n] : d);
@@ -137,7 +154,7 @@ export async function pricesPage(env, url, msg = '', posted = null, errors = [])
       <div class="row">${showBox(mk, !m.hidden, posted, 'Offer this material')}<a class="btn light" href="/admin/prices/add?mat=${encodeURIComponent(mk)}">Add a thickness</a>${isBuiltIn(mk) ? '' : `<a class="muted" href="/admin/prices/remove?key=${encodeURIComponent(mk)}">Remove…</a>`}</div></div>
       <p class="muted" style="margin:6px 0 12px">${esc(m.group)} · ${m.lead === 'order' ? 'ordered in (2–3 weeks)' : 'in stock'} · edges: ${esc(m.edges.join(', '))}${!shown(m) ? ' · <b>not on the quote page</b>' : ''}</p>
       <table class="top">${head}${top.map((f) => row(f, s, posted)).join('')}</table>
-      <table class="ths"><tr><th>Thickness</th><th>Sheet price</th><th>Price factor</th><th>Lb / sq ft</th><th>Sale</th><th>12″ × 12″ square<br>1 · 10 pieces</th></tr>${ths}</table></section>`;
+      <table class="ths">${m.sign ? '<tr><th>Thickness</th><th>Price per sq ft of blank</th><th>Our cost per sq ft</th><th>Lb / sq ft</th><th>Sale</th><th>12″ × 12″ blank<br>1 · 10 signs</th></tr>' : '<tr><th>Thickness</th><th>Sheet price</th><th>Price factor</th><th>Lb / sq ft</th><th>Sale</th><th>12″ × 12″ square<br>1 · 10 pieces</th></tr>'}${ths}</table></section>`;
   }).join('');
 
   const labels = Object.fromEntries(fields.map((f) => [f.path, f.group.startsWith('mat:') ? `${MATERIALS[f.path.split('/')[1]].short}, ${f.label}` : f.label]));
@@ -201,7 +218,8 @@ export async function pricesPage(env, url, msg = '', posted = null, errors = [])
   }
   function price(mk, tk) {
     const th = P.MATERIALS[mk].thicknesses[tk];
-    const it = { material: mk, thickness: tk, kind: 'shape', shape: 'rect', width: Math.min(12, th.maxW), height: Math.min(12, th.maxL), holes: 'none', qty: 1 };
+    const side = P.MATERIALS[mk].sign ? 11 : 12;   // a sign blank: the biggest sign on a 12" x 12" blank
+    const it = { material: mk, thickness: tk, kind: 'shape', shape: 'rect', width: Math.min(side, th.maxW), height: Math.min(side, th.maxL), holes: 'none', qty: 1 };
     const one = P.priceItem(P.normalize(it).item).unit, ten = P.priceItem(P.normalize({ ...it, qty: 10 }).item).unit;
     return [one, ten];
   }
