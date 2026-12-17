@@ -520,6 +520,54 @@
     dlg.addEventListener('click', function (e) { if (e.target === dlg || e.target.tagName === 'FIGURE') dlg.close(); });
     dlg.addEventListener('keydown', function (e) { if (e.key === 'ArrowLeft') show(at - 1); if (e.key === 'ArrowRight') show(at + 1); });
   }
+  /* ---------- special-order materials: any [data-special] button opens this list (Matt, 2026-12-16) ----------
+     What can be ordered in for a job, summarized from the suppliers' stock lists. Don't name the suppliers here. */
+  var spBtns = document.querySelectorAll('[data-special]');
+  if (spBtns.length && window.HTMLDialogElement) {
+    var SPECIAL = [
+      ['Plywood', [
+        ['Baltic birch', '1/8″ to 1″, in 5′ × 5′, 4′ × 8′, and 5′ × 10′ sheets. Clear face, prefinished, film-faced, and fire-rated.'],
+        ['Hardwood veneer plywood', 'Walnut, white and red oak (plain, rift, and quartered), maple, cherry, ash, sapele, teak, anigre, and birch. Veneer, MDF, or particleboard core, raw or prefinished, 1/8″ to 1″.'],
+        ['Other plywood', 'Poplar, lauan, meranti, maple apple ply, FSC-certified panels, fir AC and AB, marine fir, MDO sign plywood, pressure-treated, and fire-retardant.'],
+      ]],
+      ['MDF, hardboard, and panels', [
+        ['MDF', '1/16″ to 1 1/2″: standard, moisture-resistant, fire-rated, no added formaldehyde, ultralight, and veneered.'],
+        ['HDF and hardboard', 'Thin HDF and tempered hardboard, from about 1/16″.'],
+        ['Melamine', 'White, black, and colors, one or two sides, on MDF or particleboard core.'],
+        ['Lightweight platform panels', 'Foam-core and honeycomb panels for stages, displays, and sets.'],
+        ['Other boards', 'Particleboard, fire-rated flakeboard, Homasote, and Upson board.'],
+        ['Laminate', 'High-pressure laminate from the major lines (Wilsonart, Formica, Nevamar, and Pionite), laminated to the core you pick.'],
+      ]],
+      ['Plastics', [
+        ['Acrylic', 'Cast and extruded, 1/16″ to 1″: clear, black, white, colors, frosted, mirror, non-glare, and textured.'],
+        ['Polycarbonate', 'Clear sheet and twinwall.'],
+        ['PVC', 'Expanded PVC board in white, black, and colors from 1 mm to 3/4″, multi-layer PVC, and rigid gray PVC.'],
+        ['HDPE', 'Natural and black HDPE, marine board, woodgrain board, solid-color board, and two-color engravable sign board.'],
+        ['Engineering plastics', 'UHMW, polypropylene, acetal, ABS, PETG, and PTFE.'],
+        ['Corrugated plastic', '4 mm in white, black, and natural.'],
+      ]],
+      ['Sign and composite', [
+        ['Aluminum composite (ACM)', '3 mm and 6 mm, in colors, brushed, and print-ready finishes.'],
+        ['Aluminum sheet', 'Mill finish and painted, .040″ to .125″.'],
+        ['Foam board', 'Gator-style hard-faced board from 3/16″ to 1 1/2″, paper-faced foam board, and rigid insulation foam.'],
+        ['HDU sign foam', 'High-density urethane for carved and dimensional signs.'],
+      ]],
+    ];
+    var spDlg = document.createElement('dialog');
+    spDlg.className = 'sp';
+    spDlg.setAttribute('aria-labelledby', 'sp-h');
+    spDlg.innerHTML = '<div class="sp-in"><button class="sp-x" type="button" aria-label="Close">✕</button>' +
+      '<span class="eyebrow">Special order</span><h2 id="sp-h">Materials we order in for your job</h2>' +
+      '<p class="sp-lede">Beyond what’s in stock and on the price tool, we can get these and cut them on our 5′ × 10′ router or laser. Most arrive in 3 days to 2 weeks. Tell us what you need and we’ll quote it.</p>' +
+      SPECIAL.map(function (g) {
+        return '<section><h3>' + g[0] + '</h3><dl>' + g[1].map(function (r) { return '<div><dt>' + r[0] + '</dt><dd>' + r[1] + '</dd></div>'; }).join('') + '</dl></section>';
+      }).join('') +
+      '<div class="sp-go"><a class="btn" href="contact.html">Ask for a quote <span class="arr">→</span></a><span>Don’t see it? Ask anyway: we can source most sheet goods.</span></div></div>';
+    document.body.appendChild(spDlg);
+    spBtns.forEach(function (b) { b.addEventListener('click', function (e) { e.preventDefault(); spDlg.showModal(); }); });
+    spDlg.querySelector('.sp-x').addEventListener('click', function () { spDlg.close(); });
+    spDlg.addEventListener('click', function (e) { if (e.target === spDlg) spDlg.close(); });
+  }
   /* ---------- looping clips: play only while on screen, and never for reduced motion ---------- */
   document.querySelectorAll('video[data-loop]').forEach(function (v) {
     if (reduce || !('IntersectionObserver' in window)) { v.controls = true; return; }
