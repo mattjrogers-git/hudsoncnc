@@ -77,7 +77,7 @@ function renderBlanks() {
   const sp = readSpec(), fit = sp && +sp.width > 0 && +sp.height > 0 ? blankFor(+sp.width, +sp.height) : '';
   const pick = blankAuto && fit ? fit : prev || fit || SIGN.blanks[0];
   $('blank').innerHTML = SIGN.blanks.map((b) => { const [a, c] = blankDims(b), [ua, uc] = blankUsable(b), sq = blankSqFt(b);
-    return `<option value="${b}"${b === pick ? ' selected' : ''}>${a}″ × ${c}″ · up to ${fmtIn(ua)} × ${fmtIn(uc)} · ${sq} sq ft · ${money(sq * (th.sqftRate || 0))}</option>`; }).join('');
+    return `<option value="${b}"${b === pick ? ' selected' : ''}>${a}″ × ${c}″ · up to ${fmtIn(ua)} × ${fmtIn(uc)} · ${sq} sq ft · ${money(Math.max(sq * (th.sqftRate || 0), SIGN.minimum || 0))}</option>`; }).join('');
 }
 function renderProcs() {
   const th = MATERIALS[state.material].thicknesses[state.thickness];
@@ -272,7 +272,7 @@ function update() {
     $('m-total').textContent = money(p.total);
     const fee = needsDrawing(it) ? SHOP.drawingFee : 0;
     const next = p.sign ? null : SHOP.breaks.slice().reverse().find(([b]) => it.qty < b);
-    $('p-unit').textContent = `${money(p.unit)} each × ${it.qty}` + (p.sign ? ` · ${p.sign.sqft} sq ft × ${money(p.sign.rate)}, carving and cutting included` : '') + (p.discount ? ` · ${Math.round(p.discount * 100)}% off` : '') + (next ? ` · ${next[0]}+ saves ${Math.round(next[1] * 100)}%` : '')
+    $('p-unit').textContent = `${money(p.unit)} each × ${it.qty}` + (p.sign ? (p.sign.sqft * p.sign.rate < SIGN.minimum ? ` · ${money(SIGN.minimum)} minimum per sign, carving and cutting included` : ` · ${p.sign.sqft} sq ft × ${money(p.sign.rate)}, carving and cutting included`) : '') + (p.discount ? ` · ${Math.round(p.discount * 100)}% off` : '') + (next ? ` · ${next[0]}+ saves ${Math.round(next[1] * 100)}%` : '')
       + (fee ? ` · plus ${money(fee)} drawing setup, once` : '')
       + (p.total + fee < SHOP.orderMinimum ? ` · orders under ${money(SHOP.orderMinimum).replace('.00', '')} are charged ${money(SHOP.orderMinimum).replace('.00', '')}, so add more parts at no extra cost` : '')
       + (p.sale ? ` · sale price, ${Math.round(p.sale.off * 100)}% off ${MATERIALS[it.material].thicknesses[it.thickness].label.split(' ')[0]} ${MATERIALS[it.material].short.toLowerCase()}${p.sale.until ? ` through ${saleDate(p.sale.until)}` : ''}` : '');

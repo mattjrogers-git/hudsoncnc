@@ -220,7 +220,8 @@ export const MATERIALS = {
 // they ask for inside it. Raw blanks run about 1/4″ under nominal; the page promises 1/2″ under nominal, so that's the
 // border. Price: square feet of the blank's nominal size, rounded up, times the thickness's sqftRate (set on /admin/prices),
 // covering outline, engraving, V-carve, and pockets. No quantity breaks: every sign takes its own blank.
-export const SIGN = { blanks: ['12x12', '12x24', '12x48', '24x24', '24x36', '24x48'], under: 0.5 };
+// 12x48 dropped for now (Matt, 2026-12-16: pending availability at BuyPlastic). minimum: no sign costs less than this.
+export const SIGN = { blanks: ['12x12', '12x24', '24x24', '24x36', '24x48'], under: 0.5, minimum: 120 };
 export const blankDims = (b) => String(b).split('x').map(Number);
 export const blankUsable = (b) => blankDims(b).map((n) => n - SIGN.under);
 export const blankSqFt = (b) => { const [a, c] = blankDims(b); return Math.ceil((a * c) / 144 - 1e-9); };
@@ -242,9 +243,9 @@ const signThicknesses = () => ({
   // BuyPlastic Dec 16, 2026, ColorCore with shipping to 12561, per sq ft: 1/4″ 12x12 $26.75, 12x24 $20.68, 24x24 $15.12,
   // 24x36 $12.83, 24x48 $16.26; 1/2″ $37.68 / $29.36 / $22.58 / $20.05 / $23.07; 3/4″ $47.22 / $36.99 / $29.77 / $27.28 /
   // $30.69 (12x48 pending availability; 1/2″ shipping partly estimated). ColorBoard runs about 5% less. cost = the 24x24 figure.
-  '0.25': { label: '1/4″', sqftRate: 30, cost: 15.12, maxW: 23.5, maxL: 47.5, lbPerSqFt: 1.25 },
-  '0.5':  { label: '1/2″', sqftRate: 38, cost: 22.58, maxW: 23.5, maxL: 47.5, lbPerSqFt: 2.5 },
-  '0.75': { label: '3/4″', sqftRate: 46, cost: 29.77, maxW: 23.5, maxL: 47.5, lbPerSqFt: 3.75 },
+  '0.25': { label: '1/4″', sqftRate: 60, cost: 15.12, maxW: 23.5, maxL: 47.5, lbPerSqFt: 1.25 },
+  '0.5':  { label: '1/2″', sqftRate: 60, cost: 22.58, maxW: 23.5, maxL: 47.5, lbPerSqFt: 2.5 },
+  '0.75': { label: '3/4″', sqftRate: 75, cost: 29.77, maxW: 23.5, maxL: 47.5, lbPerSqFt: 3.75 },
 });
 Object.assign(MATERIALS, {
   'colorcore': {
@@ -718,7 +719,7 @@ export function priceItem(it, floor = true) {
 // A sign blank: whole square feet of the blank times the thickness's rate, everything on it included.
 function priceSign(it, mat, th) {
   const sqft = blankSqFt(it.blank), [a, c] = blankDims(it.blank);
-  let base = sqft * (th.sqftRate || 0);
+  let base = Math.max(sqft * (th.sqftRate || 0), SIGN.minimum || 0);
   const sale = activeSale(th);
   if (sale) base *= 1 - sale.off;
   const unit = round2(base);
@@ -847,7 +848,7 @@ export function priceCart(rawItems) {
 //
 // A setting is named by its path through these objects, joined with "/" (thickness keys like 0.118 have dots).
 // src: who the default came from: 'matt' (his number or rule) or 'claude' (an estimate still to check).
-const ROOTS = { SHOP, SHIPPING, MATERIALS, EDGES, ENGRAVE, VCARVE, POCKET, ROUTER_BITS };
+const ROOTS = { SHOP, SIGN, SHIPPING, MATERIALS, EDGES, ENGRAVE, VCARVE, POCKET, ROUTER_BITS };
 const getPath = (path) => path.split('/').reduce((o, k) => (o == null ? undefined : o[k]), ROOTS);
 function setPath(path, v) {
   const ks = path.split('/'), last = ks.pop();
@@ -872,6 +873,7 @@ export function pricingFields() {
   const add = (group, path, label, kind, src, note = '', extra = {}) => f.push({ group, path, label, kind, src, note, ...extra });
   const g1 = 'Order and markup';
   add(g1, 'SHOP/orderMinimum', 'Order minimum', 'money', 'matt', 'Orders under this, in parts, are charged this much.');
+  add(g1, 'SIGN/minimum', 'Sign blank minimum, per sign', 'money', 'matt', 'ColorCore and ColorBoard: no sign costs less than this.');
   add(g1, 'SHOP/markupTaper/0/1', 'Markup on cheap stock', 'num', 'matt', 'Material cost × this, for stock up to the price below.');
   add(g1, 'SHOP/markupTaper/0/0', '…up to ($ per sq ft)', 'money', 'matt');
   add(g1, 'SHOP/markupTaper/1/1', 'Markup on expensive stock', 'num', 'matt', 'Slides down to this, for stock from the price below up.');
