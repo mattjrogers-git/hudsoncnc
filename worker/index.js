@@ -11,7 +11,7 @@
 //
 // Setup is in worker/README.md.
 import { EmailMessage } from 'cloudflare:email';
-import { priceCart, withLiveRate, SHOP, MATERIALS, LEAD, fmtBit } from '../shop/pricing.js';
+import { SIGN, priceCart, withLiveRate, SHOP, MATERIALS, LEAD, fmtBit } from '../shop/pricing.js';
 import { parseDrawing, measure } from '../shop/drawing.js';
 import { admin, refreshStock } from './admin.js';
 import { usePricing, publicSettings } from './settings.js';
@@ -175,7 +175,7 @@ async function checkout(request, env, url) {
     f.append(`${k}[price_data][currency]`, SHOP.currency);
     f.append(`${k}[price_data][unit_amount]`, String(Math.round(cart.minimumCharge * 100)));
     if (tax) f.append(`${k}[price_data][tax_behavior]`, 'exclusive');
-    f.append(`${k}[price_data][product_data][name]`, `Small-order minimum (orders under ${money(SHOP.orderMinimum)} in parts)`);
+    f.append(`${k}[price_data][product_data][name]`, cart.minimumKind === 'sign' ? `Sign order minimum (ColorCore and ColorBoard orders under ${money(SIGN.minimum)})` : `Small-order minimum (orders under ${money(SHOP.orderMinimum)} in parts)`);
   }
   f.append('metadata[order_ref]', ref);
   f.append('metadata[delivery]', way.id);
@@ -204,7 +204,7 @@ async function checkout(request, env, url) {
     return json({ error: 'Checkout could not start. Please try again, or send the order as a quote request.' }, 502);
   }
   // Keep the full, re-priced order so the payment webhook can email it with the drawings.
-  if (env.FILES) await env.FILES.put(`orders/pending/${ref}.json`, JSON.stringify({ ref, number: orderNumber(ref), session: out.id, created: new Date().toISOString(), delivery: way, lead: cart.lead, subtotal: cart.subtotal, drawings: cart.drawings, drawingFee: cart.drawingFee, minimumCharge: cart.minimumCharge, weightLb: cart.weightLb, lines: cart.lines.map((l) => ({ text: l.text, item: l.item, unit: l.unit, total: l.total, discount: l.discount, plan: l.plan })) }));
+  if (env.FILES) await env.FILES.put(`orders/pending/${ref}.json`, JSON.stringify({ ref, number: orderNumber(ref), session: out.id, created: new Date().toISOString(), delivery: way, lead: cart.lead, subtotal: cart.subtotal, drawings: cart.drawings, drawingFee: cart.drawingFee, minimumCharge: cart.minimumCharge, minimumKind: cart.minimumKind, weightLb: cart.weightLb, lines: cart.lines.map((l) => ({ text: l.text, item: l.item, unit: l.unit, total: l.total, discount: l.discount, plan: l.plan })) }));
   return json({ url: out.url });
 }
 
@@ -331,7 +331,7 @@ async function orderEmail(order, s, env, site) {
     '',
     'Parts:', ...lines, '',
     order.drawingFee ? `Drawing setup (${order.drawings} design${order.drawings > 1 ? 's' : ''} to draw): ${money(order.drawingFee)}` : null,
-    order.minimumCharge ? `Small-order minimum: ${money(order.minimumCharge)}` : null,
+    order.minimumCharge ? `${order.minimumKind === 'sign' ? 'Sign order minimum' : 'Small-order minimum'}: ${money(order.minimumCharge)}` : null,
     `Parts subtotal: ${money(order.subtotal)}`,
     order.discount ? `Discount code: -${money(order.discount)}` : null,
     order.discountFlag ? 'CHECK: this customer has ordered before but used a discount code. If it was the first-order code, you can ask them to pay the difference or let it go.' : null,

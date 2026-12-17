@@ -719,7 +719,7 @@ export function priceItem(it, floor = true) {
 // A sign blank: whole square feet of the blank times the thickness's rate, everything on it included.
 function priceSign(it, mat, th) {
   const sqft = blankSqFt(it.blank), [a, c] = blankDims(it.blank);
-  let base = Math.max(sqft * (th.sqftRate || 0), SIGN.minimum || 0);
+  let base = sqft * (th.sqftRate || 0);
   const sale = activeSale(th);
   if (sale) base *= 1 - sale.off;
   const unit = round2(base);
@@ -829,7 +829,13 @@ export function priceCart(rawItems) {
   const drawings = lines.filter((l) => needsDrawing(l.item)).length;
   const drawingFee = round2(drawings * SHOP.drawingFee);
   // Small orders are charged the minimum instead of being turned away.
-  const minimumCharge = lines.length && partsTotal + drawingFee < SHOP.orderMinimum ? round2(SHOP.orderMinimum - partsTotal - drawingFee) : 0;
+  // Sign blanks have their own minimum per order (Matt, 2026-12-16): small signs share a bigger blank, so two 12x12 signs
+  // together meet it. Whichever minimum leaves the bigger shortfall is charged, once.
+  const signTotal = round2(lines.filter((l) => isSign(l.item)).reduce((t, l) => t + l.total, 0));
+  const signShort = signTotal > 0 && signTotal < SIGN.minimum ? SIGN.minimum - signTotal : 0;
+  const shopShort = lines.length && partsTotal + drawingFee < SHOP.orderMinimum ? SHOP.orderMinimum - partsTotal - drawingFee : 0;
+  const minimumCharge = round2(Math.max(signShort, shopShort));
+  const minimumKind = minimumCharge ? (signShort >= shopShort ? 'sign' : 'order') : '';
   subtotal = round2(partsTotal + drawingFee + minimumCharge);
   const lead = lines.some((l) => l.lead === 'order') ? LEAD.order : LEAD.stock;
   const shipping = [
@@ -837,7 +843,7 @@ export function priceCart(rawItems) {
   ];
   const box = SHIPPING.ups.enabled ? pickBox(lines) : null;
   if (box) shipping.push({ id: 'ups', label: `${SHIPPING.ups.label} (${box.name.toLowerCase()})`, amount: box.amount, box: { name: box.name, l: box.l, w: box.w, h: box.h, packedLb: box.packedLb, packing: box.packing }, days: [lead.days[0] + SHIPPING.ups.days[0], lead.days[1] + SHIPPING.ups.days[1]] });
-  return { lines, errors, subtotal, weightLb: round2(weight), lead, shipping, upsEnabled: SHIPPING.ups.enabled, partsTotal, drawings, drawingFee, minimumCharge, belowMinimum: false };
+  return { lines, errors, subtotal, weightLb: round2(weight), lead, shipping, upsEnabled: SHIPPING.ups.enabled, partsTotal, drawings, drawingFee, minimumCharge, minimumKind, signTotal, belowMinimum: false };
 }
 
 // ---------- Prices you can change at /admin/prices ----------
@@ -873,7 +879,7 @@ export function pricingFields() {
   const add = (group, path, label, kind, src, note = '', extra = {}) => f.push({ group, path, label, kind, src, note, ...extra });
   const g1 = 'Order and markup';
   add(g1, 'SHOP/orderMinimum', 'Order minimum', 'money', 'matt', 'Orders under this, in parts, are charged this much.');
-  add(g1, 'SIGN/minimum', 'Sign blank minimum, per sign', 'money', 'matt', 'ColorCore and ColorBoard: no sign costs less than this.');
+  add(g1, 'SIGN/minimum', 'Sign blank minimum, per order', 'money', 'matt', 'ColorCore and ColorBoard signs in one order: under this, the order is charged this much.');
   add(g1, 'SHOP/markupTaper/0/1', 'Markup on cheap stock', 'num', 'matt', 'Material cost × this, for stock up to the price below.');
   add(g1, 'SHOP/markupTaper/0/0', '…up to ($ per sq ft)', 'money', 'matt');
   add(g1, 'SHOP/markupTaper/1/1', 'Markup on expensive stock', 'num', 'matt', 'Slides down to this, for stock from the price below up.');

@@ -77,7 +77,7 @@ function renderBlanks() {
   const sp = readSpec(), fit = sp && +sp.width > 0 && +sp.height > 0 ? blankFor(+sp.width, +sp.height) : '';
   const pick = blankAuto && fit ? fit : prev || fit || SIGN.blanks[0];
   $('blank').innerHTML = SIGN.blanks.map((b) => { const [a, c] = blankDims(b), [ua, uc] = blankUsable(b), sq = blankSqFt(b);
-    return `<option value="${b}"${b === pick ? ' selected' : ''}>${a}″ × ${c}″ · up to ${fmtIn(ua)} × ${fmtIn(uc)} · ${sq} sq ft · ${money(Math.max(sq * (th.sqftRate || 0), SIGN.minimum || 0))}</option>`; }).join('');
+    return `<option value="${b}"${b === pick ? ' selected' : ''}>${a}″ × ${c}″ · up to ${fmtIn(ua)} × ${fmtIn(uc)} · ${sq} sq ft · ${money(sq * (th.sqftRate || 0))}</option>`; }).join('');
 }
 function renderProcs() {
   const th = MATERIALS[state.material].thicknesses[state.thickness];
@@ -272,7 +272,7 @@ function update() {
     $('m-total').textContent = money(p.total);
     const fee = needsDrawing(it) ? SHOP.drawingFee : 0;
     const next = p.sign ? null : SHOP.breaks.slice().reverse().find(([b]) => it.qty < b);
-    $('p-unit').textContent = `${money(p.unit)} each × ${it.qty}` + (p.sign ? (p.sign.sqft * p.sign.rate < SIGN.minimum ? ` · ${money(SIGN.minimum)} minimum per sign, carving and cutting included` : ` · ${p.sign.sqft} sq ft × ${money(p.sign.rate)}, carving and cutting included`) : '') + (p.discount ? ` · ${Math.round(p.discount * 100)}% off` : '') + (next ? ` · ${next[0]}+ saves ${Math.round(next[1] * 100)}%` : '')
+    $('p-unit').textContent = `${money(p.unit)} each × ${it.qty}` + (p.sign ? ` · ${p.sign.sqft} sq ft × ${money(p.sign.rate)}, carving and cutting included${p.total < SIGN.minimum ? ` · sign orders under ${money(SIGN.minimum).replace('.00', '')} are charged ${money(SIGN.minimum).replace('.00', '')}, so add more signs at no extra cost` : ''}` : '') + (p.discount ? ` · ${Math.round(p.discount * 100)}% off` : '') + (next ? ` · ${next[0]}+ saves ${Math.round(next[1] * 100)}%` : '')
       + (fee ? ` · plus ${money(fee)} drawing setup, once` : '')
       + (p.total + fee < SHOP.orderMinimum ? ` · orders under ${money(SHOP.orderMinimum).replace('.00', '')} are charged ${money(SHOP.orderMinimum).replace('.00', '')}, so add more parts at no extra cost` : '')
       + (p.sale ? ` · sale price, ${Math.round(p.sale.off * 100)}% off ${MATERIALS[it.material].thicknesses[it.thickness].label.split(' ')[0]} ${MATERIALS[it.material].short.toLowerCase()}${p.sale.until ? ` through ${saleDate(p.sale.until)}` : ''}` : '');
@@ -490,6 +490,7 @@ function renderCart() {
       : `First order? Add ${money(w.min - total)} more and enter <b>${w.code}</b> at checkout for ${w.percent}% off.`; }
   $('s-min-row').hidden = !c.minimumCharge;
   $('s-min').textContent = money(c.minimumCharge);
+  $('s-min-lab').textContent = c.minimumKind === 'sign' ? 'Sign order minimum' : 'Small-order minimum';
   $('s-way-lab').textContent = w.id === 'pickup' ? 'Pickup' : 'Shipping';
   $('s-way').textContent = w.pending ? (zipOk ? '…' : 'Enter ZIP') : w.amount ? money(w.amount) : 'Free';
   $('s-tot').textContent = money(c.subtotal + (w.pending ? 0 : w.amount));
@@ -497,7 +498,7 @@ function renderCart() {
   $('checkout').disabled = !c.lines.length || c.belowMinimum || !!w.pending;
   $('c-err').textContent = '';
   $('s-min-note').hidden = !c.minimumCharge;
-  $('s-min-note').textContent = c.minimumCharge ? `Orders under ${money(SHOP.orderMinimum)} in parts are charged ${money(SHOP.orderMinimum)}. Add more parts at no extra cost until you reach it.` : '';
+  $('s-min-note').textContent = c.minimumCharge ? (c.minimumKind === 'sign' ? `ColorCore and ColorBoard signs have a ${money(SIGN.minimum)} minimum per order. Add more signs at no extra cost until you reach it.` : `Orders under ${money(SHOP.orderMinimum)} in parts are charged ${money(SHOP.orderMinimum)}. Add more parts at no extra cost until you reach it.`) : '';
   return c;
 }
 // Ask the server for the live shipping price of this cart's box to the ZIP. A late answer for an old cart or ZIP is dropped.
@@ -522,7 +523,7 @@ function orderText(c) {
   const files = c.lines.filter((l) => l.item.kind === 'file').map((l) => l.item.fileName);
   return ['Custom cut order from hudsoncnc.com', '',
     ...c.lines.map((l, i) => `${i + 1}. ${l.text}\n   Qty ${l.item.qty} × ${money(l.unit)} = ${money(l.total)}${l.item.kind === 'file' ? `\n   ${l.item.cutLength}″ of cutting, ${l.item.pierces} cut paths, units: ${l.item.units}${l.item.insideRadius != null ? `, tightest inside corner ${l.item.insideRadius}″` : ''}` : ''}${l.item.note ? `\n   Note: ${l.item.note}` : ''}`),
-    '', `Parts: ${money(c.partsTotal)}`, ...(c.drawingFee ? [`Drawing setup (${c.drawings}): ${money(c.drawingFee)}`] : []), ...(c.minimumCharge ? [`Small-order minimum: ${money(c.minimumCharge)}`] : []), `${w.label}: ${w.pending ? 'please quote' : w.amount ? money(w.amount) : 'Free'}`, `Total before tax: ${money(c.subtotal + (w.pending ? 0 : w.amount))}`,
+    '', `Parts: ${money(c.partsTotal)}`, ...(c.drawingFee ? [`Drawing setup (${c.drawings}): ${money(c.drawingFee)}`] : []), ...(c.minimumCharge ? [`${c.minimumKind === 'sign' ? 'Sign order minimum' : 'Small-order minimum'}: ${money(c.minimumCharge)}`] : []), `${w.label}: ${w.pending ? 'please quote' : w.amount ? money(w.amount) : 'Free'}`, `Total before tax: ${money(c.subtotal + (w.pending ? 0 : w.amount))}`,
     files.length ? `\nDrawings to attach: ${files.join(', ')}` : '', '',
     'Name:', 'Phone:', 'Shipping address (if shipping):'].join('\n');
 }
