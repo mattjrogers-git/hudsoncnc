@@ -43,8 +43,8 @@ export function parseRequest(text, MATERIALS) {
 
   // Material
   let mat = null;
-  // Materials added on the admin page, by their full or short name ("hard maple plywood", "maple ply").
-  const own = Object.entries(MATERIALS).filter(([, m]) => m.custom && !m.hidden)
+  // Materials added or renamed on the admin page, by their full or short name ("hard maple plywood", "maple ply").
+  const own = Object.entries(MATERIALS).filter(([, m]) => (m.custom || m.renamed) && !m.hidden)
     .flatMap(([k, m]) => [m.name, m.short].filter(Boolean).map((n) => [k, n.toLowerCase()])).sort((a, b) => b[1].length - a[1].length)
     .find(([, n]) => t.includes(' ' + n + ' ') || t.includes(' ' + n.replace(/s$/, '') + ' '));
   if (own) mat = own[0];

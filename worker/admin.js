@@ -13,13 +13,14 @@
 //   /admin/offcuts          the offcut inventory: view, mark used or discarded, add by hand (?all=1 for old ones)
 //   /admin/offcuts.json     the inventory as stored (R2 offcuts/inventory.json)
 //   /admin/prices           every pricing number: sheet prices, markups, minimum, rates, sales (worker/prices.js)
-//   /admin/prices/add       add a material or a thickness; /admin/prices/remove?key=... removes one you added
+//   /admin/prices/add       add a material or a thickness; /admin/prices/remove?key=... deletes a material or removes a thickness you added
+//   /admin/prices/rename?mat=...  rename a material; /admin/prices/restore (POST) brings a deleted material back
 //   /admin/stock            full sheets on the shelf per material and thickness, what open orders need, and what's free
 //   /admin/file/<id>        an uploaded drawing, as the customer sent it
 //
 // Sign-in is one password (the ADMIN_PASSWORD secret), kept in a signed cookie for 30 days.
 import { MATERIALS, SHOP, LASER, ROUTER_BITS, describe, fmtFrac, fmtBit, vDepth, shown, stockSize } from '../shop/pricing.js';
-import { pricesPage, savePrices, addPage, saveAdd, removePage, saveRemove } from './prices.js';
+import { pricesPage, savePrices, addPage, saveAdd, removePage, saveRemove, saveRestore, renamePage, saveRename } from './prices.js';
 import { loadStock, saveStock, quarter } from './stock.js';
 import { usePricing } from './settings.js';
 import { labelCard, labelPost, printPage } from './labels.js';
@@ -387,7 +388,7 @@ async function stockPage(env, msg = '') {
   const st = await loadStock(env, true);
   const inv = await loadInventory(env);
   const need = st.need || {};
-  const rows = Object.entries(MATERIALS).map(([mk, m]) => Object.entries(m.thicknesses).map(([tk, th]) => {
+  const rows = Object.entries(MATERIALS).filter(([, m]) => !m.deleted).map(([mk, m]) => Object.entries(m.thicknesses).map(([tk, th]) => {
     const k = `${mk}/${tk}`, tracked = k in (st.counts || {}), a = (st.avail || {})[k] || {};
     const offs = available(inv, mk, tk), offArea = offs.reduce((t, o) => t + offcutArea(o), 0) / 144;
     const free = tracked ? a.free ?? st.counts[k] : null;
@@ -942,6 +943,15 @@ export async function admin(request, env, url) {
     }
     return html(shell('Add a material', await addPage(env, url), 'prices'));
   }
+  if (p === '/admin/prices/rename') {
+    if (request.method === 'POST') {
+      const res = await saveRename(request, env);
+      if (res.error) return html(shell('Rename a material', await renamePage(env, url, res.error, res.posted), 'prices'), 400);
+      return redirect(res.redirect);
+    }
+    return html(shell('Rename a material', await renamePage(env, url), 'prices'));
+  }
+  if (p === '/admin/prices/restore' && request.method === 'POST') return redirect(`/admin/prices?msg=${encodeURIComponent(await saveRestore(request, env))}#deleted`);
   if (p === '/admin/prices/remove') {
     if (request.method === 'POST') return redirect(`/admin/prices?msg=${encodeURIComponent(await saveRemove(request, env))}`);
     return html(shell('Remove', await removePage(env, url.searchParams.get('key') || ''), 'prices'));

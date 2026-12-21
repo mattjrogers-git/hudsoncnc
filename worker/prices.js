@@ -2,7 +2,7 @@
 // put a material on sale for a while, change the order minimum, and save. Changes go live on the quote page and at
 // checkout within a few seconds (worker/settings.js); shop/pricing.js keeps the defaults.
 import { MATERIALS, pricingFields, defaultValue, currentValue, sheetSqFt, stockSize, saleKey, shopToday, activeSale, isBuiltIn, shown,
-  cleanMaterial, cleanThickness, materialKey, thicknessKey, MATERIAL_GROUPS, fmtFrac, EDGES } from '../shop/pricing.js';
+  cleanMaterial, cleanThickness, materialKey, thicknessKey, MATERIAL_GROUPS, fmtFrac, EDGES, originalName } from '../shop/pricing.js';
 import { loadInventory } from './offcuts.js';
 import { loadSettings, saveSettings, usePricing } from './settings.js';
 
@@ -124,7 +124,7 @@ export async function pricesPage(env, url, msg = '', posted = null, errors = [])
   const general = groups.filter((g) => !g.startsWith('mat:')).map((g) => `<section class="card" id="g-${slug(g)}"><h2>${esc(g)}</h2>${GROUP_NOTES[g] ? `<p class="muted" style="margin:-4px 0 12px">${esc(GROUP_NOTES[g])}</p>` : ''}
     <table>${head}${fields.filter((f) => f.group === g).map((f) => row(f, s, posted)).join('')}</table></section>`).join('');
 
-  const mats = Object.entries(MATERIALS).map(([mk, m]) => {
+  const mats = Object.entries(MATERIALS).filter(([, m]) => !m.deleted).map(([mk, m]) => {
     const fs = fields.filter((f) => f.group === `mat:${mk}`);
     const top = fs.filter((f) => !f.th);
     const ths = Object.entries(m.thicknesses).map(([tk, th]) => {
@@ -150,13 +150,15 @@ export async function pricesPage(env, url, msg = '', posted = null, errors = [])
           ${live ? `<span class="pill s-ready">On sale now</span>` : ended ? `<span class="pill">Ended ${esc(sl.until)}</span>` : sl.off > 0 && sl.from > today ? '<span class="pill s-hold">Not started</span>' : ''}</td>
         <td class="mono ex" data-mat="${esc(mk)}" data-th="${esc(tk)}">…</td></tr>`;
     }).join('');
-    return `<section class="card mat${m.hidden ? ' off' : ''}" id="m-${esc(mk)}"><div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(m.name)}${isBuiltIn(mk) ? '' : ` <span class="pill s-ready">Added${m.added ? ` ${esc(day(m.added))}` : ''}</span>`}</h2>
-      <div class="row">${showBox(mk, !m.hidden, posted, 'Offer this material')}<a class="btn light" href="/admin/prices/add?mat=${encodeURIComponent(mk)}">Add a thickness</a>${isBuiltIn(mk) ? '' : `<a class="muted" href="/admin/prices/remove?key=${encodeURIComponent(mk)}">Remove…</a>`}</div></div>
+    const orig = originalName(mk);
+    return `<section class="card mat${m.hidden ? ' off' : ''}" id="m-${esc(mk)}"><div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(m.name)}${isBuiltIn(mk) ? '' : ` <span class="pill s-ready">Added${m.added ? ` ${esc(day(m.added))}` : ''}</span>`}${orig && orig.name !== m.name ? ` <span class="muted" style="font-size:14px;font-weight:400">was ${esc(orig.name)}</span>` : ''}</h2>
+      <div class="row">${showBox(mk, !m.hidden, posted, 'Offer this material')}<a class="btn light" href="/admin/prices/add?mat=${encodeURIComponent(mk)}">Add a thickness</a><a class="btn light" href="/admin/prices/rename?mat=${encodeURIComponent(mk)}">Rename</a><a class="muted" href="/admin/prices/remove?key=${encodeURIComponent(mk)}">Delete…</a></div></div>
       <p class="muted" style="margin:6px 0 12px">${esc(m.group)} · ${m.lead === 'order' ? 'ordered in (2–3 weeks)' : 'in stock'} · edges: ${esc(m.edges.join(', '))}${!shown(m) ? ' · <b>not on the quote page</b>' : ''}</p>
       <table class="top">${head}${top.map((f) => row(f, s, posted)).join('')}</table>
       <table class="ths">${m.sign ? '<tr><th>Thickness</th><th>Price per sq ft of blank</th><th>Our cost per sq ft</th><th>Lb / sq ft</th><th>Sale</th><th>12″ × 12″ blank<br>1 · 10 signs</th></tr>' : '<tr><th>Thickness</th><th>Sheet price</th><th>Price factor</th><th>Lb / sq ft</th><th>Sale</th><th>12″ × 12″ square<br>1 · 10 pieces</th></tr>'}${ths}</table></section>`;
   }).join('');
 
+  const gone = Object.entries(MATERIALS).filter(([, m]) => m.deleted);
   const labels = Object.fromEntries(fields.map((f) => [f.path, f.group.startsWith('mat:') ? `${MATERIALS[f.path.split('/')[1]].short}, ${f.label}` : f.label]));
   const logRows = (s.log || []).slice(0, 40).map((l) => `<tr><td class="mono">${esc(day(l.at))}</td><td>${esc(logLabel(l.path, labels))}</td><td class="mono">${esc(fmtLog(l.path, l.from))}</td><td class="mono">${esc(fmtLog(l.path, l.to))}</td></tr>`).join('');
 
@@ -172,13 +174,15 @@ export async function pricesPage(env, url, msg = '', posted = null, errors = [])
   ${errors.length ? `<div class="card err"><b>Nothing was saved.</b> Fix these and save again:<ul>${errors.map((e) => `<li>${esc(e)}</li>`).join('')}</ul></div>` : ''}
   <div class="row" style="justify-content:space-between"><h1>Prices</h1><a class="btn" href="/admin/prices/add">Add a material</a></div>
   <p class="sub">Every number the instant quote uses. Change any of them and press <b>Save prices</b>: the quote page and checkout use the new numbers within a few seconds. Sheet prices are what you pay for one sheet; the page works out the cost per square foot. Yellow boxes differ from the default in the code. <b>Estimate</b> means the default is Claude’s guess: type the real number, or tick <b>Looks right</b> if it is. A sale takes a percent off every part in that material and thickness, through the end date (New York time), and shows a badge on the quote page.</p>
-  <p class="toc muted">Jump to: ${groups.filter((g) => !g.startsWith('mat:')).map((g) => `<a href="#g-${slug(g)}">${esc(g)}</a>`).join('')}${Object.entries(MATERIALS).map(([mk, m]) => `<a href="#m-${esc(mk)}">${esc(m.short)}</a>`).join('')}${logRows ? '<a href="#log">Changes</a>' : ''}</p>
+  <p class="toc muted">Jump to: ${groups.filter((g) => !g.startsWith('mat:')).map((g) => `<a href="#g-${slug(g)}">${esc(g)}</a>`).join('')}${Object.entries(MATERIALS).filter(([, m]) => !m.deleted).map(([mk, m]) => `<a href="#m-${esc(mk)}">${esc(m.short)}</a>`).join('')}${logRows ? '<a href="#log">Changes</a>' : ''}</p>
   <form method="post" action="/admin/prices" id="prices">
     ${general}
     <h2 style="margin-top:32px">Materials</h2>
     ${mats}
     <div class="bar"><button>Save prices</button><span id="dirty">No changes yet.</span><span class="muted" style="color:#c9cdd1">Example prices update as you type; nothing changes on the site until you save.</span></div>
   </form>
+  ${gone.length ? `<section class="card" id="deleted" style="margin-top:24px"><h2 style="margin-top:0">Deleted materials</h2><p class="muted" style="margin:-4px 0 12px">Not on the quote page or above. Old orders, invoices and offcuts that use them still show their names. Restore one to bring it back with its prices as they were.</p>
+    <table>${gone.map(([mk, m]) => `<tr><td><b>${esc(m.name)}</b><div class="muted">${esc(Object.values(m.thicknesses).map((t) => t.label.split(' ')[0]).join(', '))}</div></td><td style="text-align:right"><form method="post" action="/admin/prices/restore" style="margin:0"><input type="hidden" name="key" value="${esc(mk)}"><button class="btn light">Restore</button></form></td></tr>`).join('')}</table></section>` : ''}
   ${logRows ? `<h2 id="log">Recent changes</h2><table><tr><th>When</th><th>Setting</th><th>Was</th><th>Now</th></tr>${logRows}</table>` : ''}
   <script type="module">
   import * as P from '/shop/pricing.js';
@@ -241,6 +245,9 @@ function logLabel(path, labels) {
   if (path.startsWith('show:')) return `Shown: ${saleName(path.slice(5))}`;
   if (path.startsWith('add:')) return `Added ${path.slice(4).includes('/') ? 'thickness' : 'material'}`;
   if (path.startsWith('remove:')) return `Removed ${path.slice(7).includes('/') ? 'thickness' : 'material'}`;
+  if (path.startsWith('rename:')) return 'Renamed material';
+  if (path.startsWith('delete:')) return `Deleted ${saleName(path.slice(7))}`;
+  if (path.startsWith('restore:')) return `Restored ${saleName(path.slice(8))}`;
   if (path.endsWith('#confirmed')) return `${labels[path.slice(0, -10)] || path}: checked`;
   return labels[path] || path;
 }
@@ -252,7 +259,7 @@ function saleName(key) {
 function fmtLog(path, v) {
   if (v === undefined || v === null) return '—';
   if (path.startsWith('show:')) return v ? 'on the quote page' : 'hidden';
-  if (path.startsWith('add:') || path.startsWith('remove:')) return v ? String(v) : '—';
+  if (/^(add|remove|rename|delete|restore):/.test(path)) return v ? String(v) : '—';
   if (path.startsWith('sale:')) return v && v.off ? `${r(v.off * 100, 2)}% off${v.until ? ` through ${v.until}` : ''}` : 'no sale';
   if (path.endsWith('#confirmed')) return v ? 'checked' : '';
   const fl = pricingFields().find((f) => f.path === path);
@@ -491,18 +498,27 @@ async function usedBy(env, key) {
   out.offcuts = inv.offcuts.filter((o) => hit(o.material, o.thickness)).map((o) => o.id);
   return out;
 }
-// Removable: a material you added, or a thickness you added (on an added material, only while it has another one).
+// Removable: any material (not already deleted), or a thickness you added (on an added material, only while it has another one).
 const keyOk = (key) => {
   const [mk, tk] = String(key || '').split('/'), m = MATERIALS[mk];
-  if (!m) return false;
-  return tk === undefined ? !isBuiltIn(mk) : !!m.thicknesses[tk] && !isBuiltIn(mk, tk) && (isBuiltIn(mk) || Object.keys(m.thicknesses).length > 1);
+  if (!m || m.deleted) return false;
+  return tk === undefined ? true : !!m.thicknesses[tk] && !isBuiltIn(mk, tk) && (isBuiltIn(mk) || Object.keys(m.thicknesses).length > 1);
 };
 
 export async function removePage(env, key) {
   await usePricing(env, true);
-  if (!keyOk(key)) return `<p><a href="/admin/prices">← Prices</a></p><div class="card">Only materials and thicknesses you added can be removed, and this one wasn’t found. Built-in ones can be hidden instead: untick them on the Prices page.</div>`;
+  if (!keyOk(key)) return `<p><a href="/admin/prices">← Prices</a></p><div class="card">That wasn’t found, or it is already deleted. Built-in thicknesses can be hidden instead: untick them on the Prices page.</div>`;
   const used = await usedBy(env, key), name = saleName(key);
   const busy = used.orders.length || used.offcuts.length;
+  if (!key.includes('/')) {
+    const mk = key, full = !isBuiltIn(mk) && !busy;
+    const uses = busy ? `${used.orders.length ? `${used.orders.length} order${used.orders.length > 1 ? 's' : ''} (${esc(used.orders.slice(0, 8).join(', '))}${used.orders.length > 8 ? '…' : ''})` : ''}${used.orders.length && used.offcuts.length ? ' and ' : ''}${used.offcuts.length ? `${used.offcuts.length} offcut${used.offcuts.length > 1 ? 's' : ''}` : ''} ${used.orders.length + used.offcuts.length === 1 ? 'uses' : 'use'} it` : '';
+    return `<p><a href="/admin/prices#m-${esc(mk)}">← Prices</a></p><h1>Delete ${esc(name)}?</h1>
+      <form method="post" class="card"><input type="hidden" name="key" value="${esc(key)}">
+      ${full ? `<p>No orders or offcuts use it, so deleting it removes it for good: it comes off the quote page and its prices and all its thicknesses (${esc(Object.values(MATERIALS[mk].thicknesses).map((t) => t.label.split(' ')[0]).join(', '))}) are deleted. Carts that already have it in them will ask the customer to pick again.</p>`
+      : `<p>It comes off the quote page, the cut-to-size tables and this Prices page, and it can’t be ordered. ${busy ? `${uses}, so` : 'It is built into the site, so'} its prices are kept in the background: old orders, invoices and offcuts still show its name, and you can restore it from the bottom of the Prices page.</p>`}
+      <div class="row"><button style="background:#8a2b1d;border-color:#8a2b1d">Yes, delete ${esc(name)}</button><a href="/admin/prices#m-${esc(mk)}">Cancel</a></div></form>`;
+  }
   return `<p><a href="/admin/prices">← Prices</a></p><h1>Remove ${esc(name)}</h1>
     ${busy ? `<div class="card"><p><b>This can’t be removed:</b> ${used.orders.length ? `${used.orders.length} order${used.orders.length > 1 ? 's' : ''} (${esc(used.orders.slice(0, 8).join(', '))}${used.orders.length > 8 ? '…' : ''})` : ''}${used.orders.length && used.offcuts.length ? ' and ' : ''}${used.offcuts.length ? `${used.offcuts.length} offcut${used.offcuts.length > 1 ? 's' : ''} (${esc(used.offcuts.slice(0, 8).join(', '))})` : ''} use it, and they need to know what it is.</p>
       <p>Untick it on the Prices page instead: it comes off the quote page but stays known to those orders and offcuts.</p><a class="btn" href="/admin/prices">Back to Prices</a></div>`
@@ -512,10 +528,17 @@ export async function removePage(env, key) {
 export async function saveRemove(request, env) {
   const key = String((await request.formData()).get('key') || '');
   await usePricing(env, true);
-  if (!keyOk(key)) return 'That wasn’t found, or it is built in (hide it instead).';
-  const used = await usedBy(env, key);
-  if (used.orders.length || used.offcuts.length) return 'Orders or offcuts use it, so it was hidden instead of removed.';
-  const s = await loadSettings(env, true), name = saleName(key);
+  if (!keyOk(key)) return 'That wasn’t found, or it is already deleted.';
+  const used = await usedBy(env, key), busy = used.orders.length || used.offcuts.length;
+  const s = await loadSettings(env, true), name = saleName(key), at = new Date().toISOString();
+  // A built-in material, or one that orders or offcuts use, is marked deleted: gone from the quote and Prices pages, kept for old orders.
+  if (!key.includes('/') && (isBuiltIn(key) || busy)) {
+    const deleted = [...new Set([...(Array.isArray(s.deleted) ? s.deleted : []), key])];
+    await saveSettings(env, { ...s, deleted, log: [{ at, path: `delete:${key}`, from: name, to: null }, ...(s.log || [])] });
+    await usePricing(env, true);
+    return `Deleted ${name}. It’s off the quote page; old orders still show it. Restore it at the bottom of this page.`;
+  }
+  if (busy) return 'Orders or offcuts use it, so it was left as it is. Untick it to hide it.';
   const custom = JSON.parse(JSON.stringify(s.custom || {}));
   const [mk, tk] = key.split('/');
   if (tk === undefined) delete (custom.materials || {})[mk];
@@ -525,8 +548,68 @@ export async function saveRemove(request, env) {
   const values = Object.fromEntries(Object.entries(s.values || {}).filter(([p]) => !p.startsWith(`MATERIALS/${mk}/${tk === undefined ? '' : `thicknesses/${tk}/`}`)));
   const sales = Object.fromEntries(Object.entries(s.sales || {}).filter(([k]) => !strip(k)));
   const hidden = (s.hidden || []).filter((k) => !strip(k));
-  const at = new Date().toISOString();
-  await saveSettings(env, { ...s, custom, values, sales, hidden, log: [{ at, path: `remove:${key}`, from: name, to: null }, ...(s.log || [])] });
+  const names = { ...(s.names || {}) }; if (tk === undefined) delete names[mk];
+  const deleted = (s.deleted || []).filter((k) => k !== key);
+  await saveSettings(env, { ...s, custom, values, sales, hidden, names, deleted, log: [{ at, path: `remove:${key}`, from: name, to: null }, ...(s.log || [])] });
   await usePricing(env, true);
-  return `Removed ${name}.`;
+  return `${tk === undefined ? 'Deleted' : 'Removed'} ${name}.`;
+}
+export async function saveRestore(request, env) {
+  const key = String((await request.formData()).get('key') || '');
+  await usePricing(env, true);
+  const s = await loadSettings(env, true);
+  if (!(s.deleted || []).includes(key) || !MATERIALS[key]) return 'That material wasn’t found among the deleted ones.';
+  const name = MATERIALS[key].name, at = new Date().toISOString();
+  await saveSettings(env, { ...s, deleted: s.deleted.filter((k) => k !== key), log: [{ at, path: `restore:${key}`, from: null, to: name }, ...(s.log || [])] });
+  await usePricing(env, true);
+  return `Restored ${name}.${(s.hidden || []).includes(key) ? ' It is still unticked, so tick “Offer this material” to put it back on the quote page.' : ' It’s on the quote page again.'}`;
+}
+
+// ---------- renaming a material ----------
+// A built-in material's new name is kept in settings.names; an added one's is changed in its own definition.
+// The key (baltic-birch) never changes, so prices, sales, stock counts, offcuts and orders stay attached to it.
+export async function renamePage(env, url, msg = '', posted = null) {
+  await usePricing(env, true);
+  const mk = (posted && posted.mat) || url.searchParams.get('mat') || '';
+  const m = MATERIALS[mk];
+  if (!m || m.deleted) return `<p><a href="/admin/prices">← Prices</a></p><div class="card">That material wasn’t found.</div>`;
+  const orig = originalName(mk), p = posted || {};
+  return `${msg ? `<div class="card" style="background:#fdeceb;border-color:#f3c5bf;color:#8a2b1d">${esc(msg)}</div>` : ''}
+    <p><a href="/admin/prices#m-${esc(mk)}">← Prices</a></p><h1>Rename ${esc(m.name)}</h1>
+    <form method="post" action="/admin/prices/rename" class="card"><input type="hidden" name="mat" value="${esc(mk)}">
+      <div class="grid">
+        <label>Name (quote page, cut-to-size tables, invoices)<input type="text" name="name" maxlength="60" value="${esc(p.name ?? m.name)}" required></label>
+        <label>Short name (cart, sale badges, labels, cut sheets)<input type="text" name="short" maxlength="40" value="${esc(p.short ?? m.short)}" placeholder="blank = same as the name"></label>
+      </div>
+      <p class="muted">The new name shows everywhere the material is named, old orders included. Its prices, sales, stock counts and offcuts stay as they are.${orig ? ` Name in the site’s code: ${esc(orig.name)} (short: ${esc(orig.short)}).` : ''}</p>
+      <div class="row"><button>Save the new name</button>${orig && (orig.name !== m.name || orig.short !== m.short) ? `<button class="btn light" name="reset" value="1" formnovalidate>Go back to ${esc(orig.name)}</button>` : ''}<a href="/admin/prices#m-${esc(mk)}">Cancel</a></div>
+    </form>`;
+}
+export async function saveRename(request, env) {
+  const f = await request.formData();
+  const posted = Object.fromEntries([...f.entries()].map(([k, v]) => [k, String(v)]));
+  await usePricing(env, true);
+  const mk = posted.mat || '', m = MATERIALS[mk];
+  if (!m || m.deleted) return { error: 'That material wasn’t found.', posted };
+  const orig = originalName(mk);
+  let name = String(posted.name || '').trim().replace(/\s+/g, ' ').slice(0, 60), short = String(posted.short || '').trim().replace(/\s+/g, ' ').slice(0, 40);
+  if (posted.reset && orig) ({ name, short } = orig);
+  if (!name) return { error: 'Give the material a name.', posted };
+  if (!short) short = name;
+  const clash = Object.entries(MATERIALS).find(([k, x]) => k !== mk && x.name.toLowerCase() === name.toLowerCase());
+  if (clash) return { error: `There is already a material called ${clash[1].name}${clash[1].deleted ? ' (deleted)' : ''}.`, posted };
+  if (name === m.name && short === m.short) return { redirect: `/admin/prices?msg=${encodeURIComponent('Nothing changed.')}#m-${mk}` };
+  const s = await loadSettings(env, true), at = new Date().toISOString();
+  const names = { ...(s.names || {}) }, custom = JSON.parse(JSON.stringify(s.custom || {}));
+  if (orig) {
+    if (name === orig.name && short === orig.short) delete names[mk]; else names[mk] = { name, short };
+  } else {
+    const def = custom.materials && custom.materials[mk];
+    if (!def) return { error: 'That material wasn’t found.', posted };
+    def.name = name; def.short = short; delete names[mk];
+  }
+  const was = m.name, from = m.name === name ? `${m.short} (short)` : m.name, to = m.name === name ? `${short} (short)` : name;
+  await saveSettings(env, { ...s, names, custom, log: [{ at, path: `rename:${mk}`, from, to }, ...(s.log || [])] });
+  await usePricing(env, true);
+  return { redirect: `/admin/prices?msg=${encodeURIComponent(was === name ? `Changed the short name of ${name} to ${short}.` : `Renamed ${was} to ${name}.`)}#m-${mk}` };
 }

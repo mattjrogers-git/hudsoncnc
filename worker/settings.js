@@ -6,6 +6,8 @@
 //     sales:  { '<material>/<thickness>': { off: 0.3, from: '', until: '2027-01-31', note } },
 //     custom: { materials: { key: material }, thicknesses: { materialKey: { thicknessKey: thickness } } },   added on /admin/prices/add
 //     hidden: [ 'pvc', 'mdf/0.75' ],                    off the quote page
+//     names:  { '<material>': { name, short } },       renamed on /admin/prices/rename (the key stays the same)
+//     deleted: [ 'mdf' ],                               deleted on /admin/prices: off the quote and Prices pages, kept for old orders
 //     meta:   { '<path>' | 'sale:<material>/<thickness>': { at, confirmed } },   when it last changed; confirmed = Matt checked it
 //     log:    [{ at, path, from, to }] }                newest first, the last 300 changes
 // Paths are the ones listed by pricingFields() in shop/pricing.js.
@@ -48,5 +50,5 @@ export async function usePricing(env, fresh = false) {
   applySettings(withStock);
   return withStock;
 }
-// What the quote page needs: values, sales, added materials, and hidden ones (not the change log or notes).
-export const publicSettings = (s) => ({ schema: SCHEMA, updated: s.updated || null, values: s.values || {}, sales: s.sales || {}, custom: s.custom || {}, hidden: s.hidden || [], stock: s.stock || null });
+// What the quote page needs: values, sales, added, hidden, renamed and deleted materials (not the change log or notes).
+export const publicSettings = (s) => ({ schema: SCHEMA, updated: s.updated || null, values: s.values || {}, sales: s.sales || {}, custom: s.custom || {}, hidden: s.hidden || [], names: s.names || {}, deleted: s.deleted || [], stock: s.stock || null });

@@ -972,6 +972,9 @@ const EST = {
 const DEFAULTS = (() => { const d = {}; for (const fl of pricingFields()) { const v = getPath(fl.path); d[fl.path] = v === undefined && fl.def1 ? 1 : v; } return d; })();
 // Which materials and thicknesses are in this file. Ones added on the admin page are laid over these.
 const BASE = Object.fromEntries(Object.entries(MATERIALS).map(([mk, m]) => [mk, Object.keys(m.thicknesses)]));
+// Each built-in material's name and short name as written in this file, so a rename on the admin page can be undone.
+const BASE_NAMES = Object.fromEntries(Object.entries(MATERIALS).map(([mk, m]) => [mk, [m.name, m.short]]));
+export const originalName = (mk) => (BASE_NAMES[mk] ? { name: BASE_NAMES[mk][0], short: BASE_NAMES[mk][1] } : null);
 export const isBuiltIn = (mk, tk) => (tk === undefined ? mk in BASE : !!(BASE[mk] && BASE[mk].includes(tk)));
 // Settings for added materials and thicknesses: their numbers live in their own definitions, so these are their "defaults".
 let ADDED = {};
@@ -1025,7 +1028,8 @@ function applyCatalog(s) {
   for (const mk of Object.keys(MATERIALS)) {
     if (!(mk in BASE)) { delete MATERIALS[mk]; continue; }
     const m = MATERIALS[mk];
-    delete m.hidden;
+    delete m.hidden; delete m.deleted; delete m.renamed;
+    [m.name, m.short] = BASE_NAMES[mk];
     for (const tk of Object.keys(m.thicknesses)) { if (!BASE[mk].includes(tk)) delete m.thicknesses[tk]; else delete m.thicknesses[tk].hidden; }
   }
   const c = (s && s.custom) || {};
@@ -1051,6 +1055,17 @@ function applyCatalog(s) {
     if (!m) continue;
     if (tk === undefined) m.hidden = true; else if (m.thicknesses[tk]) m.thicknesses[tk].hidden = true;
   }
+  // Renamed on the admin page: settings.names = { mk: { name, short } }. The key stays, so prices, stock and orders keep working.
+  for (const [mk, n] of Object.entries((s && s.names) || {})) {
+    const m = MATERIALS[mk];
+    if (!m || !n) continue;
+    const name = String(n.name || '').trim().slice(0, 60), short = String(n.short || '').trim().slice(0, 40);
+    if (name && name !== m.name) { m.name = name; m.renamed = true; }
+    if (short && short !== m.short) { m.short = short; m.renamed = true; }
+  }
+  // Deleted on the admin page: settings.deleted = ['mdf']. Off the quote page and the Prices page, but still known to old
+  // orders, invoices and offcuts that name it, and it can be restored.
+  for (const mk of Array.isArray(s && s.deleted) ? s.deleted : []) { const m = MATERIALS[mk]; if (m) { m.deleted = true; m.hidden = true; } }
   ADDED = {};
   for (const fl of pricingFields()) if (!(fl.path in DEFAULTS)) { const v = getPath(fl.path); ADDED[fl.path] = v === undefined && fl.def1 ? 1 : v; }
 }
