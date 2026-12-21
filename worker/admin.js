@@ -797,7 +797,7 @@ async function offcutsPage(env, url, msg = '') {
       <label>Note<input type="text" name="note" placeholder="optional"></label></div>
       <div class="row" style="margin-top:12px"><button>Add</button><span class="muted">Measure the clean, square part of the piece. Keep at least: ${esc(mins.join('; '))}.</span></div></form>
     <form method="post" class="card" id="bulk"><h2 style="margin-top:0">Add several pieces</h2><input type="hidden" name="bulk" value="1"><input type="hidden" name="token" value="${esc(url.searchParams.get('token') || crypto.randomUUID())}">
-      <p class="muted" style="margin-top:0">One piece per line, in inches. <span class="mono">21 x 96</span> is a rectangle. <span class="mono">48 x 96 minus 26.29 x 80.99</span> is the rest of a sheet after one part was cut from its corner: it is kept whole, as one L-shaped piece turned so its full-width end is at 0,0 (the missing corner goes to the top right), and we allow ${'1/2″'} from the sheet edge plus the bit around the part, the way the weekly batch lays parts out. Add a note after a comma: <span class="mono">21 x 96, panel D01</span>.</p>
+      <p class="muted" style="margin-top:0">One piece per line, in inches. <span class="mono">21 x 96</span> is a rectangle. <span class="mono">48 x 96 minus 26.29 x 80.99</span> is the rest of a sheet after one part was cut from its corner: it is kept whole, as one L-shaped piece turned so its full-width end is at 0,0 (the missing corner goes to the top right), and we allow ${'1/2″'} from the sheet edge plus the bit around the part, the way the weekly batch lays parts out. Add a note after a comma: <span class="mono">21 x 96, panel D01</span>. Any other shape with straight edges along X and Y: give its corners in order, either way round, starting with <span class="mono">mm</span> or <span class="mono">in</span>, like <span class="mono">mm 0,0 0,1830 530,1830 530,1705 800,1705 800,1850 1220,1850 1220,0</span>, and a note after a semicolon.</p>
       <div class="grid"><label>Material<select name="mat">${matOptions(url.searchParams.get('mat') || '')}</select></label>
       <label>From (job or source)<input type="text" name="from" value="${esc(url.searchParams.get('from') || '')}" placeholder="e.g. Berta Ribaudi job"></label></div>
       <label style="margin-top:10px">Pieces<textarea name="lines" rows="8" class="mono" placeholder="21 x 96">${esc(url.searchParams.get('lines') || '')}</textarea></label>
@@ -842,11 +842,62 @@ async function offcutDxf(env, id) {
 }
 // "Add several pieces": one line each, "W x L" or "W x L minus w x l" (the rest of a sheet after one corner part), ", note".
 const BULK_LINE = /^\s*([\d.]+)\s*[x×*]\s*([\d.]+)(?:\s*(?:minus|-)\s*([\d.]+)\s*[x×*]\s*([\d.]+))?\s*(?:,\s*(.*))?$/i;
+// "mm 0,0 0,1830 530,1830 ... ; note" (or "in ..."): a piece by its corners, in order around it, either way round
+// (Matt, 2026-12-21). Every edge must run along X or Y. Returns { w, h, shape } in inches, or { error }.
+const POINTS_LINE = /^\s*(?:points?\s+)?(mm|in|inch|inches)\b\s*:?\s*(.*?)\s*(?:;\s*(.*))?$/i;
+export function pointsPiece(line) {
+  const m = POINTS_LINE.exec(line);
+  if (!m) return null;
+  const k = /^mm$/i.test(m[1]) ? 1 / 25.4 : 1, r = (n) => Math.round(n * 1000) / 1000;
+  const pairs = m[2].split(/\s+/).filter(Boolean).map((t) => t.split(','));
+  if (pairs.length < 4 || pairs.some((p) => p.length !== 2 || p.some((v) => !/^-?[\d.]+$/.test(v)))) return { error: 'write the corners as x,y pairs with a space between them, like mm 0,0 0,1830 1220,1830 1220,0.' };
+  let pts = pairs.map(([x, y]) => [+x * k, +y * k]);
+  pts = pts.filter((p, i) => { const q = pts[(i + 1) % pts.length]; return Math.abs(p[0] - q[0]) > 1e-6 || Math.abs(p[1] - q[1]) > 1e-6; });   // drop a repeated closing point
+  const n = pts.length;
+  if (n < 4) return { error: 'a piece needs at least 4 corners.' };
+  for (let i = 0; i < n; i++) { const [a, b] = [pts[i], pts[(i + 1) % n]]; if (Math.abs(a[0] - b[0]) > 1e-6 && Math.abs(a[1] - b[1]) > 1e-6) return { error: 'every edge has to run straight along X or Y (no angled edges).' }; }
+  const x0 = Math.min(...pts.map((p) => p[0])), y0 = Math.min(...pts.map((p) => p[1]));
+  pts = pts.map(([x, y]) => [r(x - x0), r(y - y0)]);
+  const W = Math.max(...pts.map((p) => p[0])), H = Math.max(...pts.map((p) => p[1]));
+  // Counterclockwise, like the other stored outlines.
+  const area2 = pts.reduce((t, p, i) => { const q = pts[(i + 1) % n]; return t + p[0] * q[1] - q[0] * p[1]; }, 0);
+  if (area2 < 0) pts.reverse();
+  const inside = (x, y) => { let c = false; for (let i = 0, j = n - 1; i < n; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
+  // The cutouts: the cells of the box (on a grid through every corner) that are outside the outline, joined along X
+  // into rows and then down Y where a row matches the one below.
+  const xs = [...new Set(pts.map((p) => p[0]))].sort((a, b) => a - b), ys = [...new Set(pts.map((p) => p[1]))].sort((a, b) => a - b);
+  let open = [], cutouts = [];
+  for (let j = 0; j < ys.length - 1; j++) {
+    const row = [];
+    for (let i = 0; i < xs.length - 1; i++) {
+      if (inside((xs[i] + xs[i + 1]) / 2, (ys[j] + ys[j + 1]) / 2)) continue;
+      const last = row[row.length - 1];
+      if (last && last[1] === i) last[1] = i + 1; else row.push([i, i + 1]);
+    }
+    const next = [];
+    for (const [a, b] of row) {
+      const o = open.find((c) => c.a === a && c.b === b);
+      if (o) { o.j1 = j + 1; next.push(o); } else next.push({ a, b, j0: j, j1: j + 1 });
+    }
+    for (const o of open) if (!next.includes(o)) cutouts.push(o);
+    open = next;
+  }
+  cutouts = [...cutouts, ...open].map(({ a, b, j0, j1 }) => [xs[a], ys[j0], r(xs[b] - xs[a]), r(ys[j1] - ys[j0])]);
+  const gone = cutouts.reduce((t, c) => t + c[2] * c[3], 0);
+  if (gone >= W * H - 1e-6) return { error: 'those corners don’t enclose any material.' };
+  return { w: W, h: H, shape: cutouts.length ? { outline: pts, cutouts } : null, note: (m[3] || '').trim() };
+}
 export function bulkPieces(text, material, thickness) {
   const t = parseFloat(thickness);
   const bit = (ROUTER_BITS.find(([upTo]) => t <= upTo) || ROUTER_BITS[ROUTER_BITS.length - 1])[1];
   const margin = 0.5, pieces = [], errors = [];
   String(text || '').split(/\r?\n/).map((l) => l.trim()).filter(Boolean).slice(0, 100).forEach((line, i) => {
+    const pp = pointsPiece(line);
+    if (pp) {
+      if (pp.error) { errors.push(`Line ${i + 1}: ${pp.error}`); return; }
+      if (Math.min(pp.w, pp.h) > 60.01 || Math.max(pp.w, pp.h) > 96.01) { errors.push(`Line ${i + 1}: sizes go up to 48 x 96 (60 x 60 for poplar and utility birch).`); return; }
+      pieces.push(pp); return;
+    }
     const m = BULK_LINE.exec(line);
     if (!m) { errors.push(`Line ${i + 1} (“${line}”): write it as 21 x 96, or 48 x 96 minus 26 x 80.`); return; }
     let W = +m[1], L = +m[2];
