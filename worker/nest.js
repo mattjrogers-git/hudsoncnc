@@ -74,6 +74,11 @@ export async function itemGeometry(it, getText) {
 // Each part may turn 90 degrees to fit better; later, smaller parts fill gaps on earlier sheets.
 // Returns { sheets: [{ placed: [...] }], W, H, spacing, warnings }.
 export const FILL = 'y';
+// Inventory offcuts (router and laser) fill from their upper left corner instead (Matt, 2026-12-21): the top row
+// left to right, then the next row down. Each offcut sheet is packed and finished (trims, kept pieces, blanks, the
+// rest kept whole) upside down, so the usual bottom-up rules apply, then turned back (flipSheet); s.top marks it.
+// Full sheets still fill from the origin.
+export const OFFCUT_FROM_TOP = true;
 // The router's vacuum table: 5 zones stacked along Y over a 4' x 8' sheet (Matt, 2026-12-06), zone 1 at the origin.
 export const ZONES = { count: 5, length: 96 };
 // Zones a router sheet needs, counted from the origin: the highest part edge decides.
@@ -113,7 +118,8 @@ export function layout(parts, W, H, spacing, margin = 0.5, fill = FILL, opts = {
     const s = f ? addSheet(f.W, f.H, { offcut: o.id, grainX: f.grainX, cutouts: cut, outline: cut.length ? f.outline : null, fit: f })
       : addSheet(Math.min(o.xIn, o.yIn), Math.max(o.xIn, o.yIn), { offcut: o.id, grainX: o.grain === 'x', cutouts: cut, outline: cut.length ? o.outline : null });
     // A cut edge is held off like the sheet edge: parts sit `margin` from it.
-    for (const [x, y, w, h] of cut) split(s, { x: x - inset, y: y - inset, w: w + 2 * inset, h: h + 2 * inset });
+    if (OFFCUT_FROM_TOP) { s.top = true; flipSheet(s); }
+    for (const [x, y, w, h] of s.cutouts) split(s, { x: x - inset, y: y - inset, w: w + 2 * inset, h: h + 2 * inset });
   }
   const best = (s, c) => bestSpot(s, c, fill);
   for (const c of copies) {
@@ -136,8 +142,30 @@ export function layout(parts, W, H, spacing, margin = 0.5, fill = FILL, opts = {
   for (const s of sheets) delete s.free;
   const used = sheets.filter((s) => s.placed.length);
   for (const s of used) finishSheet(s, opts, inset, spacing);
+  for (const s of used) if (s.top) flipSheet(s);
   return { sheets: used, W, H, spacing, warnings };
 }
+// Turn a sheet's layout upside down (y -> H - y), in place but with new arrays and objects, so nothing it shared is
+// changed. Doing it twice gives back what it was. Parts aren't mirrored: only where their boxes sit.
+export function flipSheet(s) {
+  const H = s.H, fy = (y) => r4(H - y), pts = (a, h = H) => a.map(([x, y]) => [x, r4(h - y)]);
+  const ring = (a, h) => pts(a, h).reverse();   // a closed outline keeps its winding
+  const box = (c) => ({ ...c, y: r4(H - c.y - c.h) });
+  if (s.placed) s.placed = s.placed.map(box);
+  if (s.recut) s.recut = s.recut.map(box);
+  if (s.cutouts) s.cutouts = s.cutouts.map(([x, y, w, h]) => [x, r4(H - y - h), w, h]);
+  if (s.outline) s.outline = ring(s.outline);
+  if (s.trims) s.trims = s.trims.map((t) => pts(t));
+  if (s.keep) s.keep = s.keep.map(box);
+  if (s.blanks) s.blanks = s.blanks.map((b) => ({ ...b, y: r4(H - b.y - b.size) }));
+  if (s.remnant) {
+    const r = s.remnant, p = r.piece;
+    s.remnant = { ...r, outline: ring(r.outline), trims: r.trims.map((t) => pts(t)), label: { ...r.label, y: fy(r.label.y) },
+      piece: { ...p, outline: ring(p.outline, p.h), cutouts: (p.cutouts || []).map(([x, y, w, h]) => [x, r4(p.h - y - h), w, h]) } };
+  }
+  return s;
+}
+const r4 = (n) => Math.round(n * 1e4) / 1e4;
 // The lowest free spot for a copy (rows along X, then up Y; or the other way with fill 'x'), turned if that fits better.
 function bestSpot(s, c, fill = FILL) {
   let pick = null;
@@ -171,7 +199,16 @@ function finishSheet(s, opts, inset, spacing) {
 // longer worth keeping whole. Changes s (s.recut gets the new copies) and returns { placed, missed, before, fresh }:
 // the copies placed and the ones that didn't fit, what had been cut before this recut (trims, keep, blanks), and
 // whether the sheet's new trims, kept pieces and blanks are to be cut now (true when it had been kept whole).
+// An offcut that was filled from the top (s.top) takes its recuts the same way: worked upside down, then turned back.
 export function recutSheet(s, parts, spacing, margin = 0.5, opts = {}) {
+  if (!s.top) return recutCore(s, parts, spacing, margin, opts);
+  const before = { trims: s.trims || [], keep: s.keep || [], blanks: s.blanks || [] }, n0 = (s.recut || []).length;
+  flipSheet(s);
+  const res = recutCore(s, parts, spacing, margin, opts);
+  flipSheet(s);
+  return { ...res, placed: s.recut.slice(n0), before };
+}
+function recutCore(s, parts, spacing, margin = 0.5, opts = {}) {
   const inset = Math.max(0, margin - spacing / 2);
   const before = { trims: s.trims || [], keep: s.keep || [], blanks: s.blanks || [] }, wasWhole = !!s.remnant;
   const copies = [];
