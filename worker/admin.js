@@ -311,6 +311,7 @@ function recutView(s, res, round, n) {
 // that leave keepable pieces (or keep the rest whole). inv is the offcut inventory (loadInventory). Laser groups
 // (Matt, 2026-12-14) nest on 1000 x 800 mm sheets: offcuts cut down to that size or smaller (offcuts.js laserFit), then
 // blanks cut from full sheets (nest.js stockCuts, kept as lay.stockCuts).
+const OFFCUT_TOP_SINCE = '2026-12-21T12:38:45Z';   // when offcuts started filling from the upper left (nest.js)
 async function groupLayout(env, g, inv) {
   const sh = sheetFor(g.item.material, g.item.thickness, g.item.process || 'router');
   const parts = [], missing = [];
@@ -330,6 +331,8 @@ async function groupLayout(env, g, inv) {
   const opts = !base ? {} : sh.laser
     ? { ...base, bit: 0, tabGap: sh.spacing, fit: (o) => laserFit(o, sh.bed, fitOpts), fresh: { grainX: sh.freshGrainX }, landscape: true, trimExt: 0 }
     : { ...base, bit: sh.bit, tabGap: SHOP.tabExtra };
+  // A group locked (DXF downloaded) before offcuts filled from the top keeps the layout it was downloaded with.
+  if (g.lock && g.lock.at < OFFCUT_TOP_SINCE) opts.offcutTop = false;
   const lay = layout(parts, sh.W, sh.H, sh.spacing, sh.margin, undefined, opts);
   lay.zones = !sh.laser;
   if (sh.laser) lay.stockCuts = stockCuts(lay, sh, fitOpts);

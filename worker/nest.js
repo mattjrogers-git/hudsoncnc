@@ -77,7 +77,7 @@ export const FILL = 'y';
 // Inventory offcuts (router and laser) fill from their upper left corner instead (Matt, 2026-12-21): the top row
 // left to right, then the next row down. Each offcut sheet is packed and finished (trims, kept pieces, blanks, the
 // rest kept whole) upside down, so the usual bottom-up rules apply, then turned back (flipSheet); s.top marks it.
-// Full sheets still fill from the origin.
+// Full sheets still fill from the origin. opts.offcutTop false keeps the old bottom-up fill (groups locked before then).
 export const OFFCUT_FROM_TOP = true;
 // The router's vacuum table: 5 zones stacked along Y over a 4' x 8' sheet (Matt, 2026-12-06), zone 1 at the origin.
 export const ZONES = { count: 5, length: 96 };
@@ -118,7 +118,7 @@ export function layout(parts, W, H, spacing, margin = 0.5, fill = FILL, opts = {
     const s = f ? addSheet(f.W, f.H, { offcut: o.id, grainX: f.grainX, cutouts: cut, outline: cut.length ? f.outline : null, fit: f })
       : addSheet(Math.min(o.xIn, o.yIn), Math.max(o.xIn, o.yIn), { offcut: o.id, grainX: o.grain === 'x', cutouts: cut, outline: cut.length ? o.outline : null });
     // A cut edge is held off like the sheet edge: parts sit `margin` from it.
-    if (OFFCUT_FROM_TOP) { s.top = true; flipSheet(s); }
+    if (opts.offcutTop ?? OFFCUT_FROM_TOP) { s.top = true; flipSheet(s); }
     for (const [x, y, w, h] of s.cutouts) split(s, { x: x - inset, y: y - inset, w: w + 2 * inset, h: h + 2 * inset });
   }
   const best = (s, c) => bestSpot(s, c, fill);
