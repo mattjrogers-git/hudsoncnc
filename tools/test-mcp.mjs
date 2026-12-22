@@ -246,6 +246,8 @@ section('warnings and tampered orders');
   let r = await good('price_drawing', ask(dxf(box('0', 0, 9, 4))), 'no units');
   check(says(r, /size is a guess/), 'a drawing with no units says its size is a guess', r.out && r.out.warnings);
   r = await good('price_drawing', ask(dxf(box('0', 0, 9, 4)), { units: 'in' }), 'units given');
+  check(r.out && /get_drawing_rules/.test(r.out.check_first) && /0\.25/.test(r.out.check_first), 'a priced drawing comes with the reminder', r.out && r.out.check_first);
+  const simpleOne = await good('price_simple_part', { shape: 'rect', width: 4, height: 9, material: 'baltic-birch', thickness: '0.25' }, 'plain'); check(simpleOne.out && !simpleOne.out.check_first, 'a plain shape does not', '');
   check(!says(r, /guess/), 'no guess warning when units are given', r.out && r.out.warnings);
   r = await good('price_drawing', ask(dxf(box('POCKET_0.125', 0, 9, 4)), { units: 'in' }), 'all pocket');
   check(says(r, /Every shape is on a pocket/), 'all shapes on a pocket layer is said', r.out && r.out.warnings);

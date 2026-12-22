@@ -21,7 +21,7 @@ const LEGACY = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const SUPPORTED = [...MODERN, ...LEGACY];
 const MAX_BODY = 1.5 * 1024 * 1024, MAX_DRAWING = 1024 * 1024;
 const SERVER = { name: 'hudson-valley-cnc-pricing', title: 'Hudson Valley CNC pricing', version: '1.0.0' };
-const INSTRUCTIONS = 'Prices CNC router and laser cut parts from Hudson Valley CNC (hudsoncnc.com, New Paltz, NY). Use list_materials for material and thickness keys, and get_drawing_rules before making a cut file. price_drawing takes SVG or DXF text; price_simple_part takes the shape, size, and material of a plain part. Read the warnings in each answer to the customer. Give the customer the order_url: it opens the price page with these parts ready to add to their order, and they pay there. Prices are in US dollars, before tax and shipping.';
+const INSTRUCTIONS = 'Prices CNC router and laser cut parts from Hudson Valley CNC (hudsoncnc.com, New Paltz, NY). Use list_materials for material and thickness keys. Always call get_drawing_rules before making or changing a cut file, including one from 3D Builds or another design tool, and follow it. price_drawing takes SVG or DXF text; price_simple_part takes the shape, size, and material of a plain part. Read the warnings in each answer to the customer. Give the customer the order_url: it opens the price page with these parts ready to add to their order, and they pay there. Prices are in US dollars, before tax and shipping.';
 const DISCLAIMER = 'The price is confirmed at checkout. We check that files can be cut, not that a design is strong or safe.';
 const CONTACT = 'https://hudsoncnc.com/contact';
 
@@ -178,7 +178,7 @@ const TOOLS = [
   tool('get_drawing_rules', 'Drawing rules', 'The rules for making an SVG or DXF cut file Hudson Valley CNC can price and cut. Read these before drawing parts for a customer.', {}, [], true),
   tool('list_materials', 'Materials and thicknesses', 'The materials, thicknesses, edges, colors, part size limits, and lead times offered for online orders, with the keys the pricing tools take.', {}, [], true),
   tool('price_drawing', 'Price a drawing',
-    'Price parts from the text of an SVG or DXF drawing, the same way the price page on hudsoncnc.com does. Saves the drawing and a quote on hudsoncnc.com and returns an order link. Nothing is ordered or paid.', {
+    'Price parts from the text of an SVG or DXF drawing, the same way the price page on hudsoncnc.com does. If you are making the drawing, call get_drawing_rules first. Saves the drawing and a quote on hudsoncnc.com and returns an order link. Nothing is ordered or paid.', {
       drawing: str('The SVG or DXF file as text, up to 1 MB.'),
       file_name: str('The file name, like bracket.svg or parts.dxf.'),
       material: str('A material key from list_materials.'),
@@ -317,6 +317,9 @@ async function earlierItems(env, args) {
 const needFiles = (env) => { if (!env.FILES) fail(`Online quotes aren't set up on this copy of the site. Ask the shop at ${CONTACT}.`); };
 const tooMany = () => fail(`A quote holds up to ${MAX_ITEMS} different parts. Start a new quote, or send the files to the shop at ${CONTACT}.`);
 
+// Sent with every priced drawing: what pricing can't see, for the AI to check before it hands over the order link.
+const checkFirst = (label) => `Before giving the customer the order link, check the drawing against get_drawing_rules, because pricing does not check these: (1) every slot, groove, and dado is 0.010 in wider than the actual thickness of the sheet that goes into it, and 0.010 in longer than the tab; (2) the design uses actual thicknesses, not nominal sizes (this sheet: ${label}); (3) on router parts, inside corners where a square tab has to seat have a dogbone or T-bone relief. If you made the drawing and something is off, fix it and price it again. If it is the customer's own file, tell them what you found and let them decide.`;
+
 // ---------- price a drawing ----------
 const blocked = (it) => P.STOCK.mode === 'block' && P.stockState(it) === 'out';
 const FILE_WARNINGS = {
@@ -435,6 +438,7 @@ async function priceDrawing(args, env, site) {
   const fileId = await putDrawing(env, source, fileName, kind);
   const items = chosen.map((n, i) => ({ ...n.item, fileId, preview: previewPath(apart ? split[i].m : whole, 600) }));
   return quoteResult(env, site, earlier, items, {
+    check_first: checkFirst(th.label),
     read_from_file: [`Units: ${units === 'auto' ? autoUnitsLabel(drawing) : units === 'in' ? 'inches' : 'millimeters'}. Size of the whole drawing: ${P.fmtIn(whole.width)} × ${P.fmtIn(whole.height)}.`, ...layersSaid(whole)],
     warnings: [...sizeWarning(drawing, units, whole), ...(depthNames(source, kind) ? ['A layer or shape name in this file looks like it asks for a pocket, but not in a way we read, so it is priced as cut through. Name it like POCKET_0.250 (inches) or POCKET_6mm and price it again.'] : []), ...(whole.marksDropped ? ['Every shape is on a pocket or engraving layer, so we priced them all as cut through. Put the part’s outline on a layer of its own and price it again.'] : []), ...extra, ...drawingWarnings(drawing, whole)],
   });
@@ -503,7 +507,7 @@ function features(it) {
 }
 const money = (n) => `$${n.toFixed(2)}`;
 
-async function quoteResult(env, site, earlier, added, { read_from_file, warnings }) {
+async function quoteResult(env, site, earlier, added, { read_from_file, warnings, check_first = '' }) {
   // Parts from an earlier quote that can't be ordered any more (a material taken off the page) are left out, and said so.
   const kept = earlier.filter((it) => { const n = P.normalize(it); return n.ok && !blocked(n.item); });
   if (kept.length < earlier.length) warnings.unshift(`${s(earlier.length - kept.length, 'part')} from the earlier quote can't be ordered online any more and ${earlier.length - kept.length === 1 ? 'was' : 'were'} left out.`);
@@ -533,6 +537,7 @@ async function quoteResult(env, site, earlier, added, { read_from_file, warnings
     ships_or_pickup: cart.shipping.some((x) => x.id === 'ups') ? `${P.SHIPPING.pickup.label} is free. Shipping is also offered, priced to your ZIP code on the order page.` : `${P.SHIPPING.pickup.label} is free. These parts are pickup only online; ask the shop about freight.`,
     read_from_file,
     warnings,
+    ...(check_first ? { check_first } : {}),
     disclaimer: DISCLAIMER,
   };
   const lines = [
@@ -546,6 +551,7 @@ async function quoteResult(env, site, earlier, added, { read_from_file, warnings
     out.ships_or_pickup,
     read_from_file.length ? `Read from the file: ${read_from_file.join(' ')}` : '',
     ...warnings.map((w) => `Note: ${w}`),
+    check_first ? `For the assistant: ${check_first}` : '',
     `Order link: ${out.order_url}`,
     `quote_id: ${id}`,
     DISCLAIMER,
