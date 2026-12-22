@@ -55,7 +55,7 @@ Before you export, check that the parts fit together at the actual thickness wit
 
 - [All capabilities](https://hudsoncnc.com/services): CNC routing and carving, signs, displays, finishing, and materials
 - [Laser cutting and engraving](https://hudsoncnc.com/laser): prices, materials, and the rotary
-- [Wall panels](https://hudsoncnc.com/panels): 54 CNC-cut panel designs and a downloadable catalog
+- [Wall panels](https://hudsoncnc.com/panels): 54 CNC-cut panel designs and a downloadable catalog. Starting prices from $395 to $1,195 per raw 4x8 panel in 3/4 inch MDF (two or more panels), other designs by quote
 - [Clean Air Woodworks](https://hudsoncnc.com/woodworking): furniture, slab tables, and millwork
 
 ## Cut to size

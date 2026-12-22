@@ -42,10 +42,15 @@
 .pn .code, .pn .fam { font-size: .8125rem; letter-spacing: .04em; padding: 6px 8px; }
 .pn .d { font-size: .8125rem; }
 .pn p { font-size: .9375rem; }
+.pn .pp { color: var(--ink-2); font-size: .9375rem; }
+.pn .pp b { color: var(--ink); font-weight: 600; font-size: 1.0625rem; }
+.pn-price { margin: 0 0 clamp(28px, 3vw, 40px); max-width: 78ch; color: var(--ink-2); font-size: 1rem; line-height: 1.55; }
+.pn-price b { color: var(--ink); font-weight: 600; }
 .pn .link { font-size: .9375rem; display: inline-flex; align-items: center; min-height: 40px; }
 .render-note { font-size: .9375rem; }
 @media (max-width: 760px) { .pn h3 { font-size: 1.05rem; } .pn p { font-size: .875rem; } .pn .code { font-size: .8125rem; padding: 5px 7px; top: 8px; left: 8px; } }
-@media (max-width: 420px) { .pn .pt { gap: 2px 8px; } }
+@media (max-width: 760px) { .pn .pp { font-size: .875rem; } .pn .pp b { font-size: 1rem; } }
+@media (max-width: 420px) { .pn .pt { gap: 2px 8px; } .pn p.pp { display: block; } }
 <!--/style-->
 
 <!--body-->
@@ -77,6 +82,7 @@
 <section class="sec" id="all"><div class="wrap">
   <div class="sec-head rv"><div><span class="eyebrow">The catalog</span><h2>Pick a pattern, or start from one</h2></div><p class="lede">Choose a family to narrow it down. Every design has a code, so you can send it straight to us, or ask us to change the scale, depth, or spacing.</p></div>
   <div class="filters" data-filters role="group" aria-label="Filter panel designs">{{FILTERS}}</div>
+  <p class="pn-price"><b>About the starting prices:</b> each one is for a raw, sanded 4′ × 8′ panel in ¾″ MDF, on orders of two or more panels. Clear face Baltic birch adds $150 per panel. Ordering just one panel? Our $500 job minimum applies, plus material. Sales tax, finishing, layout to fit your wall, packing, and freight are extra.</p>
   <div class="pns">
 {{CARDS}}
   </div>
@@ -88,6 +94,7 @@
   <table class="spec rv">
     <thead><tr><th scope="col">Spec</th><th scope="col">Range</th><th scope="col">Detail</th></tr></thead>
     <tbody>
+      <tr><td>Starting price</td><td class="q">From $395</td><td>Per raw 4′ × 8′ panel in ¾″ MDF, on orders of two or more, depending on the design</td></tr>
       <tr><td>Panel size</td><td class="q">5′ × 10′</td><td>4′ × 8′ standard, or single panels up to 5′ × 10′ with no seams</td></tr>
       <tr><td>Thickness</td><td class="q">½″ to 1½″</td><td>Most carved designs are cut in ¾″</td></tr>
       <tr><td>Materials</td><td class="q">MDF, ply, more</td><td>MDF (standard, moisture-resistant, NAUF, and fire-rated), plywood, hardwoods, bamboo ply, PVC, HDU, acrylic, and HPL</td></tr>

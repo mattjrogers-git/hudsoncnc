@@ -1,0 +1,33 @@
+{
+ "note": "Starting price in dollars for one raw, sanded 4x8 panel in 3/4\" MDF, 2+ panels per order (Matt, 2026-12-22). A code that is not listed shows 'Priced by quote'.",
+ "prices": {
+  "HV-C01": 395,
+  "HV-C02": 495,
+  "HV-C03": 395,
+  "HV-C04": 395,
+  "HV-C05": 395,
+  "HV-F01": 495,
+  "HV-F02": 495,
+  "HV-F03": 695,
+  "HV-F04": 495,
+  "HV-F05": 395,
+  "HV-G01": 995,
+  "HV-G02": 495,
+  "HV-G03": 695,
+  "HV-G04": 495,
+  "HV-G05": 1195,
+  "HV-G06": 995,
+  "HV-G07": 395,
+  "HV-G08": 1195,
+  "HV-G09": 495,
+  "HV-T01": 995,
+  "HV-T02": 695,
+  "HV-T03": 695,
+  "HV-T04": 1195,
+  "HV-W01": 495,
+  "HV-W02": 695,
+  "HV-W03": 395,
+  "HV-W04": 495,
+  "HV-W05": 395
+ }
+}

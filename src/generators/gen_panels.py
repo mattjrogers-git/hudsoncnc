@@ -2,6 +2,7 @@
 import json, html, os
 D = os.path.dirname(os.path.abspath(__file__))
 data = json.load(open(os.path.join(D, 'panels-data.json')))
+PRICES = json.load(open(os.path.join(D, 'panels-prices.json')))['prices']  # starting prices per 4x8 panel; a design not listed is priced by quote
 FIX = {
  'bar fronts and feature walls': 'bar fronts, and feature walls', 'island panels and headboards': 'island panels, and headboards',
  'door casings and mantels': 'door casings, and mantels', 'stair walls and cabinetry ends': 'stair walls, and cabinetry ends',
@@ -27,9 +28,11 @@ for code, name, desc, depth in data:
     depth = fix(depth.replace(' <a href="contact.html?', '').replace('custom: ', 'Custom, ').strip())
     depth = depth[0].upper() + depth[1:]
     name, desc = fix(name), fix(desc).replace('″living hinge″', '“living hinge”').replace('″cracked ice″', '“cracked ice”')
+    price = f'<p class="pp"><b>From ${PRICES[code]:,}</b> per 4′ × 8′ panel</p>' if code in PRICES else '<p class="pp q">Priced by quote</p>'
     cards.append(f'''    <article class="pn" data-cat="{fam[0]}" id="{code.lower()}">
       <div class="pi"><img src="img/panels/{code}.jpg" width="600" height="600" alt="{esc(name)} panel pattern, rendering" loading="lazy"><span class="code">{code}</span><span class="fam">{fam[2]}</span></div>
       <div class="pt"><h3>{esc(name)}</h3><span class="d">{esc(depth)}</span></div>
+      {price}
       <p>{esc(desc)}</p>
       <a class="link" href="contact.html?design={code}">Request this design <span>→</span></a>
     </article>''')
