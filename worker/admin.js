@@ -21,6 +21,7 @@
 // Sign-in is one password (the ADMIN_PASSWORD secret), kept in a signed cookie for 30 days.
 import { actualThickness, MATERIALS, SHOP, LASER, ROUTER_BITS, describe, fmtFrac, fmtBit, vDepth, shown, stockSize } from '../shop/pricing.js';
 import { pricesPage, savePrices, addPage, saveAdd, removePage, saveRemove, saveRestore, renamePage, saveRename } from './prices.js';
+import { lastCleanup } from './cleanup.js';
 import { loadStock, saveStock, quarter } from './stock.js';
 import { usePricing } from './settings.js';
 import { labelCard, labelPost, printPage } from './labels.js';
@@ -146,6 +147,14 @@ const pill = (s) => `<span class="pill s-${esc(s)}">${esc(STATUS[s] || s)}</span
 const ago = (iso) => { const d = Math.floor((Date.now() - Date.parse(iso)) / 86400000); return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`; };
 const leadOf = (o) => (o.lead && o.lead.label === 'Ordered in' ? '<span class="pill s-hold">Order material</span>' : '');
 
+// What the daily cleanup (worker/cleanup.js) last did, in red when it had trouble or hasn't run for 3 days.
+function cleanupLine(c) {
+  if (!c) return '';
+  const n = (x, one) => `${x} ${one}${x === 1 ? '' : 's'}`, late = !(Date.now() - Date.parse(c.at) < 3 * 86400000);
+  const bad = c.error ? `The daily cleanup had trouble (${c.error}). Files that should be gone after 90 days may still be there: tell Claude.` : late ? 'The daily cleanup hasn’t run for 3 days or more: tell Claude.' : '';
+  return `<p class="${bad ? 'err' : 'muted'}" style="margin-top:18px${bad ? ';color:#b3261e' : ''}">${bad ? esc(bad) : `Daily cleanup, ${esc(c.at.slice(0, 10))}: removed ${n(c.drawings, 'unordered drawing')}, ${n(c.unpaid, 'unpaid order')}, and ${n(c.quotes, 'old quote')}. Paid orders are never touched.`}</p>`;
+}
+
 async function ordersPage(env, all) {
   const orders = (await listOrders(env)).filter((o) => all || OPEN.includes(o.status));
   const rows = orders.map((o) => {
@@ -156,7 +165,8 @@ async function ordersPage(env, all) {
       <td>${shipping(o) ? 'Ship' : 'Pickup'}</td><td class="mono">${money(o.paid ? o.paid.amount : o.subtotal)}</td><td>${pill(o.status)} ${leadOf(o)}</td></tr>`;
   }).join('');
   return shell(all ? 'All orders' : 'Open orders', `<h1>${all ? 'All orders' : 'Open orders'}</h1><p class="sub">${orders.length} order${orders.length === 1 ? '' : 's'}. Newest first.</p>
-    ${orders.length ? `<table><tr><th>Order</th><th>Customer</th><th>Parts</th><th>Getting it</th><th>Paid</th><th>Status</th></tr>${rows}</table>` : '<div class="card">No orders here yet.</div>'}`, all ? 'all' : 'orders');
+    ${orders.length ? `<table><tr><th>Order</th><th>Customer</th><th>Parts</th><th>Getting it</th><th>Paid</th><th>Status</th></tr>${rows}</table>` : '<div class="card">No orders here yet.</div>'}
+    ${cleanupLine(await lastCleanup(env))}`, all ? 'all' : 'orders');
 }
 
 function opsSummary(it) {

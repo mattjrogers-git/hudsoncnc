@@ -21,6 +21,8 @@
     { "name": "MCP_LIMIT", "namespace_id": "4101", "simple": { "limit": 300, "period": 60 } },
     { "name": "ORDER_LIMIT", "namespace_id": "4102", "simple": { "limit": 60, "period": 60 } }
   ],
+  // The daily cleanup of unordered drawings and unpaid orders (worker/cleanup.js): 08:10 UTC, about 3 or 4 am in New York.
+  "triggers": { "crons": ["10 8 * * *"] },
   "send_email": [
     { "name": "MAILER", "destination_address": "hudsonvalleycnc@gmail.com" }
   ],

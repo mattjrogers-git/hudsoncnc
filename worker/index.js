@@ -22,12 +22,15 @@ import { putDrawing, safeName } from './uploads.js';
 import { getQuote } from './quotes.js';
 import { preflight, checkShapes, UPLOAD_LIMITS } from './drawing-guard.js';
 import { mcp, mcpOn } from './mcp.js';
+import { cleanup } from './cleanup.js';
 
 const MAX_UPLOAD = 5 * 1024 * 1024;
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 const money = (n) => '$' + n.toFixed(2);
 
 export default {
+  // Once a day (wrangler.jsonc, triggers): the 90-day cleanup the privacy page promises.
+  async scheduled(event, env) { await cleanup(env); },
   async fetch(request, env) {
     const url = new URL(request.url);
     const p = url.pathname;
