@@ -23,6 +23,16 @@
 .ai-tbl td:first-child { font-weight: 600; width: 34%; }
 @media (max-width: 1100px) { .ai-tools { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 560px) { .ai-steps li { grid-template-columns: 36px minmax(0, 1fr); gap: 4px 10px; } .ai-bar .btn { width: 100%; justify-content: center; } .ai-prompt pre { padding: 16px; } .ai-tbl td, .ai-tbl th { padding-right: 10px; } }
+.ai-conn { display: grid; gap: 28px; font-size: 1rem; line-height: 1.6; }
+.ai-addr { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 20px; background: #fff; border: 1px solid var(--rule-2); border-radius: 18px; }
+.ai-addr code { font: 500 1.1rem/1.4 var(--f-mono); overflow-wrap: anywhere; min-width: 0; }
+.ai-how { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }
+.ai-how > div { background: #fff; border: 1px solid var(--rule-2); border-radius: 18px; padding: clamp(20px, 2.6vw, 28px); display: grid; gap: 14px; align-content: start; }
+.ai-conn h3 { font-size: 1.3rem; letter-spacing: -0.02em; }
+.ai-how ol, .ai-ask { margin: 0; padding-left: 22px; display: grid; gap: 8px; }
+.ai-how p, .ai-note { color: var(--ink-2); }
+.ai-ask { margin-top: 10px; }
+@media (max-width: 760px) { .ai-how { grid-template-columns: minmax(0, 1fr); } .ai-addr .btn { width: 100%; justify-content: center; } }
 <!--/style-->
 
 <!--body-->
@@ -91,6 +101,55 @@ THICKNESS (nominal size, with the actual thickness in parentheses)
 Before you export, check that the parts fit together at the actual thickness with that 0.010 inch clearance. Then tell me the material and thickness to order, how many of each part are in the file, and anything you had to assume.</pre>
   </div>
 </div></section>
+
+<!--connector-->
+<section class="sec" id="connector"><div class="wrap">
+  <div class="sec-head rv"><div><span class="eyebrow">Claude and ChatGPT</span><h2>Price it inside your chat</h2></div><p class="lede">Add our connector, then ask what a part would cost. It gives the current price from our price tool, and a link that opens the parts ready to add to your order. You pay on this site, not in the chat.</p></div>
+  <div class="ai-conn rv">
+    <p class="ai-addr"><code id="mcp-url">https://hudsoncnc.com/mcp</code><button class="btn" type="button" id="mcp-copy">Copy</button></p>
+    <div class="ai-how">
+      <div><h3>Add it in Claude</h3>
+        <ol>
+          <li>Go to Customize, then Connectors.</li>
+          <li>Click “+ Add”, then “Add custom connector”.</li>
+          <li>Paste the address above and continue. For sign-in, choose “No sign-in”, then click “Add”.</li>
+          <li>In a chat, click “+”, choose “Connectors”, and switch ours on.</li>
+        </ol>
+        <p>Works on Free, Pro, Max, Ultra, Team, and Enterprise plans. Free allows one custom connector. On Team and Enterprise, an owner adds it for the organization first. <a class="link" href="https://support.claude.com/en/articles/11175166-get-started-with-custom-connectors-using-remote-mcp" rel="noopener">Claude’s instructions →</a></p>
+      </div>
+      <div><h3>Add it in ChatGPT</h3>
+        <ol>
+          <li>On ChatGPT’s website, go to Plugins.</li>
+          <li>Click the plus button, then “Add custom MCP server”.</li>
+          <li>Name it, paste the address above as the server URL, and choose “No authentication”.</li>
+          <li>Accept the risk notice and click “Create as a plugin”. Install it, then type @ in a chat to pick it.</li>
+        </ol>
+        <p>Web only. OpenAI’s help page lists Business, Enterprise, and Edu, where a workspace admin or owner sets it up. It says Pro can only use tools that read data, so pricing may not work there, and it doesn’t list Plus or Free. <a class="link" href="https://help.openai.com/en/articles/12584461-connecting-custom-mcp-servers-in-chatgpt" rel="noopener">OpenAI’s instructions →</a></p>
+      </div>
+    </div>
+    <div>
+      <h3>Things to ask</h3>
+      <ul class="ai-ask">
+        <li>“What would 10 rectangles, 3 × 6 in, in 1/4″ Baltic birch with 2 holes at the top cost from Hudson Valley CNC?”</li>
+        <li>“Design a wall shelf using Hudson Valley CNC’s drawing rules, then price it in 1/2″ Baltic birch.”</li>
+        <li>“Which materials and thicknesses can Hudson Valley CNC cut on the laser?”</li>
+      </ul>
+    </div>
+    <p class="ai-note">Prices are in US dollars, before tax and shipping, and are confirmed at checkout. A drawing you have priced is stored so the link can open it: see our <a class="link" href="privacy.html">privacy page</a>.</p>
+  </div>
+</div></section>
+<script>
+(function () {
+  var b = document.getElementById('mcp-copy'), c = document.getElementById('mcp-url');
+  b.addEventListener('click', function () {
+    var pick = function () { var r = document.createRange(); r.selectNodeContents(c); var s = getSelection(); s.removeAllRanges(); s.addRange(r); b.textContent = 'Selected: press copy'; };
+    var done = function () { setTimeout(function () { b.textContent = 'Copy'; }, 2400); };
+    if (!navigator.clipboard) { pick(); done(); return; }
+    navigator.clipboard.writeText(c.textContent).then(function () { b.textContent = 'Copied'; done(); }, function () { pick(); done(); });
+  });
+})();
+</script>
+<!--/connector-->
 
 <section class="sec" id="tools"><div class="wrap">
   <div class="sec-head rv"><div><span class="eyebrow">By tool</span><h2>Getting the file out</h2></div></div>

@@ -783,3 +783,89 @@ renderMaterials(); renderThicknesses(); renderStatic(); setMode(phone ? 'shape' 
   }
   if ((h && h.kind === 'file') || ask) requestAnimationFrame(() => $('build').scrollIntoView({ block: 'start' }));
 }
+
+// ---------- a saved quote from Claude or ChatGPT (?quote=<id>) ----------
+// The pricing connector (/mcp) saves the parts it priced and links here. They're priced again with today's numbers and
+// shown in a panel above the tabs. Nothing goes into the order until the customer presses the button.
+const QUOTE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+// A part's preview goes into the page as SVG path data, so only path data is taken.
+const PATH_DATA = /^[MmLlHhVvCcSsQqTtAaZz0-9eE+\-.,\s]*$/;
+function quoteItem(raw) {
+  try {
+    const n = normalize(raw);
+    // A drawing without its stored file can't be checked out.
+    if (!n.ok || blocked(n.item) || (n.item.kind === 'file' && !n.item.fileId)) return null;
+    const d = raw.preview;
+    return n.item.kind === 'file' && typeof d === 'string' && d.length <= 200000 && PATH_DATA.test(d) ? { ...n.item, preview: d } : n.item;
+  } catch { return null; }
+}
+// Takes ?quote off the address, so a refresh doesn't offer the same parts again.
+function dropQuoteParam() {
+  const u = new URL(location.href);
+  u.searchParams.delete('quote');
+  history.replaceState(history.state, '', u.pathname + u.search + u.hash);
+}
+const count = (n) => `${n} part${n === 1 ? '' : 's'}`;
+function quoteMessage(title, text) {
+  $('sq').innerHTML = `<h2>${title}</h2><p>${text}</p>`;
+}
+async function showQuote(id) {
+  const box = $('sq');
+  box.hidden = false;
+  const show = () => requestAnimationFrame(() => box.scrollIntoView({ block: 'start' }));
+  const missing = () => quoteMessage('We couldn’t find that quote', 'Check that the whole link was copied, or ask for a new price. You can also price your parts right here.');
+  if (!QUOTE_ID.test(id)) { missing(); show(); return; }
+  quoteMessage('Your saved quote', 'Loading…');
+  show();
+  let res, out;
+  try {
+    res = await fetch(`api/quote/${id}`);
+    out = await res.json().catch(() => null);
+  } catch { res = null; }
+  if (res && res.status === 410) return quoteMessage('This quote has expired', 'Saved quotes last 30 days. Ask for a new price, or price your parts right here.');
+  if (res && res.status === 404) return missing();
+  if (!res || !res.ok || !out || !Array.isArray(out.items)) return quoteMessage('We couldn’t load your quote', 'Refresh the page to try again. If it still doesn’t load, call 845-384-2994.');
+
+  const sent = out.items.slice(0, 25);
+  const items = sent.map(quoteItem).filter(Boolean);
+  const left = sent.length - items.length;
+  if (!items.length) return quoteMessage('This quote can’t be ordered online now', 'Its material, size, or drawing is no longer available in the price tool. Price your parts again here, or <a class="link" href="contact.html">ask us for a quote</a>.');
+  const c = priceCart(items);
+  const row = (label, amount, cls = '') => `<div class="${cls}"><span>${label}</span><span>${money(amount)}</span></div>`;
+  box.innerHTML = `<h2>Your saved quote</h2>
+    <p>Priced with today’s prices. Nothing is in your order until you add it.</p>
+    <ul>${c.lines.map((l) => `<li>
+      <span class="thumb"><svg viewBox="0 0 60 60" aria-hidden="true"></svg></span>
+      <span class="what"><b>${esc(l.text)}</b><small>${l.item.qty} × ${money(l.unit)}${l.discount ? ` · ${Math.round(l.discount * 100)}% off` : ''}${l.outOfStock ? ' · out of stock, 2–3 weeks' : ''}${l.item.note ? ` · “${esc(l.item.note)}”` : ''}</small></span>
+      <span class="amt">${money(l.total)}</span></li>`).join('')}</ul>
+    ${left ? `<p class="sq-warn">${count(left)} in this quote can’t be ordered online now, so ${left === 1 ? 'it is' : 'they are'} left out. <a class="link" href="contact.html">Ask us for a quote →</a></p>` : ''}
+    <div class="sumrows">
+      ${row('Parts', c.partsTotal)}
+      ${c.drawingFee ? row('Drawing setup', c.drawingFee) : ''}
+      ${c.setupFee ? row('Setup, once per order', c.setupFee) : ''}
+      ${c.minimumCharge ? row(c.minimumKind === 'sign' ? 'Sign order minimum' : 'Small-order minimum', c.minimumCharge) : ''}
+      ${row('Today’s total, before tax and shipping', c.subtotal, 'tot')}
+    </div>
+    <p>${esc(c.lead.text)}</p>
+    ${cart.length ? `<p>You already have ${count(cart.length)} in your order. These are added to them, and the order summary below shows the new total.</p>` : ''}
+    <p class="sq-err" id="sq-err" role="alert"></p>
+    <div class="sq-acts"><button type="button" class="btn" id="sq-add">Add ${count(items.length)} to my order <span class="arr">→</span></button><button type="button" class="btn light" id="sq-no">No thanks</button></div>`;
+  box.querySelectorAll('li svg').forEach((svg, i) => drawSvg(svg, { ...drawOpts(c.lines[i].item, items[i].preview), w: 60, h: 60, pad: 6, mini: true }));
+  show();
+  $('sq-no').addEventListener('click', () => { dropQuoteParam(); box.hidden = true; box.innerHTML = ''; });
+  $('sq-add').addEventListener('click', () => {
+    const room = 25 - cart.length;
+    if (items.length > room) {
+      $('sq-err').textContent = `An online order holds up to 25 different parts, and yours has room for ${room} more. Remove ${count(items.length - room)} from your order below, then press Add again.`;
+      return;
+    }
+    cart.push(...items); save(); renderCart();
+    dropQuoteParam();
+    box.innerHTML = `<h2>Added to your order</h2><p>${count(items.length)} added. <a class="link" href="#cart">Review and check out ↓</a></p>`;
+    $('cart').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' });
+  });
+}
+{
+  const id = new URLSearchParams(location.search).get('quote');
+  if (id !== null) showQuote(id.trim());
+}
