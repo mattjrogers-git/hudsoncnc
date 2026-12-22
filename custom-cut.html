@@ -203,6 +203,7 @@
 .fmsg.bad { background: #fdeceb; color: #8a2b1d; }
 .fmsg[hidden] { display: none; }
 .cc-ai { margin: -10px 0 0; padding: 14px 16px; border-radius: 14px; background: var(--accent-2); font-size: .9375rem; line-height: 1.5; color: var(--ink); }
+.cc-off { background: #fff3d6; }
 .quote-alt { color: var(--ink-2); font-size: .88rem; }
 .split { display: grid; gap: 8px; border: 1px solid var(--rule-2); border-radius: 14px; background: #fff; padding: 14px; }
 .split[hidden], .split ol[hidden] { display: none; }
@@ -432,6 +433,7 @@
       <label><input type="radio" name="mode" value="shape"><span><b>No drawing?</b><small>Type what you need, or pick a shape: we draw it for you</small></span></label>
     </div>
 
+    <p class="cc-ai cc-off" id="laser-off"><b>Laser cutting is paused until February 1.</b> A new laser is on its way. The CNC router is running as usual, and cuts acrylic, plywood, and MDF.</p>
     <p class="cc-ai"><b>Designing with Claude or ChatGPT?</b> Paste in our drawing rules first, so its file fits our sheets and machines. <a class="link" href="designed-with-ai">Get the rules →</a></p>
 
     <fieldset class="cc-step only-file">

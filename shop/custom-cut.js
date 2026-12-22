@@ -1,6 +1,6 @@
 // Custom Cut page: reads an uploaded drawing (or builds a simple shape), draws it to scale,
 // prices it live from pricing.js, and keeps the order in this browser until checkout.
-import { SHOP, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, actualThickness, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, maxPocket, fetchSettings, needsDrawing, needsSetup, maxBreak, activeSale, SIGN, blankDims, blankUsable, blankSqFt, blankFor, shown as offered, shownThicknesses, stockState, thicknessOut, STOCK } from './pricing.js';
+import { SHOP, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, LASER_BACK, laserPaused, startMachine, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, actualThickness, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, maxPocket, fetchSettings, needsDrawing, needsSetup, maxBreak, activeSale, SIGN, blankDims, blankUsable, blankSqFt, blankFor, shown as offered, shownThicknesses, stockState, thicknessOut, STOCK } from './pricing.js';
 // Reads "3/16", "1 1/2", "2", or "0.25" as inches.
 function inches(v) {
   const t = String(v || '').trim().replace(/["″]|in(ch(es)?)?$/i, '').trim();
@@ -29,8 +29,8 @@ const state = { mode: 'file', material: 'baltic-birch', thickness: '0.25', proce
 if (!offered(MATERIALS[state.material])) state.material = Object.keys(MATERIALS).find((k) => offered(MATERIALS[k]));
 const FRAC = { 0.0625: '1/16″', 0.125: '1/8″', 0.1875: '3/16″', 0.25: '1/4″', 0.375: '3/8″', 0.5: '1/2″' };
 const frac = (n) => FRAC[n] || fmtIn(n);
-let cart = [];
-try { cart = JSON.parse(localStorage.getItem(KEY) || '[]').filter((x) => { const n = normalize(x); return n.ok && !(STOCK.mode === 'block' && stockState(n.item) === 'out'); }); } catch { cart = []; }
+let cart = [], laserDropped = 0;
+try { const kept = JSON.parse(localStorage.getItem(KEY) || '[]'); laserDropped = laserPaused() ? kept.filter((x) => x && x.process === 'laser').length : 0; cart = kept.filter((x) => { const n = normalize(x); return n.ok && !(STOCK.mode === 'block' && stockState(n.item) === 'out'); }); } catch { cart = []; }
 // Pickup or shipping is remembered with the cart, so coming back doesn't reset it.
 const WAY_KEY = 'hvcnc-way';
 let way = 'pickup', wayUsed = 'pickup';
@@ -53,9 +53,11 @@ function renderThicknesses() {
   const keys = shownThicknesses(m).map(([k]) => k);
   if (!keys.includes(state.thickness)) state.thickness = keys[Math.min(1, keys.length - 1)];
   // Out of stock (worker/stock.js): a tag, and when the shop doesn't take orders for it, the button is off.
-  const blocked = (t) => STOCK.mode === 'block' && thicknessOut(t);
+  // Laser-only sizes are off while the laser is (LASER_BACK in pricing.js).
+  const noLaser = (t) => !!t.laserOnly && laserPaused();
+  const blocked = (t) => noLaser(t) || (STOCK.mode === 'block' && thicknessOut(t));
   if (blocked(m.thicknesses[state.thickness])) { const ok = keys.find((k) => !blocked(m.thicknesses[k])); if (ok) state.thickness = ok; }
-  $('ths').innerHTML = shownThicknesses(m).map(([k, t]) => { const sl = activeSale(t), out = thicknessOut(t); return radio('th', k, k === state.thickness, `<span>${t.label}</span>${out ? `<em class="sale out">${STOCK.mode === 'block' ? 'Out of stock' : 'Out · 2–3 wks'}</em>` : sl ? `<em class="sale">${Math.round(sl.off * 100)}% off</em>` : ''}`).replace('<input', blocked(t) ? '<input disabled' : '<input'); }).join('');
+  $('ths').innerHTML = shownThicknesses(m).map(([k, t]) => { const sl = activeSale(t), out = thicknessOut(t); return radio('th', k, k === state.thickness, `<span>${t.label}</span>${noLaser(t) ? `<em class="sale out">Laser · back ${LASER_BACK.day}</em>` : out ? `<em class="sale out">${STOCK.mode === 'block' ? 'Out of stock' : 'Out · 2–3 wks'}</em>` : sl ? `<em class="sale">${Math.round(sl.off * 100)}% off</em>` : ''}`).replace('<input', blocked(t) ? '<input disabled' : '<input'); }).join('');
   renderProcs();
   $('mat-blurb').textContent = m.blurb;
   const prevEdge = $('edge').value;
@@ -81,11 +83,19 @@ function renderBlanks() {
 }
 function renderProcs() {
   const th = MATERIALS[state.material].thicknesses[state.thickness];
-  if (!th.laser) state.process = 'router';
+  if (!th.laser || (laserPaused() && !th.laserOnly)) state.process = 'router';
   if (th.laserOnly) state.process = 'laser';
-  $('procs').innerHTML = [['laser', 'Laser', th.laser], ['router', 'CNC router', !th.laserOnly]].map(([k, l, ok]) =>
-    `<label${ok ? '' : ` title="${k === 'laser' ? 'The laser can’t cut this material or thickness' : 'This thickness is cut on the laser only'}"`}><input type="radio" name="proc" value="${k}"${k === state.process ? ' checked' : ''}${ok ? '' : ' disabled'}><span>${l}</span></label>`).join('');
+  $('procs').innerHTML = [['laser', laserPaused() && th.laser ? `Laser · back ${LASER_BACK.day}` : 'Laser', th.laser && !laserPaused()], ['router', 'CNC router', !th.laserOnly]].map(([k, l, ok]) =>
+    `<label${ok ? '' : ` title="${k === 'laser' ? (th.laser ? `Laser cutting is paused until ${LASER_BACK.day}` : 'The laser can’t cut this material or thickness') : 'This thickness is cut on the laser only'}"`}><input type="radio" name="proc" value="${k}"${k === state.process ? ' checked' : ''}${ok ? '' : ' disabled'}><span>${l}</span></label>`).join('');
 }
+// The laser note above the first step (custom-cut.html): gone once the laser is back.
+function renderLaserNote() {
+  const el = $('laser-off');
+  if (!el) return;
+  el.hidden = !laserPaused();
+  if (laserDropped) el.append(` We took ${laserDropped === 1 ? 'a laser part' : `${laserDropped} laser parts`} out of your saved order.`);
+}
+renderLaserNote();
 function renderStatic() {
   $('shapes').innerHTML = Object.entries(SHAPES).map(([k, s]) => radio('shape', k, k === state.shape, `<span>${s.label}</span>`)).join('');
   $('holes').innerHTML = Object.entries(HOLE_LAYOUTS).map(([k, h]) => `<option value="${k}">${h.label}</option>`).join('');
@@ -591,7 +601,7 @@ function orderText(c) {
 document.addEventListener('change', (e) => {
   const t = e.target;
   if (t.name === 'mode') { setMode(t.value); renderFeatures(); }
-  else if (t.name === 'mat') { blankAuto = true; state.material = t.value; state.process = MATERIALS[t.value].group === 'Acrylic' ? 'laser' : 'router'; renderThicknesses(); fixOps(); renderFeatures(); }
+  else if (t.name === 'mat') { blankAuto = true; state.material = t.value; state.process = startMachine(MATERIALS[t.value]); renderThicknesses(); fixOps(); renderFeatures(); }
   else if (t.name === 'th') { state.thickness = t.value; renderProcs(); if (MATERIALS[state.material].sign) renderBlanks(); fixOps(); renderFeatures(); }
   else if (t.name === 'proc') { state.process = t.value; fixOps(); renderFeatures(); }
   else if (t.closest && t.closest('#feat-list')) {
@@ -647,11 +657,12 @@ function applyAsk() {
   if (found.thickness && !(found.material || state.material) || (found.thickness && (MATERIALS[found.material || state.material].thicknesses[found.thickness] || {}).hidden)) delete found.thickness;
   if (found.material && found.material !== state.material) {
     state.material = found.material;
-    state.process = MATERIALS[found.material].group === 'Acrylic' ? 'laser' : 'router';
+    state.process = startMachine(MATERIALS[found.material]);
     renderMaterials(); renderThicknesses();
   }
   if (found.thickness) { state.thickness = found.thickness; renderThicknesses(); }
   if (found.process) { state.process = found.process; renderProcs(); }
+  const wantedLaser = laserPaused() && (found.process === 'laser' || (found.thickness && (MATERIALS[state.material].thicknesses[found.thickness] || {}).laserOnly));
   if (found.shape) state.shape = found.shape;
   if (found.width) $('w').value = +found.width.toFixed(3);
   if (found.height) $('h').value = +found.height.toFixed(3);
@@ -664,7 +675,8 @@ function applyAsk() {
   if (found.qty) $('q').value = Math.min(found.qty, SHOP.maxQty); else if (found.shape) $('q').value = 1;
   document.querySelectorAll('input[name=shape]').forEach((r) => { r.checked = r.value === state.shape; });
   renderProcs();
-  $('ask-out').innerHTML = (said.length ? `<b>Got it:</b> ${esc(said.join(', '))}. ` : '') + (missing.length ? `<em>Still need ${esc(missing.join('; '))}.</em>` : said.length ? 'Check the details below.' : '<em>We couldn’t read a size from that. Try something like “10 rectangles 3 x 6 in 1/4 birch”.</em>');
+  $('ask-out').innerHTML = (said.length ? `<b>Got it:</b> ${esc(said.join(', '))}. ` : '') + (missing.length ? `<em>Still need ${esc(missing.join('; '))}.</em>` : said.length ? 'Check the details below.' : '<em>We couldn’t read a size from that. Try something like “10 rectangles 3 x 6 in 1/4 birch”.</em>')
+    + (wantedLaser ? ` <em>Laser cutting is paused until ${LASER_BACK.day}, so this shows ${esc(MATERIALS[state.material].thicknesses[state.thickness].label)} on the CNC router.</em>` : '');
   update();
 }
 

@@ -216,18 +216,20 @@ const TOOLS = [
 const RUN = { get_drawing_rules: drawingRules, list_materials: listMaterials, price_drawing: priceDrawing, price_simple_part: priceSimple };
 
 function drawingRules() {
-  return { content: [{ type: 'text', text: promptText(P) }] };
+  return { content: [{ type: 'text', text: `${promptText(P)}${P.laserPaused() ? `\n\nLASER\n- ${laserNote()} Design everything for the router for now.` : ''}` }] };
 }
 
 const offered = () => Object.entries(P.MATERIALS).filter(([, m]) => P.shown(m));
+
+const laserNote = () => `Laser cutting is paused until ${P.LASER_BACK.day}. The CNC router is running as usual.`;
 
 function listMaterials() {
   const materials = offered().map(([key, m]) => ({
     key, name: m.name,
     thicknesses: P.shownThicknesses(m).map(([k, t]) => {
-      const max = P.maxSize(m, t, t.laserOnly ? 'laser' : 'router'), laser = !!t.laser && !m.sign;
+      const max = P.maxSize(m, t, t.laserOnly ? 'laser' : 'router'), laser = !!t.laser && !m.sign && !P.laserPaused();
       const bed = laser && !t.laserOnly ? P.maxSize(m, t, 'laser') : null;
-      return { key: k, label: t.label, in_stock: !P.thicknessOut(t), laser, router: !t.laserOnly, max_part_in: [max.w, max.l], ...(bed ? { max_laser_part_in: [bed.w, bed.l] } : {}), on_sale: !!P.activeSale(t) };
+      return { key: k, label: t.label, in_stock: !P.thicknessOut(t), laser, router: !t.laserOnly, max_part_in: [max.w, max.l], ...(t.laserOnly && !laser ? { unavailable_until: P.LASER_BACK.day } : {}), ...(bed ? { max_laser_part_in: [bed.w, bed.l] } : {}), on_sale: !!P.activeSale(t) };
     }),
     edges: m.edges.slice(), colors: (m.colors || []).slice(),
     lead_time: (m.lead === 'order' ? P.LEAD.order : P.LEAD.stock).text,
@@ -236,10 +238,10 @@ function listMaterials() {
   }));
   const text = materials.map((m) => [
     `${m.key}: ${m.name}${m.ordered_on_site_only ? ' (signs: ordered on the site, not priced here)' : ''}`,
-    ...m.thicknesses.map((t) => `  ${t.key}: ${t.label}, ${[t.laser && 'laser', t.router && 'router'].filter(Boolean).join(' or ')}, parts up to ${t.max_part_in.join(' x ')} in${t.max_laser_part_in ? ` (laser ${t.max_laser_part_in.join(' x ')} in)` : ''}${t.in_stock ? '' : ', out of stock'}${t.on_sale ? ', on sale' : ''}`),
+    ...m.thicknesses.map((t) => `  ${t.key}: ${t.label}, ${[t.laser && 'laser', t.router && 'router'].filter(Boolean).join(' or ') || `laser only, not available until ${t.unavailable_until}`}, parts up to ${t.max_part_in.join(' x ')} in${t.max_laser_part_in ? ` (laser ${t.max_laser_part_in.join(' x ')} in)` : ''}${t.in_stock ? '' : ', out of stock'}${t.on_sale ? ', on sale' : ''}`),
     `  Edges: ${m.edges.join(', ')}${m.colors.length ? `. Colors: ${m.colors.join(', ')}` : ''}`,
   ].join('\n')).join('\n');
-  return { content: [{ type: 'text', text: `${text}\nIn stock: ${P.LEAD.stock.text} Out of stock or ordered in: ${P.LEAD.order.text}` }], structuredContent: { materials } };
+  return { content: [{ type: 'text', text: `${P.laserPaused() ? `${laserNote()}\n` : ''}${text}\nIn stock: ${P.LEAD.stock.text} Out of stock or ordered in: ${P.LEAD.order.text}` }], structuredContent: { ...(P.laserPaused() ? { notice: laserNote() } : {}), materials } };
 }
 
 // ---------- arguments ----------
@@ -302,8 +304,9 @@ function thicknessOf(mk, m, v) {
   return hits[0][0];
 }
 
-// The page starts a customer on the laser for acrylic it can cut, and on the router for everything else.
-const defaultMachine = (m, th) => (th.laserOnly || (m.group === 'Acrylic' && th.laser) ? 'laser' : 'router');
+const defaultMachine = P.startMachine;   // the same start as the page
+// Said when acrylic that would start on the laser is priced on the router instead.
+const laserWarning = (m, th, machine) => (P.laserPaused() && machine === 'router' && m.group === 'Acrylic' && th.laser ? [`Laser cutting is paused until ${P.LASER_BACK.day}, so this is priced on the CNC router. The router leaves a matte edge and rounded inside corners.`] : []);
 
 async function earlierItems(env, args) {
   const id = args.quote_id;
@@ -440,7 +443,7 @@ async function priceDrawing(args, env, site) {
   return quoteResult(env, site, earlier, items, {
     check_first: checkFirst(th.label),
     read_from_file: [`Units: ${units === 'auto' ? autoUnitsLabel(drawing) : units === 'in' ? 'inches' : 'millimeters'}. Size of the whole drawing: ${P.fmtIn(whole.width)} × ${P.fmtIn(whole.height)}.`, ...layersSaid(whole)],
-    warnings: [...sizeWarning(drawing, units, whole), ...(depthNames(source, kind) ? ['A layer or shape name in this file looks like it asks for a pocket, but not in a way we read, so it is priced as cut through. Name it like POCKET_0.250 (inches) or POCKET_6mm and price it again.'] : []), ...(whole.marksDropped ? ['Every shape is on a pocket or engraving layer, so we priced them all as cut through. Put the part’s outline on a layer of its own and price it again.'] : []), ...extra, ...drawingWarnings(drawing, whole)],
+    warnings: [...laserWarning(m, th, machine), ...sizeWarning(drawing, units, whole), ...(depthNames(source, kind) ? ['A layer or shape name in this file looks like it asks for a pocket, but not in a way we read, so it is priced as cut through. Name it like POCKET_0.250 (inches) or POCKET_6mm and price it again.'] : []), ...(whole.marksDropped ? ['Every shape is on a pocket or engraving layer, so we priced them all as cut through. Put the part’s outline on a layer of its own and price it again.'] : []), ...extra, ...drawingWarnings(drawing, whole)],
   });
 }
 
@@ -489,7 +492,7 @@ async function priceSimple(args, env, site) {
   if (blocked(n.item)) fail('That material and thickness is out of stock for parts this size. Pick another, or ask the shop for a quote.');
   const earlier = await earlierItems(env, args);
   if (earlier.length + 1 > MAX_ITEMS) tooMany();
-  const warnings = [];
+  const warnings = laserWarning(m, th, machine);
   if (m.colors && m.colors.length > 1 && !args.color) warnings.push(`No color was given, so this is priced in ${color}. Others: ${m.colors.filter((c) => c !== color).join(', ')}.`);
   return quoteResult(env, site, earlier, [n.item], { read_from_file: [], warnings });
 }

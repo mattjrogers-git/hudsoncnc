@@ -160,7 +160,7 @@ let compared = 0, refused = 0;
 const quotes = [];
 const cases = [
   { material: 'baltic-birch', thickness: '0.709', quantity: 1 }, { material: 'baltic-birch', thickness: '0.472', quantity: 7 },
-  { material: 'mdf', thickness: '0.75', quantity: 30 }, { material: 'baltic-birch', thickness: '0.25', quantity: 2, machine: 'laser' },
+  { material: 'mdf', thickness: '0.75', quantity: 30 }, { material: 'baltic-birch', thickness: '0.25', quantity: 2, machine: P.laserPaused() ? 'router' : 'laser' },
   { material: 'acrylic-clear', thickness: '0.217', quantity: 3, machine: 'router' },
 ];
 for (const file of Object.keys(drawings)) for (const c of cases) for (const [layout, flag] of [['auto', []], ['separate', ['--split']], ['together', ['--whole']]]) {
@@ -178,8 +178,8 @@ check(compared > 20, 'enough prices compared', compared);
 {
   // Acrylic the laser can cut starts on the laser, as on the page.
   const r = await good('price_drawing', { drawing: one, file_name: 'one.svg', material: 'acrylic-clear', thickness: '0.118' }, 'acrylic default');
-  check(/laser-cut/.test(r.out.parts[0].description), 'acrylic defaults to the laser', r.out.parts[0].description);
-  same(r.out, quoteTool('one.svg', { material: 'acrylic-clear', thickness: '0.118', machine: 'laser' }), 'acrylic default price');
+  check((P.laserPaused() ? /router-cut/ : /laser-cut/).test(r.out.parts[0].description), 'acrylic starts on the laser, or the router while it is paused', r.out.parts[0].description);
+  same(r.out, quoteTool('one.svg', { material: 'acrylic-clear', thickness: '0.118', machine: P.laserPaused() ? 'router' : 'laser' }), 'acrylic default price');
 }
 for (const [t, key] of [['3/4', '0.709'], ['3/4"', '0.709'], ['18mm', '0.709'], ['18 mm', '0.709'], ['1/4 in', '0.25'], ['6 mm', '0.236'], [P.MATERIALS['baltic-birch'].thicknesses['0.472'].label, '0.472']]) {
   const r = await call('price_drawing', { drawing: one, material: 'baltic-birch', thickness: t });
@@ -212,7 +212,7 @@ const th = (mk, k) => ({ kind: 'shape', material: mk, thickness: k, edge: 'cut',
 const simple = [
   [{ quantity: 10, shape: 'rect', width: 3, height: 6, material: 'baltic-birch', thickness: '1/4', holes: 'top2', hole_size: 0.1875 }, { ...th('baltic-birch', '0.25'), shape: 'rect', width: 3, height: 6, qty: 10, holes: 'top2' }],
   [{ shape: 'circle', width: 12, material: 'mdf', thickness: '3/4' }, { ...th('mdf', '0.75'), shape: 'circle', width: 12, height: 12, qty: 1 }],
-  [{ quantity: 4, shape: 'rect', width: 8, height: 8, material: 'acrylic-clear', thickness: '1/8' }, { ...th('acrylic-clear', '0.118'), shape: 'rect', width: 8, height: 8, qty: 4, process: 'laser' }],
+  [{ quantity: 4, shape: 'rect', width: 8, height: 8, material: 'acrylic-clear', thickness: '1/8' }, { ...th('acrylic-clear', '0.118'), shape: 'rect', width: 8, height: 8, qty: 4, process: P.laserPaused() ? 'router' : 'laser' }],
   [{ quantity: 25, shape: 'rect', width: 2, height: 2, material: 'baltic-birch', thickness: '1/2' }, { ...th('baltic-birch', '0.472'), shape: 'rect', width: 2, height: 2, qty: 25 }],
   [{ quantity: 2, shape: 'star', sides: 5, width: 10, height: 9.51, material: 'baltic-birch', thickness: '6 mm' }, { ...th('baltic-birch', '0.236'), shape: 'star', sides: 5, width: 10, height: 9.51, qty: 2 }],
 ];
@@ -260,6 +260,14 @@ section('warnings and tampered orders');
   for (const [label, over] of [['parts removed', { parts: undefined }], ['parts changed', { parts: 3 }], ['part past the end', { part: 7 }], ['part as text', { part: '0' }]]) { const x = await send([{ ...it, ...over }]); check(x.status === 400, `${label} -> 400`, x.text); }
   const x = await send(Array(26).fill(it)); check(x.status === 400 && /25/.test(x.text), '26 items -> 400', x.text);
   const y = await send([{ ...it, material: 'constructor' }]); check(y.status < 500, 'material constructor is not a 500', `${y.status} ${y.text}`);
+}
+
+if (P.laserPaused()) {
+  section('laser paused');
+  await bad('price_simple_part', { ...plain, machine: 'laser' }, 'laser refused', /paused until February 1/);
+  await bad('price_simple_part', { ...plain, thickness: '0.118' }, 'laser-only thickness refused', /paused until February 1/);
+  const r = await http('/api/checkout', { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ delivery: 'pickup', items: [{ ...th('acrylic-clear', '0.118'), shape: 'rect', width: 8, height: 8, qty: 4, process: 'laser' }] }) });
+  check([400, 503].includes(r.status), 'checkout refuses a laser part', `${r.status} ${r.text}`);
 }
 
 // ---------- errors ----------

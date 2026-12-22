@@ -79,6 +79,13 @@ export function fmtBit(b) {
 // The weekly batch nests laser parts on sheets cut down to that size or smaller, 5 mm in from the edges (the LightBurn
 // bridge's margin) and 1/8″ apart. maxW × maxL is the largest laser part: it fits inside that margin (990 × 790 mm).
 export const LASER = { bedMm: [1000, 800], marginMm: 5, spacing: 0.125, maxW: 31, maxL: 38.875, kerf: '0.008″ (0.2 mm)' };
+// No laser orders until the new laser is in (Matt, 2026-12-22). Laser parts are refused on the price page, at checkout, and by
+// the connector until this moment, midnight New York time; then they open again by themselves. If the date moves, change it
+// here and in the notes on src/pages/laser.html and src/pages/custom-cut.html.
+export const LASER_BACK = { at: '2027-02-01T05:00:00Z', day: 'February 1' };
+export const laserPaused = () => Date.now() < Date.parse(LASER_BACK.at);
+// The machine a customer starts on: the laser for acrylic it can cut, else the router.
+export const startMachine = (m, th) => (th && th.laserOnly || (m.group === 'Acrylic' && (!th || th.laser) && !laserPaused()) ? 'laser' : 'router');
 export const ROUTER = { maxW: 48, maxL: 96, minRadius: 1 / 16 };       // 4′ × 8′; anything bigger is quoted
 
 // Each material: router feed (inches per minute) and passes ([up to this thickness, number of passes]).
@@ -528,6 +535,8 @@ export function normalize(raw) {
       : `${th.label.split(' ')[0]} ${mat.short} goes up to ${lim.w}″ × ${lim.l}″ online. Larger parts are quoted: send us the drawing.`);
     if (lo < 0.25) errors.push('Parts must be at least 1/4″ across.');
   };
+
+  if (base.process === 'laser' && laserPaused()) errors.push(th.laserOnly ? `${th.label.split(' ')[0]} ${mat.short} is cut on the laser, and laser cutting is paused until ${LASER_BACK.day}. Pick another thickness.` : `Laser cutting is paused until ${LASER_BACK.day}. Pick the CNC router to order now.`);
 
   if (kind === 'file') {
     const width = round2(num(r.width)), height = round2(num(r.height)), cutLength = round2(num(r.cutLength));

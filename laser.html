@@ -23,6 +23,7 @@
 .lz-hero .facts div { padding: 14px 0; border-bottom: 1px solid var(--rule); display: grid; gap: 4px; }
 .lz-hero .facts b { font: 600 1.35rem/1 var(--f-sans); letter-spacing: -0.03em; }
 .lz-hero .facts span { font-size: .86rem; color: var(--ink-2); }
+.lz-off { margin: 0; padding: 16px 18px; border-radius: 14px; background: #fff3d6; color: var(--ink); line-height: 1.5; }
 .lz-what .tiles { margin-top: clamp(48px, 7vw, 88px); }
 .lz-gal .masonry { columns: 3 260px; }
 .lz-video { position: relative; margin: 0 0 16px; border-radius: 20px; overflow: hidden; background: #111; }
@@ -115,6 +116,7 @@
       <h1>Fine detail, fast, in wood, acrylic, and more.</h1>
     </div>
     <div class="side">
+      <p class="lz-off" data-laser-off><b>Laser cutting is paused until February 1.</b> A new laser is on its way, and we’ll take laser orders again that day. Need parts sooner? The CNC router cuts acrylic, plywood, and MDF now: <a class="link" href="custom-cut">get an instant price →</a></p>
       <p class="lede">Our 100W CO2 laser cuts and engraves the parts that are too small or too detailed for the router: tags, coasters, signs, inlays, templates, models, and short production runs. Send your artwork and get a price within 24 hours.</p>
       <div class="facts">
         <div><b>100W CO2</b><span>130W peak</span></div>
@@ -241,6 +243,7 @@
 
 <section class="sec" id="order"><div class="wrap">
   <div class="sec-head rv"><div><span class="eyebrow">How to order</span><h2>From file to finished pieces</h2></div><p class="lede">Most small jobs finish in days, not weeks.</p></div>
+  <p class="lz-off" data-laser-off style="margin-bottom:28px"><b>Laser orders open again February 1.</b></p>
   <ol class="order rv">
     <li><span class="k">01</span><b>Send your file</b><span>SVG, DXF, AI, PDF, a logo, or a sketch, with the material, quantity, and deadline.</span></li>
     <li><span class="k">02</span><b>Get a quote</b><span>Within 24 hours. We'll flag anything that won't cut or engrave well.</span></li>
@@ -258,6 +261,7 @@
     <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center"><a class="btn" href="contact">Request a quote <span class="arr">→</span></a><span class="phone">845-384-2994</span><span class="band-note">We usually reply within 24 hours.</span></div>
   </div>
 </section>
+<script>if (Date.now() >= Date.parse('2027-02-01T05:00:00Z')) document.querySelectorAll('[data-laser-off]').forEach((e) => e.remove());</script>
 </main>
 
 <footer class="foot"><div class="wrap">
