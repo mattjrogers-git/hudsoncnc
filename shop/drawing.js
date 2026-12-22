@@ -3,6 +3,9 @@
 // Custom Cut page and the checkout server run exactly the same measurement.
 //
 // parseDrawing(text, fileName) -> { kind, contours, unitsGuess, warnings }   (coordinates in file units)
+// Layers and labels can say what a shape is for (readMark): POCKET_0.250, ENGRAVE, VCARVE_0.125, SHEET_48x96_NOCUT, or the
+// "6 mm deep" titles in a Claude 3D Builds SVG. measure(..., { rev: 2 }) uses them, and splitParts() finds separate parts in one file.
+// Orders saved before rev 2 (2026-12-21) have no rev, and are still measured the old way, so their features keep their order.
 // measure(drawing, units)       -> { width, height, cutLength, pierces, insideRadius, scale, units }  (inches)
 //   insideRadius: the tightest inside corner or hole, in inches (0 = a sharp inside corner, null = none).
 //   A router bit can't cut an inside corner tighter than its own radius, so this decides which bits a part needs.
@@ -16,6 +19,42 @@ export const UNIT_CHOICES = {
   pt72: 'Points (72 per inch)',
 };
 const IN_PER = { in: 1, mm: 1 / 25.4, cm: 1 / 2.54, px96: 1 / 96, pt72: 1 / 72, ft: 12, m: 1 / 0.0254, pc: 1 / 6 };
+
+// ---------- what a layer name or label says ----------
+// -> null (nothing said), { k: 'skip' } (not a cut line), { k: 'e' }, { k: 'p', d, u } or { k: 'v', d, u } (depth d in units u; u is ''
+// when the name gives no unit, and d is null when it gives no depth).
+const UNIT = '(mm|cm|inches|inch|in|"|\u2033)?';
+function readDepth(t) {
+  const u = (x) => (!x ? '' : /^(mm|cm)$/.test(x) ? x : 'in');
+  let r;
+  if ((r = new RegExp(`^(\\d+)[ _](\\d+)[/-](2|4|8|16|32|64)(?!\\d)\\s*${UNIT}`).exec(t))) return { d: +r[1] + r[2] / r[3], u: u(r[4]) || 'in' };
+  if ((r = new RegExp(`^(\\d+)[/-](2|4|8|16|32|64)(?!\\d)\\s*${UNIT}`).exec(t))) return { d: r[1] / r[2], u: u(r[3]) || 'in' };
+  if ((r = new RegExp(`^0_(\\d{1,4})(?!\\d)\\s*${UNIT}`).exec(t))) return { d: +`0.${r[1]}`, u: u(r[2]) };
+  if ((r = new RegExp(`^(\\d+\\.?\\d*|\\.\\d+)[ _]?${UNIT}(?![a-z])`).exec(t))) return { d: +r[1], u: u(r[2]) };
+  return null;
+}
+export function readMark(name) {
+  const s = String(name || '').trim().toLowerCase().replace(/v[-_ ]?carv(e|ing)/g, 'vcarve');
+  if (!s) return null;
+  if (/(^|[^a-z])no[-_ ]?cut([^a-z]|$)/.test(s) || /^sheet([-_ ]?\d+(\.\d+)?\s*x\s*\d.*)?$/.test(s) || /^(defpoints|dimensions?|dims?|notes?|labels?|construction|annotations?)$/.test(s)) return { k: 'skip' };
+  const w = /(^|[^a-z])(pocket|recess|dado|rabbet|vcarve|engrave|engraving|etch|score)s?([^a-z]|$)/.exec(s);
+  if (!w) { const t = /^([\d./ ]+(?:mm|cm|inches|inch|in|"|\u2033))\s*deep$/.exec(s), d = t && readDepth(t[1]); return d && d.d > 0 ? { k: 'p', ...d } : null; }
+  if (/^(engrav|etch|score)/.test(w[2])) return { k: 'e' };
+  const rest = s.slice(w.index + w[0].length - (w[3] || '').length).replace(/^[^\d.]+/, '');
+  const d = readDepth(rest) || (() => { const b = /(\d+\.?\d*|\.\d+)\s*(mm|cm|in)(?![a-z])/.exec(s.slice(0, w.index)); return b ? { d: +b[1], u: b[2] } : null; })();
+  return { k: w[2] === 'vcarve' ? 'v' : 'p', d: d && d.d > 0 ? d.d : null, u: d ? d.u : '' };
+}
+// The setting a mark stands for ('e', 'v0.125', or a pocket depth in inches), or null if it gives no depth. A depth with no unit is in the
+// drawing's own unit, unless that makes no sense: a 0.25 mm pocket is 1/4 inch, and a 6 inch one is 6 mm.
+function markOp(mark, k) {
+  if (!mark || mark.k === 'skip') return null;
+  if (mark.k === 'e') return 'e';
+  if (mark.d == null) return null;
+  const mm = Math.abs(k * 25.4 - 1) < 1e-3;
+  const f = mark.u === 'mm' ? 1 / 25.4 : mark.u === 'cm' ? 1 / 2.54 : mark.u === 'in' ? 1 : mm ? (mark.d < 1 ? 1 : 1 / 25.4) : mark.d > 1.5 ? 1 / 25.4 : 1;
+  const d = Math.round(mark.d * f * 1000) / 1000;
+  return mark.k === 'v' ? `v${d}` : d;
+}
 
 // ---------- geometry helpers ----------
 const STEPS = 24;
@@ -142,7 +181,8 @@ function pathToContours(d) {
 function parseSvg(text) {
   const warnings = new Set();
   const contours = [];
-  const stack = [ID];
+  const stack = [ID], marks = [null];   // marks: what the groups around a shape are labeled
+  const label = (a) => readMark(a['inkscape:label']) || readMark(a['data-name']) || readMark(a.id);
   let skipDepth = 0, rootInPerUnit = null, unitsGuess = 'px96';
   if (/Adobe Illustrator/i.test(text)) unitsGuess = 'pt72';
   const clean = text.replace(/<!--[\s\S]*?-->/g, '').replace(/<!\[CDATA\[[\s\S]*?\]\]>/g, '');
@@ -152,7 +192,7 @@ function parseSvg(text) {
   while ((r = re.exec(clean))) {
     const [, close, tag, rest, selfClose] = r;
     const name = tag.replace(/^svg:/, '');
-    if (close) { if (skipDepth) { if (SKIP.test(name) || skipDepth > 1) skipDepth--; if (SKIP.test(name)) continue; continue; } if (/^(g|svg|a|switch)$/i.test(name)) stack.pop(); continue; }
+    if (close) { if (skipDepth) { if (SKIP.test(name) || skipDepth > 1) skipDepth--; if (SKIP.test(name)) continue; continue; } if (/^(g|svg|a|switch)$/i.test(name)) { stack.pop(); marks.pop(); } continue; }
     if (skipDepth) { if (!selfClose) skipDepth++; continue; }
     if (SKIP.test(name)) { if (!selfClose) skipDepth = 1; continue; }
     const a = attrs(rest);
@@ -169,10 +209,10 @@ function parseSvg(text) {
         }
         if (vb.length === 4) m = mul(m, [1, 0, 0, 1, -vb[0], -vb[1]]);
       }
-      if (!selfClose) stack.push(m);
+      if (!selfClose) { stack.push(m); marks.push(marks[marks.length - 1]); }
       continue;
     }
-    if (/^(g|a|switch)$/i.test(name)) { if (!selfClose) stack.push(m); continue; }
+    if (/^(g|a|switch)$/i.test(name)) { if (!selfClose) { stack.push(m); marks.push(label(a) || marks[marks.length - 1]); } continue; }
     if (/^(text|tspan|textPath)$/i.test(name)) { warnings.add('text'); if (!selfClose) skipDepth = 1; continue; }
     if (/^image$/i.test(name)) { warnings.add('image'); continue; }
     if (/^use$/i.test(name)) { warnings.add('use'); continue; }
@@ -199,7 +239,9 @@ function parseSvg(text) {
         break;
       }
     }
-    for (const c of cs) contours.push({ pts: c.pts.map((p) => apply(m, p)), closed: c.closed });
+    const title = selfClose ? null : /^\s*<title[^>]*>([^<]*)<\/title>/i.exec(clean.slice(re.lastIndex, re.lastIndex + 200));
+    const mark = (title && readMark(title[1])) || label(a) || marks[marks.length - 1];
+    for (const c of cs) contours.push({ pts: c.pts.map((p) => apply(m, p)), closed: c.closed, ...(mark ? { mark } : {}) });
   }
   return { kind: 'svg', contours, unitsGuess: rootInPerUnit ? { custom: rootInPerUnit } : unitsGuess, warnings: [...warnings] };
 }
@@ -236,8 +278,10 @@ function parseDxf(text) {
     const pts = arcPoints(cx, cy, Math.abs(r), Math.abs(r), 0, a0, th); pts.shift(); pts[pts.length - 1] = p1;
     return pts;
   };
+  const layerMarks = new Map();
+  const layerOf = (e) => { const f = e.g.find((x) => x[0] === 8), n = f ? f[1] : ''; if (!layerMarks.has(n)) layerMarks.set(n, readMark(n)); return layerMarks.get(n); };
   for (let k = 0; k < ents.length; k++) {
-    const e = ents[k];
+    const e = ents[k], at = segs.length, mark = layerOf(e);
     switch (e.type) {
       case 'LINE': segs.push({ pts: [[get(e, 10), get(e, 20)], [get(e, 11), get(e, 21)]], closed: false }); break;
       case 'CIRCLE': { const r = get(e, 40); if (r > 0) segs.push({ pts: arcPoints(get(e, 10), get(e, 20), r, r, 0, 0, Math.PI * 2), closed: true }); break; }
@@ -291,10 +335,11 @@ function parseDxf(text) {
         break;
       }
       case 'INSERT': warnings.add('block'); break;
-      case 'TEXT': case 'MTEXT': warnings.add('text'); break;
+      case 'TEXT': case 'MTEXT': if (!mark || mark.k !== 'skip') warnings.add('text'); break;
       case 'DIMENSION': case 'HATCH': case 'POINT': case 'SEQEND': case 'VERTEX': case 'ATTRIB': break;
       default: break;
     }
+    if (mark) for (let j = at; j < segs.length; j++) segs[j].mark = mark;
   }
   // DXF is y-up; flip so drawings show the right way up.
   for (const s of segs) s.pts = s.pts.map(([x, y]) => [x, -y]);
@@ -370,7 +415,22 @@ function inside(pt, pts) {
 // many shapes contain it (even = outline, odd = hole). parent is the smallest shape around it.
 // On an outline, corners that bend inward are inside corners; on a hole, every corner is. A sharp corner
 // (a bend of more than about 30 degrees at one point) counts as 0; a curve counts as its radius.
-function structure(cs, tol) {
+// ops (rev 2): what each shape is marked as, or null. A marked shape (a pocket, an engraved outline) is never a part outline and never
+// makes the shapes inside it holes: a through hole in a pocket's floor is still a hole. Its parent is the outline it lies in, even when it runs
+// out to or past the edge. A shape inside another with the same mark is an island left standing in it.
+function innerPoint(pts) {
+  const b = bounds([{ pts }]);
+  for (const f of [0.5, 0.37, 0.71, 0.13, 0.91]) {
+    const y = b.y + b.h * f, xs = [];
+    for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) { const [xi, yi] = pts[i], [xj, yj] = pts[j]; if ((yi > y) !== (yj > y)) xs.push(xi + ((y - yi) * (xj - xi)) / (yj - yi)); }
+    xs.sort((p, q) => p - q);
+    let at = -1, w = 0;
+    for (let i = 0; i + 1 < xs.length; i += 2) if (xs[i + 1] - xs[i] > w) { w = xs[i + 1] - xs[i]; at = i; }
+    if (at >= 0) return [(xs[at] + xs[at + 1]) / 2, y];
+  }
+  return pts[0];
+}
+function structure(cs, tol, ops = null) {
   const clean = cs.map((c) => {
     if (!c.closed) return null;
     const pts = [];
@@ -383,14 +443,26 @@ function structure(cs, tol) {
   const area = clean.map((p) => (p ? Math.abs(area2(p)) / 2 : 0));
   const depth = new Array(n).fill(-1), parent = new Array(n).fill(-1);
   let best = null;
+  const isle = new Array(n).fill(false), near = tol * 100;
   const closedIdx = clean.map((p, i) => (p ? i : -1)).filter((i) => i >= 0).slice(0, limit);
   for (const i of closedIdx) {
     const pts = clean[i], bi = boxes[i];
     let d = 0, par = -1;
+    const at = ops ? innerPoint(pts) : pts[0], mine = ops ? ops[i] : null;
+    let same = -1, sames = 0;
     const counted = new Set();   // a shape drawn twice on top of itself counts once
     for (const j of closedIdx) {
       if (j === i) continue;
       const bj = boxes[j];
+      if (ops) {
+        if (ops[j] !== null && ops[j] !== mine) continue;
+        if (area[j] <= area[i]) continue;
+        if (mine === null || ops[j] !== null) { if (bi.x < bj.x - near || bi.y < bj.y - near || bi.x + bi.w > bj.x + bj.w + near || bi.y + bi.h > bj.y + bj.h + near) continue; }
+        if (!inside(at, clean[j])) continue;
+        if (ops[j] !== null) { sames++; if (same < 0 || area[j] < area[same]) same = j; continue; }
+        d++; if (par < 0 || area[j] < area[par]) par = j;
+        continue;
+      }
       if (area[j] <= area[i] || bi.x < bj.x || bi.y < bj.y || bi.x + bi.w > bj.x + bj.w || bi.y + bi.h > bj.y + bj.h) continue;
       if (inside(pts[0], clean[j])) {
         const key = `${bj.x.toPrecision(6)},${bj.y.toPrecision(6)},${bj.w.toPrecision(6)},${bj.h.toPrecision(6)}`;
@@ -398,9 +470,10 @@ function structure(cs, tol) {
         counted.add(key); d++; if (par < 0 || area[j] < area[par]) par = j;
       }
     }
+    if (mine !== null) { isle[i] = sames % 2 === 1; if (isle[i]) par = same; else if (par >= 0) d = 1; }
     depth[i] = d; parent[i] = par;
     if (best === 0) continue;
-    const dir = Math.sign(area2(pts)) * (d % 2 === 1 ? -1 : 1);
+    const dir = Math.sign(area2(pts)) * (d % 2 === 1 && !isle[i] ? -1 : 1);
     const m = pts.length;
     for (let k = 0; k < m; k++) {
       const a = pts[(k - 1 + m) % m], b = pts[k], c = pts[(k + 1) % m];
@@ -412,17 +485,39 @@ function structure(cs, tol) {
       if (best === 0) break;
     }
   }
-  return { best, depth, parent, area };
+  return { best, depth, parent, area, isle };
 }
 
-export function measure(drawing, units) {
+export function measure(drawing, units, { rev = 1 } = {}) {
   const k = inchesPerUnit(drawing, units);
-  let cs = drawing.contours.filter((c) => c.pts.length > 1 && plen(c.pts) > 0);
-  const b0 = bounds(cs);
-  cs = chain(cs, Math.max(b0.w, b0.h) * 1e-5 + 1e-6);
-  const b = bounds(cs);
+  const live = drawing.contours.filter((c) => c.pts.length > 1 && plen(c.pts) > 0);
+  const tolOf = (cs) => { const b0 = bounds(cs); return Math.max(b0.w, b0.h) * 1e-5 + 1e-6; };
+  if (rev !== 2) return measureShapes(chain(live, tolOf(live)), null, k);
+  // Rev 2: leave out the lines on no-cut layers, join open pieces only within the same mark, and drop shapes drawn twice.
+  let use = live.filter((c) => !c.mark || c.mark.k !== 'skip');
+  const skipped = live.length - use.length;
+  if (!use.length) use = live;
+  const opOf = (c) => markOp(c.mark, k);
+  // Marks only mean something inside a part outline. A file with no unmarked shape (all of it on one "engrave" layer, say) is read without them.
+  const useMarks = use.some((c) => opOf(c) === null);
+  const byOp = new Map();
+  for (const c of use) { const o = useMarks ? opOf(c) : null; if (!byOp.has(o)) byOp.set(o, []); byOp.get(o).push(c); }
+  const tol = tolOf(use), cs = [], ops = [], seen = new Set();
+  let twice = 0;
+  for (const [o, list] of byOp) for (const c of chain(list, tol)) {
+    const b = bounds([c]), q = (v) => Math.round(v * k * 1000), key = [o, c.closed, q(b.x), q(b.y), q(b.w), q(b.h), q(plen(c.pts) / 4)].join();
+    if (seen.has(key)) { twice++; continue; }
+    seen.add(key); cs.push(c); ops.push(o);
+  }
+  const m = measureShapes(cs, ops, k);
+  return { ...m, duplicates: twice, skipped, noDepth: use.some((c) => c.mark && c.mark.k !== 'e' && c.mark.k !== 'skip' && c.mark.d == null), marked: m.fileOps.some((o) => o !== 't') };
+}
+function measureShapes(cs, ops, k) {
+  const all = bounds(cs);
   let L = 0; for (const c of cs) L += plen(c.pts);
-  const st = structure(cs, Math.max(b.w, b.h) * 1e-6 + 1e-9);
+  const st = structure(cs, Math.max(all.w, all.h) * 1e-6 + 1e-9, ops);
+  // A pocket may run past the part's edge, so a part with marks is as big as its unmarked shapes.
+  const b = ops && ops.some((o) => o !== null) ? bounds(cs.filter((_, i) => ops[i] === null)) : all;
   const tight = st.best;
   // Common file problems: the same shape drawn twice on top of itself, and specks too small to cut.
   const seen = new Set(); let duplicates = 0, tiny = 0;
@@ -438,14 +533,60 @@ export function measure(drawing, units) {
     height: Math.round(b.h * k * 1000) / 1000,
     cutLength: Math.round(L * k * 10) / 10,
     pierces: cs.length,
-    openPaths: cs.filter((c) => !c.closed).length,
+    openPaths: cs.filter((c, i) => !c.closed && !(ops && ops[i] !== null)).length,
     duplicates, tiny,
     insideRadius: tight === null ? null : Math.round(tight * k * 1000) / 1000,
-    ...featureGroups(cs, st, k),
+    ...featureGroups(cs, st, k, ops),
     scale: k,
     bounds: b,
     contours: cs,
+    ...(ops ? { ops, depth: st.depth } : {}),
   };
+}
+
+// Separate parts in one file, for a drawing with a whole set laid out in it. Returns null when there's only one part (or when loose
+// lines outside every outline make it unclear), else [{ n, m, from, at }]: n copies of a part, its own measurements (m, as from measure()),
+// which of the whole drawing's shapes it is made of (from), and the middle of every copy (at), in the drawing's units.
+// Copies count as the same part when they're the same way round; a turned or mirrored one is its own part.
+export function splitParts(drawing, units, whole = measure(drawing, units, { rev: 2 })) {
+  const { contours: cs, ops, role, parent, depth, scale: k } = whole;
+  const roots = cs.map((c, i) => (c.closed && role[i] === 'outline' && depth[i] === 0 ? i : -1)).filter((i) => i >= 0);
+  const boxes = cs.map((c) => bounds([c])), big = (i) => Math.max(boxes[i].w, boxes[i].h) * k >= 0.03;
+  const real = roots.filter(big);
+  if (real.length < 2 || real.length > 400) return null;
+  const sets = new Map(real.map((i) => [i, [i]]));
+  for (let i = 0; i < cs.length; i++) {
+    if (sets.has(i) || !big(i)) continue;
+    let r = i;
+    if (cs[i].closed) { const seen = new Set(); while (parent[r] >= 0 && !seen.has(r)) { seen.add(r); r = parent[r]; } }
+    if (!sets.has(r)) { const p = cs[i].pts, mid = p[Math.floor(p.length / 2)], q = [(p[0][0] + mid[0]) / 2, (p[0][1] + mid[1]) / 2]; r = real.find((j) => [q, mid, p[0]].some((x) => inside(x, cs[j].pts))) ?? -1; }
+    if (!sets.has(r)) return null;
+    sets.get(r).push(i);
+  }
+  const parts = [], bySig = new Map();
+  for (const [root, from] of sets) {
+    from.sort((a, b) => a - b);
+    const o = boxes[root], q = (v) => Math.round(v * k * 200);
+    const sig = from.map((i) => [ops[i], cs[i].closed ? 1 : 0, q(boxes[i].x - o.x), q(boxes[i].y - o.y), q(boxes[i].w), q(boxes[i].h), Math.round(plen(cs[i].pts) * k * 50), ...(cs[i].closed ? innerPoint(cs[i].pts).map((v, a) => Math.round((v - (a ? o.y : o.x)) * k * 50)) : [])].join()).sort().join(';');
+    const at = [o.x + o.w / 2, o.y + o.h / 2];
+    const same = bySig.get(sig);
+    if (same) { same.n++; same.at.push(at); continue; }
+    const part = { n: 1, at: [at], from, m: measureShapes(from.map((i) => cs[i]), from.map((i) => ops[i]), k) };
+    bySig.set(sig, part); parts.push(part);
+  }
+  return parts;
+}
+// The whole drawing's settings (one per feature group), as one part's own.
+export function partOps(whole, part, ops) {
+  return part.m.groups.map((_, g) => { const w = whole.groupOf[part.from[part.m.groupOf.indexOf(g)]]; return w >= 0 ? ops[w] : 't'; });
+}
+// Measure an order item's drawing the way it was priced: the old way without rev, one part of a file, or all of it. Null if that part isn't there.
+export function measureItem(drawing, it) {
+  const units = it.units || 'auto';
+  if (it.rev !== 2) return measure(drawing, units);
+  if (!Number.isInteger(it.part)) return measure(drawing, units, { rev: 2 });
+  const p = (splitParts(drawing, units) || [])[it.part];
+  return p ? p.m : null;
 }
 
 // Features a customer can set: holes and cutouts (closed shapes inside an outline) and loose lines,
@@ -453,26 +594,29 @@ export function measure(drawing, units) {
 // role per contour: 'outline' (always cut out), 'feature' (in groups), or 'island' (a shape inside a hole;
 // cut out with the hole, or left standing if that hole is pocketed).
 export const MAX_GROUPS = 150;
-function featureGroups(cs, st, k) {
-  const role = cs.map((c, i) => (!c.closed || st.depth[i] < 0 ? 'feature' : st.depth[i] % 2 === 1 ? 'feature' : st.depth[i] === 0 ? 'outline' : 'island'));
+function featureGroups(cs, st, k, ops = null) {
+  const role = cs.map((c, i) => (ops && ops[i] !== null ? (st.isle[i] ? 'island' : 'feature') : !c.closed || st.depth[i] < 0 ? 'feature' : st.depth[i] % 2 === 1 ? 'feature' : st.depth[i] === 0 ? 'outline' : 'island'));
+  let tooMany = false;
+  const fileOps = [];
   const groups = [], byKey = new Map(), groupOf = new Array(cs.length).fill(-1);
   const q = (n, step) => Math.round((n * k) / step) * step;
   cs.forEach((c, i) => {
     if (role[i] !== 'feature') return;
     const b = bounds([c]);
     const w = q(Math.max(b.w, b.h), 0.01), h = q(Math.min(b.w, b.h), 0.01), len = q(plen(c.pts), 0.05);
-    const key = `${c.closed ? 'c' : 'o'}:${w.toFixed(2)}:${h.toFixed(2)}:${len.toFixed(2)}`;
+    const key = `${c.closed ? 'c' : 'o'}:${w.toFixed(2)}:${h.toFixed(2)}:${len.toFixed(2)}${ops && ops[i] !== null ? `:${ops[i]}` : ''}`;
     let g = byKey.get(key);
     if (g === undefined) {
-      if (groups.length >= MAX_GROUPS) { role[i] = 'outline'; return; }
+      if (groups.length >= MAX_GROUPS) { role[i] = 'outline'; if (ops && ops[i] !== null) tooMany = true; return; }
       g = groups.length; byKey.set(key, g);
+      fileOps.push(!ops || ops[i] === null ? 't' : !c.closed && typeof ops[i] === 'number' ? 'e' : ops[i]);
       groups.push({ closed: !!c.closed, w: +w.toFixed(3), h: +h.toFixed(3), len: +(plen(c.pts) * k).toFixed(2), area: +(st.area[i] * k * k).toFixed(3), n: 0 });
     }
     groups[g].n++; groupOf[i] = g;
   });
   // An island takes the group of the hole around it.
   cs.forEach((c, i) => { if (role[i] === 'island') { let p = st.parent[i]; while (p >= 0 && role[p] === 'island') p = st.parent[p]; groupOf[i] = p >= 0 ? groupOf[p] : -1; if (groupOf[i] < 0) role[i] = 'outline'; } });
-  return { groups, role, groupOf, parent: st.parent };
+  return { groups, role, groupOf, parent: st.parent, fileOps, ...(tooMany ? { tooMany } : {}) };
 }
 
 // How wide the V-carved shapes are. A 90 degree V bit goes as deep as the distance to the nearest edge, so the area more than

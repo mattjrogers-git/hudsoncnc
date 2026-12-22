@@ -542,7 +542,11 @@ export function normalize(raw) {
     if (badV) errors.push(`V-carving in ${th.label.split(' ')[0]} stock can go ${fmtFrac(POCKET.min)} to ${fmtFrac(badV)} deep.`);
     if (laserV) errors.push('V-carving is done on the router. Pick the router, or set those features to score or cut through.');
     if (laserPocket) errors.push('Pockets are cut on the router. Pick the router, or set those features to cut through.');
-    return { ok: errors.length === 0, errors, item: { ...base, fileId, fileName, units, width, height, cutLength, pierces, insideRadius, groups, ops } };
+    // rev 2: the drawing's layer names were read, and part is which of the file's separate parts this is (splitParts in drawing.js).
+    const rev = r.rev === 2 ? { rev: 2 } : {}, part = Math.floor(num(r.part)), parts = Math.floor(num(r.parts));
+    if (rev.rev && part >= 0 && parts > part && parts <= 400) Object.assign(rev, { part, parts });
+    if (r.tooMany) errors.push('This drawing has too many different pocketed or engraved shapes to price online. Send it for a quote.');
+    return { ok: errors.length === 0, errors, item: { ...base, fileId, fileName, units, ...rev, width, height, cutLength, pierces, insideRadius, groups, ops } };
   }
 
   const shape = SHAPES[r.shape] ? r.shape : 'rect';
@@ -766,7 +770,7 @@ export function describe(it) {
   const mat = MATERIALS[it.material], th = mat.thicknesses[it.thickness];
   const bits = [`${th.label.split(' ')[0]} ${mat.short}${it.color ? ` (${it.color.toLowerCase()})` : ''}, ${it.process === 'laser' ? 'laser' : 'router'}-cut`];
   if (it.kind === 'file') {
-    bits.push(`${it.fileName}, ${fmtIn(it.width)} × ${fmtIn(it.height)}`);
+    bits.push(`${it.fileName}${it.parts > 1 ? ` (part ${it.part + 1} of ${it.parts})` : ''}, ${fmtIn(it.width)} × ${fmtIn(it.height)}`);
     const pk = {}, eng = [0], vc = [0];
     (it.groups || []).forEach((g, i) => { const o = (it.ops || [])[i]; if (o === 'e') eng[0] += g.n; else if (vDepth(o)) vc[0] += g.n; else if (typeof o === 'number') pk[o] = (pk[o] || 0) + g.n; });
     for (const [d, n] of Object.entries(pk)) bits.push(`${n} pocket${n > 1 ? 's' : ''} ${fmtFrac(+d)} deep`);

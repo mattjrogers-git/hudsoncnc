@@ -1,7 +1,7 @@
 // Turns paid order items into cut files: each part's shapes sorted onto layers (outside cut, inside cut,
 // pockets by depth, engraving), every copy laid out on sheets, and written as one DXF per material.
 // VCarve and LightBurn both read the layers and colors, so toolpaths can be set per layer.
-import { parseDrawing, measure } from '../shop/drawing.js';
+import { parseDrawing, measureItem } from '../shop/drawing.js';
 import { MATERIALS, vDepth, HOLE_LAYOUTS, routerPlan, fmtFrac, holeSpots, shapePoints, LASER } from '../shop/pricing.js';
 import { shapeGrid, gridPiece, orientPiece, cornerGone, laserFit, pieceOf } from './offcuts.js';
 
@@ -10,7 +10,8 @@ import { shapeGrid, gridPiece, orientPiece, cornerGone, laserFit, pieceOf } from
 // OFFCUT_NEW: the pieces those cuts leave that go into the offcut inventory (never cut).
 // SHEET_OFFCUT_<id>: replaces SHEET when the sheet is an inventory offcut. The Job to G-code page relies on these names.
 export const LAYERS = { CUT_OUTSIDE: 1, CUT_INSIDE: 6, ENGRAVE: 5, VCARVE: 4, TRIM: 2, CUT_BLANK: 30, OFFCUT_NEW: 8, SHEET: 8, LABELS: 8, NOTES: 8, DONE_NOCUT: 9 };
-export const pocketLayer = (d) => `POCKET_${fmtFrac(d).replace('″', 'in').replace(/[ /]/g, (c) => (c === '/' ? '-' : '_'))}`;
+// A depth that isn't a common fraction (6 mm = 0.236″) keeps three decimals, so the layer name gives the depth to cut.
+export const pocketLayer = (d) => `POCKET_${(/\.\d/.test(fmtFrac(d)) ? `${Math.round(d * 1000) / 1000}″` : fmtFrac(d)).replace('″', 'in').replace(/[ /]/g, (c) => (c === '/' ? '-' : '_'))}`;
 const layerColor = (name) => LAYERS[name] || (name.startsWith('POCKET') ? 3 : name.startsWith('VCARVE') ? 4 : name.startsWith('SHEET') ? 8 : 7);
 export const sheetLayer = (s) => (s.offcut ? `SHEET_OFFCUT_${s.offcut}` : 'SHEET');
 const fmtKeep = (n) => String(Math.floor(n * 8 + 1e-6) / 8);
@@ -36,7 +37,8 @@ function shapeGeometry(it) {
 }
 function fileGeometry(it, text) {
   const d = parseDrawing(text, it.fileName);
-  const m = measure(d, it.units || 'auto');
+  const m = measureItem(d, it);
+  if (!m) return null;
   // Both SVG and DXF drawings are measured y-down (parseDxf turns DXF over), so both are turned back to y-up here. Until 2026-12-21
   // DXF drawings weren't, and came out of the batch mirrored.
   const k = m.scale, b = m.bounds;

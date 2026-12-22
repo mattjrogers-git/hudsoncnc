@@ -14,7 +14,8 @@
 //                                                                       with "file" a path relative to parts.json)
 // Options per part: --units auto|in|mm|cm|pt|px, --process router|laser, --edge cut|sanded|polished, --tight,
 //   --ops t,t,0.25,e,v0.125 (one per feature group: t through, a number = pocket depth, e = engrave/score, vN = V-carve),
-//   --color, --note. Global: --json (raw output), --show-hidden (price materials hidden on the quote page),
+//   --whole (price a file with several parts as one piece) or --split (always price its parts apart; without either, the cheaper way,
+//   as the page does), --color, --note. Global: --json (raw output), --show-hidden (price materials hidden on the quote page),
 //   --defaults (run without live settings: repo numbers only, NOT what the site charges).
 import { readFileSync } from 'node:fs';
 import { dirname, resolve, basename } from 'node:path';
@@ -30,7 +31,7 @@ for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (!a.startsWith('--')) continue;
   const k = a.slice(2), nxt = argv[i + 1];
-  if (['json', 'list', 'tight', 'defaults', 'show-hidden'].includes(k)) opt[k] = true;
+  if (['json', 'list', 'whole', 'split', 'tight', 'defaults', 'show-hidden'].includes(k)) opt[k] = true;
   else { opt[k] = nxt; i++; }
 }
 const die = (m) => { console.error(m); process.exit(1); };
@@ -72,11 +73,11 @@ if (opt.parts) {
   baseDir = dirname(resolve(opt.parts));
   const j = JSON.parse(readFileSync(opt.parts, 'utf8'));
   raw = Array.isArray(j) ? j : j.parts;
-} else raw = [{ file: opt.file, shape: opt.shape, width: opt.width, height: opt.height, radius: opt.radius, sides: opt.sides, holes: opt.holes, holeSize: opt.holeSize, holeInset: opt.holeInset, material: opt.material, thickness: opt.thickness, qty: opt.qty, units: opt.units, process: opt.process, edge: opt.edge, tight: opt.tight, ops: opt.ops, color: opt.color, note: opt.note }];
+} else raw = [{ file: opt.file, shape: opt.shape, width: opt.width, height: opt.height, radius: opt.radius, sides: opt.sides, holes: opt.holes, holeSize: opt.holeSize, holeInset: opt.holeInset, material: opt.material, thickness: opt.thickness, qty: opt.qty, units: opt.units, process: opt.process, edge: opt.edge, tight: opt.tight, whole: opt.whole, split: opt.split, ops: opt.ops, color: opt.color, note: opt.note }];
 if (!Array.isArray(raw) || !raw.length) die('No parts given.');
 
 const checks = [];   // drawing problems, the same warnings the quote page shows
-const items = raw.map((r, i) => {
+const items = raw.flatMap((r, i) => {
   const it = { ...r };
   for (const k of Object.keys(it)) if (it[k] === undefined) delete it[k];
   if (typeof it.ops === 'string') it.ops = it.ops.split(',').map((s) => s.trim());
@@ -86,17 +87,29 @@ const items = raw.map((r, i) => {
   const text = readFileSync(path, 'utf8');
   const drawing = D.parseDrawing(text, basename(path));
   const units = it.units || 'auto';
-  const m = D.measure(drawing, units);
+  const m = D.measure(drawing, units, { rev: 2 });
   if (!m.contours.length) die(`Part ${i + 1}: no cut lines found in ${it.file}.`);
-  const ops = Array.isArray(it.ops) && it.ops.length === m.groups.length ? it.ops.map((o) => (/^[0-9.]+$/.test(o) ? Number(o) : o)) : m.groups.map(() => 't');
-  if (Array.isArray(it.ops) && it.ops.length !== m.groups.length) checks.push(`Part ${i + 1}: --ops has ${it.ops.length} entries but the drawing has ${m.groups.length} feature groups; all set to cut through.`);
+  const ops = Array.isArray(it.ops) && it.ops.length === m.groups.length ? it.ops.map((o) => (/^[0-9.]+$/.test(o) ? Number(o) : o)) : m.fileOps.slice();
+  if (Array.isArray(it.ops) && it.ops.length !== m.groups.length) checks.push(`Part ${i + 1}: --ops has ${it.ops.length} entries but the drawing has ${m.groups.length} feature groups; using what the file's layers say, else cut through.`);
   const w = [];
   if (m.openPaths) w.push(`${m.openPaths} open path(s)`);
   if (m.duplicates) w.push(`${m.duplicates} doubled shape(s)`);
+  if (m.skipped) w.push(`${m.skipped} line(s) left out (note or no-cut layers)`);
+  if (m.noDepth) w.push('a pocket or V-carve layer gives no depth');
+  if (m.fileOps.some((o) => o !== 't')) w.push(`settings read from the file's layers: ${m.fileOps.join(', ')}`);
   if (m.tiny) w.push(`${m.tiny} speck(s) under 1/32"`);
   for (const x of drawing.warnings || []) w.push(`file has ${x === 'text' ? 'unconverted text' : x === 'image' ? 'an image' : x === 'use' ? 'linked symbols' : x === 'block' ? 'DXF blocks (skipped)' : x}`);
   checks.push(`Part ${i + 1} (${basename(path)}): ${m.width}" × ${m.height}", ${m.cutLength}" of cutting, ${m.pierces} cut paths, units ${units === 'auto' ? `auto → ${D.autoUnitsLabel(drawing)}` : units}, ${m.groups.length} feature group(s)${m.insideRadius != null ? `, tightest inside corner R${m.insideRadius}"` : ''}${w.length ? `. CHECK: ${w.join(', ')}` : ''}`);
-  return { ...it, kind: 'file', fileName: basename(path), units, width: m.width, height: m.height, cutLength: m.cutLength, pierces: m.pierces, insideRadius: m.insideRadius, groups: D.withCarve(m, ops), ops };
+  const spec = (x, o, more) => ({ ...it, kind: 'file', rev: 2, fileName: basename(path), units, width: x.width, height: x.height, cutLength: x.cutLength, pierces: x.pierces, insideRadius: x.insideRadius, tooMany: !!x.tooMany, groups: D.withCarve(x, o), ops: o, ...more });
+  const whole = spec(m, ops), split = it.whole ? null : D.splitParts(drawing, units, m);
+  if (!split) return whole;
+  const q = Math.max(1, Math.floor(+it.qty) || 1);
+  const apart = split.map((p, k) => spec(p.m, D.partOps(m, p, ops), { qty: p.n * q, part: k, parts: split.length }));
+  const cost = (list) => { const n = list.map((x) => P.normalize(x)); return n.every((x) => x.ok) ? n.reduce((t, x) => t + P.priceItem(x.item).total, 0) : Infinity; };
+  const a = cost(apart), b = cost([whole]), fmt = (x) => (x === Infinity ? 'not orderable online' : money(x));
+  const use = it.split || a <= b ? apart : [whole];
+  checks.push(`Part ${i + 1}: the file has ${split.reduce((t, p) => t + p.n, 0)} separate parts (${split.length} different). Priced apart ${fmt(a)}, kept together ${fmt(b)}; showing ${use === apart ? 'apart' : 'together'}.`);
+  return use;
 });
 
 const cart = P.priceCart(items);

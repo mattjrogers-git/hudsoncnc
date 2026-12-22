@@ -12,7 +12,7 @@
 // Setup is in worker/README.md.
 import { EmailMessage } from 'cloudflare:email';
 import { SIGN, priceCart, withLiveRate, SHOP, MATERIALS, LEAD, fmtBit } from '../shop/pricing.js';
-import { parseDrawing, measure, withCarve } from '../shop/drawing.js';
+import { parseDrawing, measure, measureItem, withCarve } from '../shop/drawing.js';
 import { admin, refreshStock } from './admin.js';
 import { usePricing, publicSettings } from './settings.js';
 import { liveOn, cleanZip, quoteRate } from './shiprate.js';
@@ -77,8 +77,9 @@ async function remeasure(items, env) {
       if (!raw.fileId || !env.FILES) throw new Error('missing_file');
       const obj = await env.FILES.get(`uploads/${raw.fileId}`);
       if (!obj) throw new Error('missing_file');
-      const m = measure(parseDrawing(await obj.text(), obj.customMetadata && obj.customMetadata.name || raw.fileName), raw.units || 'auto');
-      out.push({ ...raw, fileName: (obj.customMetadata && obj.customMetadata.name) || raw.fileName, width: m.width, height: m.height, cutLength: m.cutLength, pierces: m.pierces, insideRadius: m.insideRadius, groups: withCarve(m, raw.ops) });
+      const m = measureItem(parseDrawing(await obj.text(), obj.customMetadata && obj.customMetadata.name || raw.fileName), raw);
+      if (!m) throw new Error('missing_part');
+      out.push({ ...raw, fileName: (obj.customMetadata && obj.customMetadata.name) || raw.fileName, width: m.width, height: m.height, cutLength: m.cutLength, pierces: m.pierces, insideRadius: m.insideRadius, groups: withCarve(m, raw.ops), tooMany: !!m.tooMany });
     } else out.push(raw);
   }
   return out;
@@ -312,7 +313,8 @@ async function orderEmail(order, s, env, site) {
       lines.push(`   Drawing: ${it.fileName}, ${it.width}″ × ${it.height}″, ${it.cutLength}″ of cutting, ${it.pierces} cut paths, units ${it.units}${it.insideRadius != null ? `, tightest inside corner ${it.insideRadius}″` : ''}`);
       if (sig) lines.push(`   Download: ${site}/api/file/${it.fileId}?exp=${exp}&sig=${sig}`);
       const obj = await env.FILES.get(`uploads/${it.fileId}`);
-      if (obj) files.push({ name: `${i + 1}-${it.fileName}`, type: obj.httpMetadata && obj.httpMetadata.contentType || 'application/octet-stream', data: await obj.arrayBuffer() });
+      // Parts from one file share one drawing: attach it once.
+      if (obj && !files.some((f) => f.fileId === it.fileId)) files.push({ fileId: it.fileId, name: `${i + 1}-${it.fileName}`, type: obj.httpMetadata && obj.httpMetadata.contentType || 'application/octet-stream', data: await obj.arrayBuffer() });
     }
     if (it.note) lines.push(`   Part note: ${it.note}`);
   }

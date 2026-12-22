@@ -8,7 +8,7 @@ function inches(v) {
   m = t.match(/^(\d+)\/(\d+)$/); if (m) return m[1] / m[2];
   return parseFloat(t);
 }
-import { parseDrawing, measure, withCarve, previewPath, previewParts, UNIT_CHOICES, autoUnitsLabel } from './drawing.js';
+import { parseDrawing, measure, splitParts, partOps, withCarve, previewPath, previewParts, UNIT_CHOICES, autoUnitsLabel } from './drawing.js';
 import { parseRequest } from './describe.js';
 
 // Prices changed on the shop's admin page (sheet costs, sales, and the rest). The server checks out with the same
@@ -104,9 +104,40 @@ function readSpec() {
   if (state.mode === 'file') {
     const f = state.file;
     if (!f) return null;
-    return { ...common, kind: 'file', fileName: f.name, units: f.units, width: f.m.width, height: f.m.height, cutLength: f.m.cutLength, pierces: f.m.pierces, insideRadius: f.m.insideRadius, groups: withCarve(f.m, f.ops), ops: f.ops };
+    return { ...common, kind: 'file', rev: 2, tooMany: !!f.m.tooMany, fileName: f.name, units: f.units, width: f.m.width, height: f.m.height, cutLength: f.m.cutLength, pierces: f.m.pierces, insideRadius: f.m.insideRadius, groups: withCarve(f.m, f.ops), ops: f.ops };
   }
   return { ...common, kind: 'shape', shape: state.shape, width: $('w').value, height: $('h').value, radius: $('r').value, sides: $('n').value, holes: $('holes').value, holeSize: inches($('hs').value), holeInset: inches($('hi').value) };
+}
+
+// A file with several parts laid out in it: one spec per different part, priced and ordered on its own. Each part's quantity is how many
+// the file has times the quantity typed, so "2" means two of the whole set.
+function partSpecs(whole) {
+  const f = state.file, q = Math.max(1, Math.floor(parseFloat(whole.qty)) || 1);
+  return f.split.map((p, i) => {
+    const ops = partOps(f.m, p, f.ops);
+    return { ...whole, qty: p.n * q, part: i, parts: f.split.length, tooMany: !!p.m.tooMany, width: p.m.width, height: p.m.height, cutLength: p.m.cutLength, pierces: p.m.pierces, insideRadius: p.m.insideRadius, groups: withCarve(p.m, ops), ops };
+  });
+}
+const blocked = (it) => STOCK.mode === 'block' && stockState(it) === 'out';
+// The parts of the drawing on the board, priced one by one, or null when the drawing is one part or is being kept together.
+// Until the customer picks, it's whichever way costs less (or the one that fits, when only one does).
+function splitPrice(spec, wholeOk, wholeTotal) {
+  const f = state.mode === 'file' && state.file;
+  if (!f || !f.split || MATERIALS[state.material].sign) { $('split').hidden = true; return null; }
+  const list = partSpecs(spec).map((s) => { const n = normalize(s); return { n, p: priceItem(n.item), count: n.item.qty }; });
+  const errors = [...new Set(list.flatMap(({ n }, i) => n.ok ? (blocked(n.item) ? [`Part ${i + 1} is out of stock in this material and size.`] : []) : n.errors.map((e) => `Part ${i + 1}: ${e}`)))];
+  const total = Math.round(list.reduce((t, x) => t + x.p.total, 0) * 100) / 100, ok = !errors.length;
+  const apart = f.how ? f.how === 'parts' : ok && (!wholeOk || total <= wholeTotal) || (!ok && !wholeOk);
+  const pieces = f.split.reduce((t, p) => t + p.n, 0);
+  $('split').hidden = false;
+  $('split-head').textContent = `This file has ${pieces} separate parts${pieces > f.split.length ? `, ${f.split.length} different` : ''}`;
+  $('split-parts').textContent = ok ? money(total) : 'needs a change';
+  $('split-whole').textContent = wholeOk ? money(wholeTotal) : 'too big or needs a change';
+  $('split-whole-size').textContent = `One ${fmtIn(f.m.width)} × ${fmtIn(f.m.height)} layout, spacing kept, for sets like letters`;
+  document.querySelectorAll('input[name=split]').forEach((r) => { r.checked = (r.value === 'parts') === apart; });
+  $('split-list').hidden = !apart;
+  $('split-list').innerHTML = apart ? list.map(({ n, p }, i) => `<li><b>${i + 1}</b><span>${fmtIn(n.item.width)} × ${fmtIn(n.item.height)}</span><span>× ${n.item.qty}</span><span>${money(p.total)}</span></li>`).join('') : '';
+  return apart ? { list, errors, ok, total, pieces } : null;
 }
 
 // ---------- drawing the part ----------
@@ -143,6 +174,7 @@ function drawSvg(svg, o) {
     if (L.sel) out += `<path d="${L.sel}" fill="rgba(29,79,208,.12)" fill-rule="evenodd" stroke="#1d4fd0" stroke-width="3.5" vector-effect="non-scaling-stroke" class="selpath"/>`;
     for (const h of L.hits) out += `<path class="hit" data-g="${h.g}" d="${h.d}" fill="${h.closed ? 'rgba(0,0,0,0)' : 'none'}" stroke="rgba(0,0,0,0)" stroke-width="14" vector-effect="non-scaling-stroke" pointer-events="all"/>`;
   }
+  for (const t of o.tags || []) out += `<g transform="translate(${t.x} ${t.y}) scale(${1 / s})" pointer-events="none"><circle r="11" fill="#fff" stroke="#1d4fd0"/><text text-anchor="middle" dy="4.5" font-family="IBM Plex Mono, monospace" font-size="12.5" font-weight="600" fill="#1d4fd0">${t.t}</text></g>`;
   for (const [x, y] of o.holes || []) out += `<circle cx="${x}" cy="${y}" r="${Math.max(o.holeR, (mini ? 1.2 : 2.5) / s)}" fill="#f7f8f6" stroke="${line}" stroke-width="${sw}" vector-effect="non-scaling-stroke"/>`;
   out += '</g>';
   if (!mini) {
@@ -250,20 +282,32 @@ function update() {
     return;
   }
   const n = normalize(spec), it = n.item;
+  const p = priceItem(it);
+  if (n.ok && blocked(it)) { n.ok = false; n.errors = [`${th.label.split(' ')[0]} ${m.short} is out of stock for parts this size. Pick another thickness or material, or ask us for a quote.`]; }
+  const sp = splitPrice(spec, n.ok, p.total);
   if (it.width > 0 && it.height > 0) {
-    const s = drawSvg($('cc-svg'), drawOpts(it, null));
+    const f = state.file, tags = sp && sp.pieces <= 60 ? f.split.flatMap((q, i) => q.at.map(([x, y]) => ({ t: i + 1, x: (x - f.m.bounds.x) * f.m.scale, y: (y - f.m.bounds.y) * f.m.scale }))) : [];
+    const s = drawSvg($('cc-svg'), { ...drawOpts(it, null), tags });
     $('cc-scale').textContent = `1″ = ${s.toFixed(1)} px on screen`;
   } else emptyBoard('Enter a size');
-  const p = priceItem(it);
-  $('plan').textContent = it.width > 0 ? planText(it, p.plan) : '';
+  $('plan').textContent = it.width > 0 ? planText(it, sp ? sp.list[0].p.plan : p.plan) : '';
   $('breaks').style.display = m.sign ? 'none' : '';
   $('tight-fld').style.display = m.sign ? 'none' : '';
   $('tight-fld').hidden = !(it.width > 0) || it.process === 'laser' || (it.kind !== 'file' && it.shape !== 'star');
-  $('t-size').textContent = it.kind !== 'file' && it.shape === 'circle' ? `⌀ ${fmtIn(it.width)}` : `${fmtIn(it.width)} × ${fmtIn(it.height)}`;
+  $('t-size').textContent = sp ? `${sp.pieces} parts` : it.kind !== 'file' && it.shape === 'circle' ? `⌀ ${fmtIn(it.width)}` : `${fmtIn(it.width)} × ${fmtIn(it.height)}`;
   $('t-cut').textContent = `${perimeter(it).toFixed(1)}″`;
   $('t-wt').textContent = it.kind === 'file' ? String(it.pierces) : `${(p.weightLb / it.qty).toFixed(2)} lb each`;
   // When the shop doesn't take orders for out-of-stock stock, say so here instead of letting it into the cart.
-  if (n.ok && STOCK.mode === 'block' && stockState(it) === 'out') { n.ok = false; n.errors = [`${th.label.split(' ')[0]} ${m.short} is out of stock for parts this size. Pick another thickness or material, or ask us for a quote.`]; }
+  if (sp) {
+    $('p-err').textContent = sp.errors.join(' ');
+    $('add').disabled = !sp.ok; setPriced(sp.ok);
+    if (sp.ok) {
+      tick($('p-total'), sp.total); $('m-total').textContent = money(sp.total);
+      $('p-unit').textContent = `${sp.pieces * q} parts${q > 1 ? ` (${q} sets of ${sp.pieces})` : ''}, each priced on its own size`
+        + (sp.total < SHOP.orderMinimum ? ` · orders under ${money(SHOP.orderMinimum).replace('.00', '')} are charged ${money(SHOP.orderMinimum).replace('.00', '')}, so add more parts at no extra cost` : '');
+    } else $('p-unit').textContent = '';
+    return;
+  }
   $('p-err').textContent = n.ok ? '' : n.errors.join(' ');
   $('add').disabled = !n.ok;
   setPriced(n.ok);
@@ -375,7 +419,8 @@ function selectFeature(g, scroll) {
 function fixOps() {
   if (!state.file) return;
   const max = maxPocket(state.thickness);
-  state.file.ops = state.file.ops.map((o) => (typeof o === 'number' ? (state.process === 'laser' ? 't' : Math.min(o, max)) : vDepth(o) ? `v${Math.min(vDepth(o), maxVcarve(state.thickness))}` : o));
+  // Settings read from the file's own layers stay as drawn: if they don't fit this stock or machine, the page says so.
+  state.file.ops = state.file.ops.map((o, g) => (state.file.asDrawn[g] ? o : typeof o === 'number' ? (state.process === 'laser' ? 't' : Math.min(o, max)) : vDepth(o) ? `v${Math.min(vDepth(o), maxVcarve(state.thickness))}` : o));
 }
 
 // ---------- uploads ----------
@@ -394,15 +439,19 @@ async function loadFile(file) {
   const text = await file.text();
   let drawing;
   try { drawing = parseDrawing(text, file.name); } catch { return fileError('We couldn’t read this file. Save it as SVG or DXF and try again.'); }
-  const m = measure(drawing, 'auto');
+  const m = measure(drawing, 'auto', { rev: 2 });
   if (!m.contours.length) return fileError('We couldn’t find any cut lines in this file. Make sure the shapes are lines or paths, not text or an image.');
-  state.file = { name: file.name, text, drawing, m, units: 'auto', ops: m.groups.map(() => 't'), parts: null };
+  state.file = { name: file.name, text, drawing, m, units: 'auto', ops: m.fileOps.slice(), asDrawn: m.fileOps.map((o) => o !== 't'), split: splitParts(drawing, 'auto', m), how: '', parts: null };
   state.sel = -1;
   $('units').innerHTML = Object.entries(UNIT_CHOICES).map(([k, l]) => `<option value="${k}">${k === 'auto' ? `${l} (${autoUnitsLabel(drawing)})` : l}</option>`).join('');
   $('f-units-row').hidden = false;
   const warns = drawing.warnings.map((w) => WARN[w]).filter(Boolean);
   if (m.openPaths) warns.push(`${m.openPaths} line${m.openPaths > 1 ? 's don’t' : ' doesn’t'} close into a shape. Gaps like this usually need fixing before we can cut. If they’re meant as engraving or guides, say so in the note.`);
   if (m.duplicates) warns.push(`${m.duplicates} shape${m.duplicates > 1 ? 's are' : ' is'} drawn twice, one on top of the other. We’d remove the copies before cutting.`);
+  if (m.skipped) warns.push(`We left out ${m.skipped} line${m.skipped > 1 ? 's' : ''} on layers named as notes, dimensions, or not to be cut.`);
+  if (m.noDepth) warns.push('A pocket or V-carve layer in this file gives no depth. Set those shapes in the list below, or name the layer with it, like POCKET_0.250.');
+  { const w = Math.min(m.width, m.height), h = Math.max(m.width, m.height), out = m.role.filter((r) => r === 'outline').length;
+    if (out === 1 && m.contours.length > 2 && [[48, 96], [60, 60], [48, 48], [60, 120]].some(([a, b]) => Math.abs(w - a) < 0.2 && Math.abs(h - b) < 0.2)) warns.push('The outside rectangle is the size of a full sheet. If it’s only there to show the sheet, delete it (or put it on a layer named SHEET) and upload again, so the parts are priced instead of the sheet.'); }
   if (m.tiny) warns.push(`${m.tiny} tiny speck${m.tiny > 1 ? 's' : ''} (under 1/32″) won’t be cut. Delete ${m.tiny > 1 ? 'them' : 'it'} if ${m.tiny > 1 ? 'they’re' : 'it’s'} stray points.`);
   if (warns.length) warns.push('You can still order: we’ll email you before cutting if the file needs fixing.');
   if (warns.length) { $('f-warn').innerHTML = warns.map((w) => `<span>${esc(w)}</span>`).join(''); $('f-warn').hidden = false; }
@@ -417,9 +466,12 @@ function remeasure() {
   if (!state.file) return;
   state.file.units = $('units').value;
   const before = state.file.ops;
-  state.file.m = measure(state.file.drawing, state.file.units);
+  state.file.m = measure(state.file.drawing, state.file.units, { rev: 2 });
+  state.file.split = splitParts(state.file.drawing, state.file.units, state.file.m);
   state.file.parts = null;
-  state.file.ops = state.file.m.groups.length === before.length ? before : state.file.m.groups.map(() => 't');
+  const same = state.file.m.groups.length === before.length;
+  state.file.ops = state.file.m.fileOps.map((o, g) => (same && !state.file.asDrawn[g] ? before[g] : o));
+  state.file.asDrawn = state.file.m.fileOps.map((o, g) => o !== 't' && (!same || state.file.asDrawn[g]));
   renderFeatures();
   update();
 }
@@ -539,13 +591,14 @@ document.addEventListener('change', (e) => {
     const li = t.closest('li'), g = +li.dataset.g, f = state.file;
     if (t.matches('[data-op]')) f.ops[g] = t.value === 'p' ? Math.min(0.125, maxPocket(state.thickness)) : t.value === 'v' ? `v${Math.min(VCARVE.def, maxVcarve(state.thickness))}` : t.value;
     else if (t.matches('[data-depth]')) f.ops[g] = vDepth(f.ops[g]) ? `v${parseFloat(t.value)}` : parseFloat(t.value);
-    state.sel = g; renderFeatures(); update(); return;
+    f.asDrawn[g] = false; state.sel = g; renderFeatures(); update(); return;
   }
   else if (t.name === 'shape') state.shape = t.value;
   else if (t.name === 'way') { way = t.value; try { localStorage.setItem(WAY_KEY, way); } catch {} renderCart(); if (way === 'ups' && LIVE && !/^\d{5}$/.test(zip)) $('zip').focus(); return; }
   else if (t.id === 'zip') return;
   else if (t.id === 'file') { loadFile(t.files[0]); t.value = ''; return; }
   else if (t.id === 'units') { remeasure(); return; }
+  else if (t.name === 'split') state.file.how = t.value;
   update();
 });
 ['w', 'h', 'r', 'n', 'hs', 'hi', 'note', 'q'].forEach((id) => $(id).addEventListener('input', update));
@@ -621,10 +674,25 @@ $('cc-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const spec = readSpec();
   if (!spec) return;
-  const n = normalize(spec);
-  if (!n.ok) { $('p-err').textContent = n.errors.join(' '); return; }
+  const n = normalize(spec), hasParts = state.mode === 'file' && state.file && state.file.split;
+  if (!n.ok && !hasParts) { $('p-err').textContent = n.errors.join(' '); return; }
   const btn = $('add');
   const item = { ...n.item };
+  // A file with several parts, priced apart: every part goes in the order as its own line, all from the one upload.
+  const sp = splitPrice(spec, n.ok && !blocked(n.item), n.ok ? priceItem(n.item).total : 0);
+  if (sp) {
+    if (!sp.ok) { $('p-err').textContent = sp.errors.join(' '); return; }
+    if (cart.length + sp.list.length > 25) { $('p-err').textContent = 'An online order holds up to 25 different parts. Start a project and send us the file for a quote.'; return; }
+    btn.disabled = true; btn.firstChild.textContent = 'Uploading… ';
+    const up = await uploadFile(state.file);
+    btn.disabled = false; btn.firstChild.textContent = 'Add to order ';
+    if (up.error) { $('p-err').textContent = up.error; return; }
+    sp.list.forEach((x, i) => cart.push({ ...x.n.item, ...(up.id ? { fileId: up.id } : {}), preview: previewPath(state.file.split[i].m, 600) }));
+    save(); renderCart();
+    $('cart').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' });
+    return;
+  }
+  if (!n.ok) { $('p-err').textContent = n.errors.join(' '); return; }
   if (item.kind === 'file') {
     btn.disabled = true; btn.firstChild.textContent = 'Uploading… ';
     const up = await uploadFile(state.file);

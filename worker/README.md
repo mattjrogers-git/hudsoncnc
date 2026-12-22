@@ -10,6 +10,7 @@ The page works on GitHub Pages today, but without payment: at checkout it offers
 | --- | --- |
 | `shop/pricing.js` | Materials, thicknesses, costs, the price formula, quantity breaks, lead times, and shipping boxes. **Edit prices here.** |
 | `shop/drawing.js` | Reads SVG and DXF files and measures size, cut length, cut paths, the tightest inside corner, and problems (open lines, doubled shapes, specks). `withCarve` adds how wide V-carved shapes are, so wide areas are priced as flat-bottomed pockets (Matt, 2026-12-21). |
+| `shop/ai-rules.js` | The drawing rules for AI tools on the Designed with AI page, with materials and limits taken from `shop/pricing.js`. `llms.txt` and the page source hold a snapshot; the page refreshes itself. |
 | `shop/custom-cut.js` | The page's live preview, price, and cart, and the feature list (cut through, pocket, engrave). |
 | `shop/describe.js` | Reads a typed request ("10 rectangles 3 x 6 in 1/4 birch") into the simple-shape form. |
 | `worker/admin.js` | The private order pages and weekly batch at `/admin`. |
@@ -104,6 +105,12 @@ The numbers in `shop/pricing.js` are only the defaults. What the site actually c
 2. `node tools/quote.mjs --settings /tmp/pricing-live.json --file part.dxf --material baltic-birch --thickness 0.709 --qty 2` prints the same price, minimum, lead time and shipping the page shows, plus the per-piece breakdown and drawing checks. `--list` shows every material and thickness key with its live cost, sale and stock; `--parts parts.json` prices several parts as one order; `--show-hidden` prices hidden materials; parts too big for the online tool are still priced with the same formula and flagged.
 
 Without `--settings` the script refuses to run unless you pass `--defaults`, so a quote never silently uses the repo numbers.
+
+## Files with several parts, and layer names (2026-12-21)
+
+- `splitParts` in `shop/drawing.js` finds the separate outlines in one drawing and groups identical ones. The page prices them apart or kept together as one layout, starts on whichever costs less, and lets the customer switch. Priced apart, each different part is its own order line with `rev: 2`, `part` and `parts`, all sharing one `fileId`; each pays the usual file setup.
+- Layer names (DXF), group ids or labels (SVG), and the "6 mm deep" titles in Claude 3D Builds SVGs set pockets, engraving, and V-carving (`readMark`). Lines on SHEET, NOTES, DIMENSIONS, or anything named NOCUT are left out.
+- Orders saved without `rev` are measured the old way (`measureItem`), so their feature settings still line up.
 
 ## Testing on your own computer
 
