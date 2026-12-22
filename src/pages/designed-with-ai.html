@@ -1,0 +1,162 @@
+<!--title: Get AI Designs Cut: Claude, ChatGPT, and More | Hudson Valley CNC-->
+<!--desc: Designing parts with Claude, ChatGPT, or another AI tool? Copy our drawing rules, export an SVG or DXF, and get an instant price for CNC or laser cutting.-->
+<!--current: services-->
+
+<!--style-->
+.ai-steps { counter-reset: ai; list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--ink); }
+.ai-steps li { counter-increment: ai; display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 4px 16px; padding: 22px 0; border-bottom: 1px solid var(--rule-2); }
+.ai-steps li::before { content: counter(ai, decimal-leading-zero); font: 500 .95rem/1.6 var(--f-mono); color: var(--accent); grid-row: 1 / span 2; }
+.ai-steps b { font-size: 1.15rem; letter-spacing: -0.01em; }
+.ai-steps span { color: var(--ink-2); line-height: 1.6; }
+.ai-prompt { background: #fff; border: 1px solid var(--rule-2); border-radius: 18px; overflow: hidden; }
+.ai-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--rule-2); }
+.ai-bar b { font-weight: 600; }
+.ai-prompt pre { margin: 0; padding: 20px; max-height: 460px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: 400 1rem/1.6 var(--f-mono); color: var(--ink); }
+.ai-prompt pre:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.ai-tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.ai-tools > div { background: #fff; border: 1px solid var(--rule-2); border-radius: 18px; padding: clamp(20px, 2.6vw, 28px); display: grid; gap: 10px; align-content: start; }
+.ai-tools h3 { font-size: 1.3rem; letter-spacing: -0.02em; }
+.ai-tools p { color: var(--ink-2); line-height: 1.6; }
+.ai-tbl { width: 100%; border-collapse: collapse; font-size: 1rem; }
+.ai-tbl th, .ai-tbl td { text-align: left; padding: 14px 16px 14px 0; border-bottom: 1px solid var(--rule-2); vertical-align: top; line-height: 1.6; }
+.ai-tbl th { font-weight: 600; }
+.ai-tbl td:first-child { font-weight: 600; width: 34%; }
+@media (max-width: 1100px) { .ai-tools { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 560px) { .ai-steps li { grid-template-columns: 36px minmax(0, 1fr); gap: 4px 10px; } .ai-bar .btn { width: 100%; justify-content: center; } .ai-prompt pre { padding: 16px; } .ai-tbl td, .ai-tbl th { padding-right: 10px; } }
+<!--/style-->
+
+<!--body-->
+<section class="page-hero ihero">
+  <div class="wrap">
+    <div class="copy">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="./">Hudson Valley CNC</a><i>/</i><a href="cut-to-size.html">Cut to size</a><i>/</i><span>Designed with AI</span></nav>
+      <h1>Designed it with AI? We’ll cut it.</h1>
+    </div>
+    <div class="side">
+      <p class="lede">Claude, ChatGPT, and other AI tools can draw parts, but they don’t know our sheets or our machines. Give yours these rules first, and the file it makes can go straight into the instant price tool.</p>
+      <div class="actions"><a class="btn" href="#rules">Copy the rules <span class="arr">→</span></a><a class="btn light" href="custom-cut.html">Upload a file</a></div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" id="how"><div class="wrap">
+  <div class="sec-head rv"><div><span class="eyebrow">How it works</span><h2>From chat to cut parts</h2></div><p class="lede">You stay in charge of the design. The rules make sure the file says what you mean.</p></div>
+  <ol class="ai-steps rv">
+    <li><b>Paste the rules, then describe what you want.</b><span>Say what it’s for, the overall size, what it has to hold or fit, and the material if you know it.</span></li>
+    <li><b>Ask for an SVG or DXF.</b><span>One file per material and thickness. All the parts for that sheet can be in the same file.</span></li>
+    <li><b>Upload it and check the price.</b><span>The <a href="custom-cut.html">price tool</a> finds each part, reads the pocket depths, and shows what gets cut through. Compare the sizes with your design before you order.</span></li>
+  </ol>
+</div></section>
+
+<section class="sec paper" id="rules"><div class="wrap">
+  <div class="sec-head rv"><div><span class="eyebrow">Copy and paste</span><h2>Rules for your AI tool</h2></div><p class="lede">Paste all of it at the start of the chat, then describe your project under it.</p></div>
+  <div class="ai-prompt">
+    <div class="ai-bar"><b>Drawing rules</b><button class="btn" type="button" id="ai-copy">Copy the rules</button></div>
+    <pre id="ai-text" tabindex="0" aria-label="Drawing rules to copy">Design this so Hudson Valley CNC (hudsoncnc.com) can cut it from flat sheets on a CNC router or a laser, and give me the cut file. Follow these rules.
+
+FILE
+- Export an SVG or DXF at full size (1:1), with the units set to millimeters or inches.
+- One file per material and thickness. Lay all the parts out flat in it, at least 1/2 inch apart. Never put a part inside another part's cutout.
+- Every part outline and hole is one closed path, drawn once. Convert text to outlines. Leave out dimensions, notes, title blocks, and shading.
+- Draw parts at finished size. Don't offset for the bit or the laser beam: we do that.
+
+LAYERS (in an SVG, a group with this name as its id)
+- CUT: part outlines, holes, and slots that go all the way through.
+- POCKET_ and the depth, one layer per depth, like POCKET_0.250in or POCKET_6mm. Closed shapes, all from the same face of the sheet. Leave at least 1/16 inch of material under a pocket.
+- ENGRAVE: lines marked on the surface.
+- VCARVE_ and the deepest it may go, like VCARVE_0.125in.
+- SHEET: the sheet outline, if you draw one. We ignore it.
+
+SIZES
+- Router parts up to 48 x 96 inches. Laser parts up to 31 x 38.875 inches. Pockets and V-carving are router only.
+- On the router, make holes at least 1/8 inch, strips between cuts at least 1/8 inch wide, and keep holes 1/4 inch from the edge.
+- The router leaves rounded inside corners: 1/16 inch radius in sheets under 3/16 inch, 3 mm in 6 mm sheets, 4 mm in 9 mm and thicker. Where a square tab has to seat in a corner, add a dogbone or T-bone relief of that radius.
+
+ACTUAL THICKNESS (size slots, tabs, and grooves to these numbers, not to the name on the label)
+- Clear cast acrylic: 1/8″ is 3 mm (0.118″); 1/4″ is 5.5 mm (0.217″); 1/2″ is 12 mm (0.472″); 1″ is 24 mm (0.945″)
+- Black acrylic: 3/16″ is 4.5 mm (0.177″)
+- White acrylic: 1/8″ is 3 mm (0.118″)
+- Clear face Baltic birch plywood: 1/8″ is 3 mm (0.118″); 6 mm (0.236″); 1/4″ is 6.35 mm (0.25″); 3/8″ is 9 mm (0.354″); 1/2″ is 12 mm (0.472″); 3/4″ is 18 mm (0.709″); 1″ is 24 mm (0.945″)
+- Utility Baltic birch plywood: 1/2″ is 12.3 mm (0.484″)
+- ACX plywood: 3/4″ is 17.9 mm (0.703″)
+- Italian poplar plywood: 1/2″ is 12 mm (0.472″)
+- Eastern white pine: 1/2″ is 12.7 mm (0.5″); 3/4″ is 19 mm (0.75″)
+- MDF: 1/4″ is 6 to 6.4 mm, so check with us before sizing a joint; 1/2″ is 12 to 12.7 mm, so check with us before sizing a joint; 3/4″ is 18 to 19.1 mm, so check with us before sizing a joint
+- White PVC board: 1/4″ is 6 to 6.4 mm, so check with us before sizing a joint; 1/2″ is 12.7 mm (0.5″); 3/4″ is 19 mm (0.75″)
+- PVC Reversible Building Panel: 1/4″ is 6.4 mm (0.25″); 3/8″ is 9.5 mm (0.375″); 1/2″ is 12.7 mm (0.5″); 3/4″ is 19 mm (0.75″)
+
+Before you export, check that the parts fit together at the actual thickness. Then tell me the material and thickness to order, how many of each part are in the file, and anything you had to assume.</pre>
+  </div>
+</div></section>
+
+<section class="sec" id="tools"><div class="wrap">
+  <div class="sec-head rv"><div><span class="eyebrow">By tool</span><h2>Getting the file out</h2></div></div>
+  <div class="ai-tools rv">
+    <div><h3>Claude 3D Builds</h3><p>Tell Claude the parts are made on a CNC router, and ask for the router cut files as an SVG. That file has every part laid out, with pocket depths our price tool reads. Its DXF files are meant for laser cutting and leave out parts with deep pockets.</p></div>
+    <div><h3>ChatGPT and other chats</h3><p>Ask for a downloadable SVG or DXF file, not a picture. Images, such as PNG and JPG, can’t be priced online.</p></div>
+    <div><h3>Only have a 3D model?</h3><p>STEP and STL files, carved shapes, and assembled pieces are quoted by hand. <a href="contact.html">Send us the file</a> with the size, material, and quantity.</p></div>
+  </div>
+</div></section>
+
+<section class="sec paper" id="stock"><div class="wrap">
+  <div class="sec-head rv"><div><span class="eyebrow">Actual thickness</span><h2>What our sheets really measure</h2></div><p class="lede">Loose or tight joints usually come from designing to the name of a sheet. These are typical sizes, and sheets vary a little. For a snug joint, order a small test piece first.</p></div>
+  <table class="ai-tbl rv"><thead><tr><th>Material</th><th>Thickness</th><th>Cut on</th></tr></thead>
+    <tbody id="ai-stock">
+        <tr><td>Clear cast acrylic</td><td>1/8″ is 3 mm (0.118″)<br>1/4″ is 5.5 mm (0.217″)<br>1/2″ is 12 mm (0.472″)<br>1″ is 24 mm (0.945″)</td><td>Router; laser up to 5.5 mm</td></tr>
+        <tr><td>Black acrylic</td><td>3/16″ is 4.5 mm (0.177″)</td><td>Laser or router</td></tr>
+        <tr><td>White acrylic</td><td>1/8″ is 3 mm (0.118″)</td><td>Laser or router</td></tr>
+        <tr><td>Clear face Baltic birch plywood</td><td>1/8″ is 3 mm (0.118″)<br>6 mm (0.236″)<br>1/4″ is 6.35 mm (0.25″)<br>3/8″ is 9 mm (0.354″)<br>1/2″ is 12 mm (0.472″)<br>3/4″ is 18 mm (0.709″)<br>1″ is 24 mm (0.945″)</td><td>Router; laser up to 6.4 mm</td></tr>
+        <tr><td>Utility Baltic birch plywood</td><td>1/2″ is 12.3 mm (0.484″)</td><td>Router</td></tr>
+        <tr><td>ACX plywood</td><td>3/4″ is 17.9 mm (0.703″)</td><td>Router</td></tr>
+        <tr><td>Italian poplar plywood</td><td>1/2″ is 12 mm (0.472″)</td><td>Router</td></tr>
+        <tr><td>Eastern white pine</td><td>1/2″ is 12.7 mm (0.5″)<br>3/4″ is 19 mm (0.75″)</td><td>Router</td></tr>
+        <tr><td>MDF</td><td>1/4″ is 6 to 6.4 mm, so check with us before sizing a joint<br>1/2″ is 12 to 12.7 mm, so check with us before sizing a joint<br>3/4″ is 18 to 19.1 mm, so check with us before sizing a joint</td><td>Router; laser up to 6.4 mm</td></tr>
+        <tr><td>White PVC board</td><td>1/4″ is 6 to 6.4 mm, so check with us before sizing a joint<br>1/2″ is 12.7 mm (0.5″)<br>3/4″ is 19 mm (0.75″)</td><td>Router</td></tr>
+        <tr><td>PVC Reversible Building Panel</td><td>1/4″ is 6.4 mm (0.25″)<br>3/8″ is 9.5 mm (0.375″)<br>1/2″ is 12.7 mm (0.5″)<br>3/4″ is 19 mm (0.75″)</td><td>Router</td></tr>
+    </tbody></table>
+</div></section>
+
+<section class="sec" id="faq"><div class="wrap">
+  <div class="sec-head rv"><div><span class="eyebrow">Questions</span><h2>AI design FAQ</h2></div></div>
+  <div class="qa rv">
+    <details open><summary>Do you check an AI design before cutting it?</summary><div><p>We check that the file can be cut: closed outlines, sensible sizes, and features our tools can make. We don’t check that the design is strong enough or safe for its use. If it will hold weight, or someone could get hurt if it failed, have a qualified person review it first.</p></div></details>
+    <details><summary>Can one file hold several parts?</summary><div><p>Yes, if they’re all the same material and thickness. The price tool finds each part and prices it. You can also keep the parts together as one layout, which suits sets of letters.</p></div></details>
+    <details><summary>What if the file comes out at the wrong size?</summary><div><p>Check the size shown in the price tool. If it’s off by about 25 times, the units are wrong: change the drawing units under the upload box.</p></div></details>
+    <details><summary>Do I need a certain AI tool?</summary><div><p>No. Anything that can export a full-size SVG or DXF will work. We aren’t affiliated with any of these tools.</p></div></details>
+  </div>
+  <p class="rv" style="margin-top:24px">More guides: <a class="link" href="guide-cnc-file-setup.html">File setup <span>→</span></a> · <a class="link" href="guide-plywood-actual-thickness.html">Plywood thickness <span>→</span></a> · <a class="link" href="guide-smallest-features.html">Smallest features <span>→</span></a></p>
+</div></section>
+
+<section class="band" id="start" data-carve="band">
+  <canvas aria-hidden="true"></canvas>
+  <span class="hint">Carve the panel</span>
+  <div class="wrap">
+    <h2>File ready? Get a price.</h2>
+    <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center"><a class="btn" href="custom-cut.html">Get an instant price <span class="arr">→</span></a><span class="phone">845-384-2994</span><span class="band-note">We usually reply within 24 hours.</span></div>
+  </div>
+</section>
+<!--/body-->
+
+<!--scripts-->
+<script type="module">
+const text = document.getElementById('ai-text'), btn = document.getElementById('ai-copy');
+btn.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(text.textContent); btn.textContent = 'Copied'; }
+  catch { const r = document.createRange(); r.selectNodeContents(text); const s = getSelection(); s.removeAllRanges(); s.addRange(r); btn.textContent = 'Selected: press copy'; }
+  setTimeout(() => { btn.textContent = 'Copy the rules'; }, 2400);
+});
+// Swap in the materials the price tool offers today. The copy built into the page stays if this can't load.
+try {
+  const P = await import('./shop/pricing.js'), A = await import('./shop/ai-rules.js');
+  if (await P.fetchSettings()) {
+    text.textContent = A.promptText(P);
+    document.getElementById('ai-stock').replaceChildren(...A.stockRows(P).map((r) => {
+      const tr = document.createElement('tr');
+      const cells = [r.name, r.sizes, r.on];
+      for (const c of cells) { const td = document.createElement('td'); (Array.isArray(c) ? c : [c]).forEach((x, i) => { if (i) td.append(document.createElement('br')); td.append(x); }); tr.append(td); }
+      return tr;
+    }));
+  }
+} catch { /* keep the built-in copy */ }
+</script>
+<!--/scripts-->

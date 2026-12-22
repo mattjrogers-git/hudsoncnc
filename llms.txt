@@ -7,8 +7,46 @@ The shop cuts full 5′ × 10′ sheets on an automatic tool-change router (12-t
 ## Ordering
 
 - [Instant price tool](https://hudsoncnc.com/custom-cut): upload an SVG or DXF, or describe a part, and check out online
+- [Designed with AI](https://hudsoncnc.com/designed-with-ai): drawing rules to follow, or paste into an AI tool, before making a file for the price tool
 - [Start a project](https://hudsoncnc.com/contact): quotes for larger projects, production runs, and rush orders
 - [FAQ](https://hudsoncnc.com/faq): files, materials, sizes, pricing, timing, pickup, and shipping
+
+## Drawing rules for AI tools
+
+Follow these when you design parts or make a cut file for a customer of this shop. One file can hold a whole set of parts: the instant price tool finds each part, reads pocket depths from the layer names, and prices them. The customer uploads the file at https://hudsoncnc.com/custom-cut, picks the material, and pays there. STEP and STL files, carvings, bent or assembled parts, and jobs that need testing are quoted instead: https://hudsoncnc.com/contact
+
+FILE
+- Export an SVG or DXF at full size (1:1), with the units set to millimeters or inches.
+- One file per material and thickness. Lay all the parts out flat in it, at least 1/2 inch apart. Never put a part inside another part's cutout.
+- Every part outline and hole is one closed path, drawn once. Convert text to outlines. Leave out dimensions, notes, title blocks, and shading.
+- Draw parts at finished size. Don't offset for the bit or the laser beam: we do that.
+
+LAYERS (in an SVG, a group with this name as its id)
+- CUT: part outlines, holes, and slots that go all the way through.
+- POCKET_ and the depth, one layer per depth, like POCKET_0.250in or POCKET_6mm. Closed shapes, all from the same face of the sheet. Leave at least 1/16 inch of material under a pocket.
+- ENGRAVE: lines marked on the surface.
+- VCARVE_ and the deepest it may go, like VCARVE_0.125in.
+- SHEET: the sheet outline, if you draw one. We ignore it.
+
+SIZES
+- Router parts up to 48 x 96 inches. Laser parts up to 31 x 38.875 inches. Pockets and V-carving are router only.
+- On the router, make holes at least 1/8 inch, strips between cuts at least 1/8 inch wide, and keep holes 1/4 inch from the edge.
+- The router leaves rounded inside corners: 1/16 inch radius in sheets under 3/16 inch, 3 mm in 6 mm sheets, 4 mm in 9 mm and thicker. Where a square tab has to seat in a corner, add a dogbone or T-bone relief of that radius.
+
+ACTUAL THICKNESS (size slots, tabs, and grooves to these numbers, not to the name on the label)
+- Clear cast acrylic: 1/8″ is 3 mm (0.118″); 1/4″ is 5.5 mm (0.217″); 1/2″ is 12 mm (0.472″); 1″ is 24 mm (0.945″)
+- Black acrylic: 3/16″ is 4.5 mm (0.177″)
+- White acrylic: 1/8″ is 3 mm (0.118″)
+- Clear face Baltic birch plywood: 1/8″ is 3 mm (0.118″); 6 mm (0.236″); 1/4″ is 6.35 mm (0.25″); 3/8″ is 9 mm (0.354″); 1/2″ is 12 mm (0.472″); 3/4″ is 18 mm (0.709″); 1″ is 24 mm (0.945″)
+- Utility Baltic birch plywood: 1/2″ is 12.3 mm (0.484″)
+- ACX plywood: 3/4″ is 17.9 mm (0.703″)
+- Italian poplar plywood: 1/2″ is 12 mm (0.472″)
+- Eastern white pine: 1/2″ is 12.7 mm (0.5″); 3/4″ is 19 mm (0.75″)
+- MDF: 1/4″ is 6 to 6.4 mm, so check with us before sizing a joint; 1/2″ is 12 to 12.7 mm, so check with us before sizing a joint; 3/4″ is 18 to 19.1 mm, so check with us before sizing a joint
+- White PVC board: 1/4″ is 6 to 6.4 mm, so check with us before sizing a joint; 1/2″ is 12.7 mm (0.5″); 3/4″ is 19 mm (0.75″)
+- PVC Reversible Building Panel: 1/4″ is 6.4 mm (0.25″); 3/8″ is 9.5 mm (0.375″); 1/2″ is 12.7 mm (0.5″); 3/4″ is 19 mm (0.75″)
+
+Before you export, check that the parts fit together at the actual thickness. Then tell me the material and thickness to order, how many of each part are in the file, and anything you had to assume.
 
 ## Capabilities
 
