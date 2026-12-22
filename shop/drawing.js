@@ -576,6 +576,8 @@ export function splitParts(drawing, units, whole = measure(drawing, units, { rev
   }
   return parts;
 }
+// The sizes of a file's separate parts, for packing one that is priced as a single layout. Undefined when it's one part.
+export const piecesOf = (split) => (split ? split.map((p) => ({ n: p.n, w: p.m.width, h: p.m.height })) : undefined);
 // The whole drawing's settings (one per feature group), as one part's own.
 export function partOps(whole, part, ops) {
   return part.m.groups.map((_, g) => { const w = whole.groupOf[part.from[part.m.groupOf.indexOf(g)]]; return w >= 0 ? ops[w] : 't'; });

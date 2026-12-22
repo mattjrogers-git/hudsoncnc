@@ -10,7 +10,7 @@
 //   2026-07-28 (current): no handshake; every request names its version in params._meta and in headers; server/discover.
 //   2025-11-25 and older: initialize, notifications/*, ping.
 import * as P from '../shop/pricing.js';
-import { parseDrawing, measure, splitParts, partOps, withCarve, previewPath, autoUnitsLabel, readMark } from '../shop/drawing.js';
+import { parseDrawing, measure, splitParts, piecesOf, partOps, withCarve, previewPath, autoUnitsLabel, readMark } from '../shop/drawing.js';
 import { promptText } from '../shop/ai-rules.js';
 import { putDrawing, safeName } from './uploads.js';
 import { saveQuote, loadQuote, isQuoteId, MAX_ITEMS, MAX_AGE_DAYS } from './quotes.js';
@@ -416,9 +416,9 @@ async function priceDrawing(args, env, site) {
   const base = { kind: 'file', rev: 2, material: mk, thickness, process: machine, edge, color, qty, note, tight: false, fileName, units };
   const spec = (x, ops, more) => ({ ...base, tooMany: !!x.tooMany, width: x.width, height: x.height, cutLength: x.cutLength, pierces: x.pierces, insideRadius: x.insideRadius, groups: withCarve(x, ops), ops, ...more });
   const ops = whole.fileOps.slice();
-  const one = P.normalize(spec(whole, ops));
-  const wholeOk = one.ok && !blocked(one.item);
   const split = splitParts(drawing, units, whole);
+  const one = P.normalize(spec(whole, ops, { pieces: piecesOf(split) }));
+  const wholeOk = one.ok && !blocked(one.item);
   const extra = [];
   let apart = false, list = [];
   if (split && layout !== 'together') {
@@ -517,6 +517,7 @@ async function quoteResult(env, site, earlier, added, { read_from_file, warnings
   const items = [...kept, ...added];
   const cart = P.priceCart(items);
   if (cart.errors.length || cart.lines.length !== items.length) fail(cart.errors.join(' ') || 'These parts could not be priced together.');
+  const ups = cart.shipping.find((x) => x.id === 'ups');
   const { id } = await saveQuote(env, items);
   const parts = cart.lines.map((l) => {
     const it = l.item, m = P.MATERIALS[it.material];
@@ -537,7 +538,7 @@ async function quoteResult(env, site, earlier, added, { read_from_file, warnings
     small_order_minimum: cart.minimumCharge,
     subtotal_before_tax_and_shipping: cart.subtotal,
     lead_time: cart.lead.text,
-    ships_or_pickup: cart.shipping.some((x) => x.id === 'ups') ? `${P.SHIPPING.pickup.label} is free. Shipping is also offered, priced to your ZIP code on the order page.` : `${P.SHIPPING.pickup.label} is free. These parts are pickup only online; ask the shop about freight.`,
+    ships_or_pickup: ups ? `${P.SHIPPING.pickup.label} is free. Shipping is also offered${ups.boxes.length > 1 ? `, in ${ups.boxes.length} boxes` : ''}, priced to your ZIP code on the order page.` : `${P.SHIPPING.pickup.label} is free. These parts are pickup only online; ask the shop about freight.`,
     read_from_file,
     warnings,
     ...(check_first ? { check_first } : {}),

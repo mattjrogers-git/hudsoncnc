@@ -1,8 +1,8 @@
 // Live shipping prices from EasyPost (Matt, 2026-12-15).
 //
-// The cart sends the customer's ZIP; the server picks the box (pickBox in shop/pricing.js) and asks EasyPost for the label
+// The cart sends the customer's ZIP; the server picks the box or boxes (pickBoxes in shop/pricing.js) and asks EasyPost for the label
 // price from the shop to that ZIP. The cheapest of SHIPPING.live.services is charged, plus the box's packing amount
-// (pickRate). Nothing is bought here: labels are bought from the order page (worker/labels.js).
+// (pickRates; an order in several boxes gets one service for all of them). Nothing is bought here: labels are bought from the order page (worker/labels.js).
 //
 // Needs the Worker secret EASYPOST_API_KEY, with UPS turned on under EasyPost's carrier accounts (USPS is on by default).
 // Without the key, with SHIPPING.live.enabled off, or when EasyPost doesn't answer in time, quoteRate returns null and the
@@ -10,7 +10,7 @@
 //
 // EasyPost: POST /beta/rates (prices without creating a shipment), then POST /v2/shipments if that gives no rates.
 // Parcel sizes are in inches and weight in ounces. Basic auth with the API key as the user name.
-import { SHIPPING, pickRate } from '../shop/pricing.js';
+import { SHIPPING, pickRates } from '../shop/pricing.js';
 
 export const liveOn = (env) => !!(SHIPPING.live && SHIPPING.live.enabled && env && env.EASYPOST_API_KEY);
 // "12561" or "12561-1234" -> "12561"; anything else -> null.
@@ -20,12 +20,20 @@ export const cleanZip = (z) => { const m = String(z || '').trim().match(/^(\d{5}
 const CACHE = new Map();
 const TTL = 30 * 60 * 1000, MAX = 500, WAIT = 5000;
 
-export async function quoteRate(env, box, zip, fetcher = fetch) {
+export async function quoteRate(env, boxes, zip, fetcher = fetch) {
   zip = cleanZip(zip);
-  if (!liveOn(env) || !box || !zip || !(box.h > 0)) return null;
-  const key = `${box.name}|${box.l}x${box.w}x${box.h}|${box.packedLb}|${box.packing}|${zip}`;
-  const hit = CACHE.get(key);
-  if (hit && Date.now() - hit.at < TTL) return hit.q;
+  if (!liveOn(env) || !Array.isArray(boxes) || !boxes.length || !zip || boxes.some((b) => !(b.h > 0))) return null;
+  // Boxes alike in size and weight are asked about once.
+  const asked = new Map(), ask = (b) => { const k = boxKey(b, zip); if (!asked.has(k)) asked.set(k, boxRates(env, b, zip, fetcher)); return asked.get(k); };
+  const q = pickRates(await Promise.all(boxes.map(ask)), boxes);
+  return q ? { ...q, zip } : null;
+}
+const boxKey = (b, zip) => `${b.l}x${b.w}x${b.h}|${b.packedLb}|${zip}`;
+
+// EasyPost's rates for one box to a ZIP ([] when it doesn't answer).
+async function boxRates(env, box, zip, fetcher) {
+  const key = boxKey(box, zip), hit = CACHE.get(key);
+  if (hit && Date.now() - hit.at < TTL) return hit.rates;
   const shipment = {
     from_address: { company: 'Hudson Valley CNC', ...SHIPPING.live.from },
     // Only the ZIP is known before checkout. Priced as a home address, which costs the same or more with UPS.
@@ -49,10 +57,8 @@ export async function quoteRate(env, box, zip, fetcher = fetch) {
       clearTimeout(timer);
     }
   }
-  const q = pickRate(rates, box);
-  if (!q) return null;
-  q.zip = zip;
+  if (!rates.length) return rates;
   if (CACHE.size >= MAX) CACHE.delete(CACHE.keys().next().value);
-  CACHE.set(key, { at: Date.now(), q });
-  return q;
+  CACHE.set(key, { at: Date.now(), rates });
+  return rates;
 }

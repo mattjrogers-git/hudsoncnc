@@ -1,6 +1,6 @@
 // Custom Cut page: reads an uploaded drawing (or builds a simple shape), draws it to scale,
 // prices it live from pricing.js, and keeps the order in this browser until checkout.
-import { SHOP, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, LASER_BACK, laserPaused, startMachine, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, actualThickness, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, maxPocket, fetchSettings, needsDrawing, needsSetup, maxBreak, activeSale, SIGN, blankDims, blankUsable, blankSqFt, blankFor, shown as offered, shownThicknesses, stockState, thicknessOut, STOCK } from './pricing.js';
+import { SHOP, SHIPPING, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, LASER_BACK, laserPaused, startMachine, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, actualThickness, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, maxPocket, fetchSettings, needsDrawing, needsSetup, maxBreak, activeSale, SIGN, blankDims, blankUsable, blankSqFt, blankFor, shown as offered, shownThicknesses, stockState, thicknessOut, STOCK } from './pricing.js';
 // Reads "3/16", "1 1/2", "2", or "0.25" as inches.
 function inches(v) {
   const t = String(v || '').trim().replace(/["″]|in(ch(es)?)?$/i, '').trim();
@@ -8,7 +8,7 @@ function inches(v) {
   m = t.match(/^(\d+)\/(\d+)$/); if (m) return m[1] / m[2];
   return parseFloat(t);
 }
-import { parseDrawing, measure, splitParts, partOps, withCarve, previewPath, previewParts, UNIT_CHOICES, autoUnitsLabel } from './drawing.js';
+import { parseDrawing, measure, splitParts, piecesOf, partOps, withCarve, previewPath, previewParts, UNIT_CHOICES, autoUnitsLabel } from './drawing.js';
 import { parseRequest } from './describe.js';
 
 // Prices changed on the shop's admin page (sheet costs, sales, and the rest). The server checks out with the same
@@ -118,7 +118,7 @@ function readSpec() {
   if (state.mode === 'file') {
     const f = state.file;
     if (!f) return null;
-    return { ...common, kind: 'file', rev: 2, tooMany: !!f.m.tooMany, fileName: f.name, units: f.units, width: f.m.width, height: f.m.height, cutLength: f.m.cutLength, pierces: f.m.pierces, insideRadius: f.m.insideRadius, groups: withCarve(f.m, f.ops), ops: f.ops };
+    return { ...common, kind: 'file', rev: 2, tooMany: !!f.m.tooMany, fileName: f.name, units: f.units, width: f.m.width, height: f.m.height, cutLength: f.m.cutLength, pierces: f.m.pierces, insideRadius: f.m.insideRadius, groups: withCarve(f.m, f.ops), ops: f.ops, pieces: piecesOf(f.split) };
   }
   return { ...common, kind: 'shape', shape: state.shape, width: $('w').value, height: $('h').value, radius: $('r').value, sides: $('n').value, holes: $('holes').value, holeSize: inches($('hs').value), holeInset: inches($('hi').value) };
 }
@@ -522,7 +522,7 @@ function renderCart() {
   const ups = c.shipping.find((s) => s.id === 'ups');
   const zipOk = /^\d{5}$/.test(zip);
   if (LIVE && ups) {
-    const key = `${ups.box.name}|${ups.box.packedLb}|${zip}`;
+    const key = `${ups.boxes.map((b) => `${b.name} ${b.packedLb}`).join(',')}|${zip}`;
     if (zipOk && shipQ.key !== key) askRate(key);
     if (shipQ.key === key && shipQ.status === 'ok') Object.assign(ups, shipQ.way);
     else if (!(shipQ.key === key && shipQ.status === 'fail')) ups.pending = true;
@@ -530,19 +530,19 @@ function renderCart() {
   // Keep the saved choice when it still applies; fall back to pickup for this render only, so a cart
   // that's still loading or briefly too big to ship doesn't erase it.
   const wayNow = wayUsed = c.shipping.find((s) => s.id === way) ? way : 'pickup';
-  const lb = Math.max(1, Math.ceil((ups && ups.box.packedLb) || c.weightLb));
+  const lb = Math.max(1, Math.ceil((ups && ups.boxes.reduce((t, b) => t + b.packedLb, 0)) || c.weightLb)), inBoxes = ups && ups.boxes.length > 1 ? ` in ${ups.boxes.length} boxes` : '';
   const note = { pickup: 'We email you when it’s ready.',
-    ups: !LIVE || !ups ? `About ${lb} lb, packed flat.` : ups.pending ? (zipOk ? 'Getting the label price…' : 'Enter your ZIP code below for the price.') : `About ${lb} lb packed${ups.live ? `, to ${ups.live.zip}` : ''}.` };
+    ups: !LIVE || !ups ? `About ${lb} lb, packed flat${inBoxes}.` : ups.pending ? (zipOk ? 'Getting the label price…' : 'Enter your ZIP code below for the price.') : `About ${lb} lb packed${inBoxes}${ups.live ? `, to ${ups.live.zip}` : ''}.` };
   const ways = c.shipping.slice();
   if (c.upsEnabled && c.lines.length && !ups) ways.push({ id: 'ups', label: 'Shipping', off: true });
   const price = (s) => (s.off ? '–' : s.pending ? (zipOk ? '…' : 'ZIP?') : s.amount ? money(s.amount) : 'Free');
-  $('ways').innerHTML = ways.map((s) => `<label class="${s.off ? 'off' : ''}"><input type="radio" name="way" value="${s.id}"${s.id === wayNow ? ' checked' : ''}${s.off ? ' disabled' : ''}><b>${esc(s.label)}</b><em>${price(s)}</em><small>${s.off ? 'Parts over 36″ × 24″ or orders over 50 lb are pickup only, or ask us for a freight quote.' : note[s.id] || ''}</small></label>`).join('');
+  $('ways').innerHTML = ways.map((s) => `<label class="${s.off ? 'off' : ''}"><input type="radio" name="way" value="${s.id}"${s.id === wayNow ? ' checked' : ''}${s.off ? ' disabled' : ''}><b>${esc(s.label)}</b><em>${price(s)}</em><small>${s.off ? `Parts over 36″ × 24″, or orders too heavy for ${SHIPPING.ups.maxBoxes} boxes, are pickup only, or ask us for a freight quote.` : note[s.id] || ''}</small></label>`).join('');
   const w = c.shipping.find((s) => s.id === wayNow);
   // The ZIP box shows under the choices while shipping is picked.
   $('ship-zip').hidden = !(LIVE && ups && wayNow === 'ups');
   if (document.activeElement !== $('zip')) $('zip').value = zip;
   $('zip-note').textContent = !LIVE || !ups ? '' : shipQ.status === 'fail' && shipQ.key.endsWith(`|${zip}`) && zipOk
-    ? (shipQ.error || 'We couldn’t get a live price just now, so this is our standard rate for the box.')
+    ? (shipQ.error || 'We couldn’t get a live price just now, so this is our standard rate.')
     : !ups.pending ? 'UPS Ground or USPS Ground Advantage, whichever costs less, plus packing.' : '';
   $('s-sub').textContent = money(c.partsTotal);
   $('s-draw-row').hidden = !c.drawingFee;

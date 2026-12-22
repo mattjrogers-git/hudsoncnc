@@ -101,7 +101,7 @@ const items = raw.flatMap((r, i) => {
   for (const x of drawing.warnings || []) w.push(`file has ${x === 'text' ? 'unconverted text' : x === 'image' ? 'an image' : x === 'use' ? 'linked symbols' : x === 'block' ? 'DXF blocks (skipped)' : x}`);
   checks.push(`Part ${i + 1} (${basename(path)}): ${m.width}" × ${m.height}", ${m.cutLength}" of cutting, ${m.pierces} cut paths, units ${units === 'auto' ? `auto → ${D.autoUnitsLabel(drawing)}` : units}, ${m.groups.length} feature group(s)${m.insideRadius != null ? `, tightest inside corner R${m.insideRadius}"` : ''}${w.length ? `. CHECK: ${w.join(', ')}` : ''}`);
   const spec = (x, o, more) => ({ ...it, kind: 'file', rev: 2, fileName: basename(path), units, width: x.width, height: x.height, cutLength: x.cutLength, pierces: x.pierces, insideRadius: x.insideRadius, tooMany: !!x.tooMany, groups: D.withCarve(x, o), ops: o, ...more });
-  const whole = spec(m, ops), split = it.whole ? null : D.splitParts(drawing, units, m);
+  const found = D.splitParts(drawing, units, m), whole = spec(m, ops, { pieces: D.piecesOf(found) }), split = it.whole ? null : found;
   if (!split) return whole;
   const q = Math.max(1, Math.floor(+it.qty) || 1);
   const apart = split.map((p, k) => spec(p.m, D.partOps(m, p, ops), { qty: p.n * q, part: k, parts: split.length }));
@@ -140,5 +140,5 @@ if (cart.lines.length) {
   const w = P.SHOP.welcome;
   if (w && w.percent) console.log(`(First-time customers with ${w.code}: ${w.percent}% off at checkout.)`);
   console.log(`Lead time ${cart.lead.days.join('–')} days · weight ${cart.weightLb} lb`);
-  console.log(`Shipping: ${cart.shipping.map((s) => `${s.label} ${s.amount ? money(s.amount) : 'free'}${s.box ? ` [box ${s.box.l}×${s.box.w}${s.box.h ? `×${s.box.h}` : ''}${s.box.packedLb ? `, ${s.box.packedLb} lb packed` : ''}; flat price, the site quotes live UPS/USPS by ZIP]` : ''}`).join(' · ')}${cart.upsEnabled && cart.shipping.length < 2 ? ' (too big or heavy for the online boxes)' : ''}`);
+  console.log(`Shipping: ${cart.shipping.map((s) => `${s.label} ${s.amount ? money(s.amount) : 'free'}${s.boxes ? ` [${s.boxes.map((b, i) => `box ${s.boxes.length > 1 ? `${i + 1}: ` : ''}${b.l}×${b.w}×${b.h}, ${b.packedLb} lb packed`).join('; ')}; flat price, the site quotes live UPS/USPS by ZIP]` : ''}`).join(' · ')}${cart.upsEnabled && cart.shipping.length < 2 ? ' (too big or heavy for the online boxes)' : ''}`);
 }

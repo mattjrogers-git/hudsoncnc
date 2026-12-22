@@ -24,7 +24,7 @@ import { pricesPage, savePrices, addPage, saveAdd, removePage, saveRemove, saveR
 import { lastCleanup } from './cleanup.js';
 import { loadStock, saveStock, quarter } from './stock.js';
 import { usePricing } from './settings.js';
-import { labelCard, labelPost, printPage } from './labels.js';
+import { labelCard, labelPost, printPage, manyBoxes, labelsOf } from './labels.js';
 import { itemGeometry, layout, toDxf, partSvg, layoutSvg, sheetFor, LAYERS, zonesUsed, ZONES, offcutArea, recutSheet, stockCuts } from './nest.js';
 import { toLbrn2 } from './lbrn2.js';
 import { loadInventory, saveInventory, available, keeper, offcutMin, makeOffcut, setStatus, blankSizes, KEEP_WHOLE, pieceRects, laserFit } from './offcuts.js';
@@ -202,9 +202,10 @@ async function orderPage(env, o, site, msg = '', labelHtml = '') {
   const first = (c.name || '').split(' ')[0] || 'there';
   const mail = (subject, body) => `mailto:${encodeURIComponent(c.email || '')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   const sig = '\n\nThanks,\nHudson Valley CNC\n30 Crispell Lane, New Paltz, NY';
+  const sent = labelsOf(o);
   const templates = [
     ['Ready for pickup', mail(`Your order ${o.number} is ready for pickup`, `Hi ${first},\n\nYour parts are cut and ready for pickup at 30 Crispell Lane, New Paltz. Let us know when you'd like to come by.${sig}`)],
-    ['Shipped', mail(`Your order ${o.number} has shipped`, `Hi ${first},\n\nYour parts are on the way by ${o.label ? o.label.carrier : 'UPS'}. Tracking: ${o.tracking || '(add tracking number)'}${o.label && o.label.trackUrl ? `\n${o.label.trackUrl}` : ''}${sig}`)],
+    ['Shipped', mail(`Your order ${o.number} has shipped`, `Hi ${first},\n\nYour parts are on the way by ${sent[0] ? sent[0].carrier : 'UPS'}${manyBoxes(o) ? ` in ${manyBoxes(o).length} boxes` : ''}. Tracking: ${o.tracking || '(add tracking number)'}${sent.filter((l) => l.trackUrl).map((l) => `\n${l.trackUrl}`).join('')}${sig}`)],
     ['File needs fixing', mail(`A question about your drawing for ${o.number}`, `Hi ${first},\n\nWe checked your drawing before cutting and found something that needs fixing:\n\n(describe the problem)\n\nYou can reply with a fixed file, or we can redraw it for you for $__. If you'd rather not go ahead, we'll cancel the order and refund it in full.${sig}`)],
     ['Material ordered', mail(`Your order ${o.number}: material on order`, `Hi ${first},\n\nWe've ordered the material for your parts. We'll cut them as soon as it arrives, usually within 2–3 weeks of your order, and email you when they're ready.${sig}`)],
   ];
@@ -214,7 +215,7 @@ async function orderPage(env, o, site, msg = '', labelHtml = '') {
     <div class="grid">
       <div class="card"><h2 style="margin-top:0">Customer</h2><dl class="kv"><dt>Name</dt><dd>${esc(c.name || '')}</dd><dt>Email</dt><dd><a href="mailto:${esc(c.email || '')}">${esc(c.email || '')}</a></dd><dt>Phone</dt><dd>${esc(c.phone || '')}</dd>${o.notes ? `<dt>Order notes</dt><dd><b>${esc(o.notes)}</b></dd>` : ''}</dl></div>
       <div class="card"><h2 style="margin-top:0">${shipping(o) ? 'Shipping' : 'Pickup'}</h2><dl class="kv">
-        ${shipping(o) ? `<dt>Box</dt><dd>${o.delivery.box ? `${esc(o.delivery.box.name)} (${o.delivery.box.l}″ × ${o.delivery.box.w}″${o.delivery.box.h ? ` × ${o.delivery.box.h}″` : ''})` : esc(o.delivery.label)}</dd><dt>Weight</dt><dd>About ${Math.max(1, Math.ceil((o.delivery.box && o.delivery.box.packedLb) || o.weightLb || 0))} lb${o.delivery.box && o.delivery.box.packedLb ? ' packed' : ''}</dd><dt>Paid service</dt><dd>${o.delivery.live ? `${esc(o.delivery.live.label)}. EasyPost priced it at ${money(o.delivery.live.rate)} to ZIP ${esc(o.delivery.live.zip)}, plus ${money(o.delivery.live.packing)} packing.` : 'Flat box price'}${o.delivery.flatFallback ? '<br><b>Check the label price: EasyPost didn’t answer at checkout, so this was charged at the flat box price.</b>' : ''}${o.zipFlag ? `<br><b>Check the label price: priced to ZIP ${esc(o.zipFlag.quoted)}, but the address is ZIP ${esc(o.zipFlag.address)}.</b>` : ''}</dd><dt>Paid for shipping</dt><dd>${money(o.delivery.amount)}</dd><dt>Address</dt><dd style="white-space:pre-line">${esc(addr)}</dd><dt>Tracking</dt><dd>${esc(o.tracking || '–')}</dd>`
+        ${shipping(o) ? `${manyBoxes(o) ? `<dt>Boxes</dt><dd>${manyBoxes(o).map((b, i) => `<b>${i + 1}.</b> ${esc(b.name)} (${b.l}″ × ${b.w}″ × ${b.h}″), about ${Math.ceil(b.packedLb)} lb packed<div class="muted">${esc((b.contents || []).join(', '))}</div>`).join('')}</dd>` : `<dt>Box</dt><dd>${o.delivery.box ? `${esc(o.delivery.box.name)} (${o.delivery.box.l}″ × ${o.delivery.box.w}″${o.delivery.box.h ? ` × ${o.delivery.box.h}″` : ''})` : esc(o.delivery.label)}</dd><dt>Weight</dt><dd>About ${Math.max(1, Math.ceil((o.delivery.box && o.delivery.box.packedLb) || o.weightLb || 0))} lb${o.delivery.box && o.delivery.box.packedLb ? ' packed' : ''}</dd>`}<dt>Paid service</dt><dd>${o.delivery.live ? `${esc(o.delivery.live.label)}. EasyPost priced it at ${money(o.delivery.live.rate)} to ZIP ${esc(o.delivery.live.zip)}, plus ${money(o.delivery.live.packing)} packing.` : 'Flat box price'}${o.delivery.flatFallback ? '<br><b>Check the label price: EasyPost didn’t answer at checkout, so this was charged at the flat box price.</b>' : ''}${o.zipFlag ? `<br><b>Check the label price: priced to ZIP ${esc(o.zipFlag.quoted)}, but the address is ZIP ${esc(o.zipFlag.address)}.</b>` : ''}</dd><dt>Paid for shipping</dt><dd>${money(o.delivery.amount)}</dd><dt>Address</dt><dd style="white-space:pre-line">${esc(addr)}</dd><dt>Tracking</dt><dd>${esc(o.tracking || '–')}</dd>`
         : '<dt>Where</dt><dd>30 Crispell Lane, New Paltz</dd>'}
         <dt>Promised</dt><dd>${esc(o.lead ? o.lead.text : '')}</dd></dl></div>
       <div class="card"><h2 style="margin-top:0">Money</h2><dl class="kv"><dt>Parts</dt><dd class="mono">${money(o.subtotal)}</dd><dt>Paid in total</dt><dd class="mono">${money(o.paid ? o.paid.amount : 0)}</dd>${o.paid && o.paid.payment_intent ? `<dt>Stripe</dt><dd><a href="https://dashboard.stripe.com/payments/${esc(o.paid.payment_intent)}">Payment and refunds</a></dd>` : ''}</dl></div>
@@ -241,7 +242,7 @@ async function saveOrderForm(request, env, o) {
   const st = String(form.get('status') || o.status);
   if (STATUS[st] && st !== before) { o.status = st; o.log.push({ at: new Date().toISOString(), text: `Status: ${STATUS[st]}` }); }
   else advance(o);
-  if (form.has('tracking')) { const t = String(form.get('tracking')).trim().slice(0, 80); if (t !== (o.tracking || '')) { o.tracking = t; if (t) o.log.push({ at: new Date().toISOString(), text: `Tracking: ${t}` }); } }
+  if (form.has('tracking')) { const t = String(form.get('tracking')).trim().slice(0, 300); if (t !== (o.tracking || '')) { o.tracking = t; if (t) o.log.push({ at: new Date().toISOString(), text: `Tracking: ${t}` }); } }
   o.shopnote = String(form.get('shopnote') || '').slice(0, 4000);
   await saveOrder(env, o);
 }
@@ -1034,7 +1035,7 @@ export async function admin(request, env, url) {
     if (!o) return html(shell('Not found', '<div class="card">No order with that number.</div>'), 404);
     // Shipping labels from EasyPost (worker/labels.js).
     if (m[2] === '/label' && request.method === 'POST') { const msg = await labelPost(request, env, url, o); await saveOrder(env, o); return redirect(`/admin/order/${o.ref}?msg=${encodeURIComponent(msg)}#label`); }
-    if (m[2] === '/label/print') { const page = printPage(o); return page ? html(page) : redirect(`/admin/order/${o.ref}#label`); }
+    if (m[2] === '/label/print') { const page = printPage(o, url.searchParams.get('box')); return page ? html(page) : redirect(`/admin/order/${o.ref}#label`); }
     if (m[2]) return html(shell('Not found', '<div class="card">Page not found.</div>'), 404);
     if (request.method === 'POST') { await saveOrderForm(request, env, o); await refreshStock(env); return redirect(`/admin/order/${o.ref}?saved=1`); }
     return html(await orderPage(env, o, site, url.searchParams.has('saved') ? 'Saved.' : (url.searchParams.get('msg') || '').slice(0, 300), labelCard(o, env, url)));

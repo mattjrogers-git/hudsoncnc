@@ -459,15 +459,17 @@ function holesFit(it) {
   return true;
 }
 
-// Pickup is always offered. Shipping is offered only when enabled and when every part fits flat in
-// one of the boxes below (the smallest box that fits is used), up to maxLb. No local delivery online.
+// Pickup is always offered. Shipping is offered only when enabled and when every part fits flat in one of the boxes below.
+// The smallest box that fits is used; an order too heavy or too deep for one box goes in several (Matt, 2026-12-22), each up
+// to maxLb packed, at most maxBoxes. A file priced as one layout ships as its separate parts. No local delivery online.
 export const SHIPPING = {
   pickup:   { label: 'Pickup at the shop, 30 Crispell Lane, New Paltz', amount: 0 },
   ups: {
     enabled: true,           // set to false to offer only pickup
     label: 'Shipping',
     perLb: 0.6,              // flat rates only: per pound on top of the box price
-    maxLb: 50,
+    maxLb: 49,               // heaviest box, packed (Matt, 2026-12-22)
+    maxBoxes: 6,             // more than this is quoted as freight
     // Four box sizes. Each holds parts up to l x w lying flat, h deep. The smallest box that fits is used.
     //   h, tareLb: inside depth and the weight of the box and packing, for live label prices (Matt, 2026-12-15)
     //   packing:   added to the live label price for the box and packing (Matt, 2026-12-15)
@@ -476,7 +478,7 @@ export const SHIPPING = {
       { name: 'Mailer', l: 12, w: 9, h: 1, tareLb: 0.25, packing: 2, price: 9, maxLb: 5 },         // padded flat mailer
       { name: 'Small box', l: 18, w: 12, h: 4, tareLb: 1, packing: 4, price: 15, maxLb: 20 },
       { name: 'Medium box', l: 24, w: 24, h: 4, tareLb: 2, packing: 6, price: 26, maxLb: 40 },
-      { name: 'Large box', l: 36, w: 24, h: 4, tareLb: 3, packing: 10, price: 42, maxLb: 50 },
+      { name: 'Large box', l: 36, w: 24, h: 4, tareLb: 3, packing: 10, price: 42, maxLb: 46 },
     ],
     days: [2, 5],            // transit days for flat rates, added to the lead time ("then 2–5 days to ship")
   },
@@ -581,8 +583,10 @@ export function normalize(raw) {
     // rev 2: the drawing's layer names were read, and part is which of the file's separate parts this is (splitParts in drawing.js).
     const rev = r.rev === 2 ? { rev: 2 } : {}, part = Math.floor(num(r.part)), parts = Math.floor(num(r.parts));
     if (rev.rev && part >= 0 && parts > part && parts <= 400) Object.assign(rev, { part, parts });
+    // A file priced as one layout: its separate parts, so they can be packed (the server measures them again from the file).
+    const pieces = rev.rev && rev.part === undefined && Array.isArray(r.pieces) ? r.pieces.slice(0, 400).map((p) => ({ n: Math.max(1, Math.floor(num(p && p.n)) || 1), w: round2(num(p && p.w)), h: round2(num(p && p.h)) })).filter((p) => p.w > 0 && p.h > 0) : [];
     if (r.tooMany) errors.push('This drawing has too many different pocketed or engraved shapes to price online. Send it for a quote.');
-    return { ok: errors.length === 0, errors, item: { ...base, fileId, fileName, units, ...rev, width, height, cutLength, pierces, insideRadius, groups, ops } };
+    return { ok: errors.length === 0, errors, item: { ...base, fileId, fileName, units, ...rev, width, height, cutLength, pierces, insideRadius, groups, ops, ...(pieces.length ? { pieces } : {}) } };
   }
 
   const shape = SHAPES[r.shape] ? r.shape : 'rect';
@@ -828,8 +832,67 @@ export function pickBox(lines) {
   const ups = SHIPPING.ups;
   const weight = lines.reduce((s, l) => s + l.weightLb, 0);
   if (!lines.length || weight > ups.maxLb) return null;
-  const box = ups.boxes.find((b) => weight <= (b.maxLb || ups.maxLb) && lines.every((l) => { const [pw, ph] = l.item.blank ? blankDims(l.item.blank) : [l.item.width, l.item.height]; return Math.max(pw, ph) <= b.l && Math.min(pw, ph) <= b.w; }));
+  const box = ups.boxes.find((b) => weight <= Math.min(b.maxLb || Infinity, ups.maxLb - (b.tareLb || 0)) && lines.every((l) => { const [pw, ph] = l.item.blank ? blankDims(l.item.blank) : [l.item.width, l.item.height]; return Math.max(pw, ph) <= b.l && Math.min(pw, ph) <= b.w; }));
   return box ? { ...box, packedLb: round2(weight + (box.tareLb || 0)), amount: round2(box.price + ups.perLb * Math.ceil(weight)) } : null;
+}
+
+// The pieces that go in the box for one order line: { w, h, t, lb, n }, in inches and pounds. A file priced as one layout is
+// packed as its separate parts (item.pieces).
+function linePieces(l) {
+  const it = l.item, t = actualThickness(it.material, it.thickness);
+  if (it.pieces) { const lb = MATERIALS[it.material].thicknesses[it.thickness].lbPerSqFt; return it.pieces.map((p) => ({ w: p.w, h: p.h, t, lb: p.w * p.h / 144 * lb, n: p.n * it.qty })); }
+  const [w, h] = it.blank ? blankDims(it.blank) : [it.width, it.height];
+  return [{ w, h, t, lb: l.weightLb / it.qty, n: it.qty }];
+}
+// Pack pieces flat, in layers, into as many boxes of one size as it takes: biggest first, each into the first box with room.
+// A layer is as deep as its thickest piece, and its pieces sit in rows. Null when a piece doesn't fit or it takes over max boxes.
+function packInto(box, pieces, max) {
+  const lbMax = Math.min(box.maxLb || Infinity, SHIPPING.ups.maxLb - (box.tareLb || 0)), e = 1e-6, bins = [];
+  const inLayer = (y, p) => {
+    for (const [a, b] of [[p.w, p.h], [p.h, p.w]]) {
+      const row = y.rows.find((r) => r.x + a <= box.l + e && b <= r.d + e);
+      if (row) { row.x += a; return true; }
+      if (a <= box.l + e && y.used + b <= box.w + e) { y.rows.push({ x: a, d: b }); y.used += b; return true; }
+    }
+    return false;
+  };
+  const place = (bin, p) => {
+    if (bin.lb + p.lb > lbMax + e) return false;
+    if (!bin.layers.some((y) => p.t <= y.t + e && inLayer(y, p))) {
+      const y = { t: p.t, rows: [], used: 0 };
+      if (bin.z + p.t > box.h + e || !inLayer(y, p)) return false;
+      bin.layers.push(y); bin.z += p.t;
+    }
+    bin.lb += p.lb; bin.pieces.push(p);
+    return true;
+  };
+  for (const p of pieces) {
+    if (bins.some((b) => place(b, p))) continue;
+    const bin = { lb: 0, z: 0, layers: [], pieces: [] };
+    if (bins.length >= max || !place(bin, p)) return null;
+    bins.push(bin);
+  }
+  return bins;
+}
+// The boxes an order ships in, or null when it can't ship. One box when it fits (pickBox), else several.
+export function pickBoxes(lines) {
+  const one = pickBox(lines);
+  if (one) return [one];
+  const ups = SHIPPING.ups, groups = lines.flatMap(linePieces);
+  if (!groups.length || groups.reduce((t, p) => t + p.lb * p.n, 0) > ups.maxLb * ups.maxBoxes || groups.reduce((t, p) => t + p.n, 0) > 3000) return null;
+  const pieces = groups.flatMap((p) => Array.from({ length: p.n }, () => p)).sort((a, b) => b.w * b.h - a.w * a.h || b.t - a.t);
+  let best = null;
+  for (const b of ups.boxes) {
+    const bins = packInto(b, pieces, ups.maxBoxes);
+    if (bins && (!best || bins.length < best.bins.length)) best = { b, bins };   // boxes are listed smallest first
+  }
+  if (!best) return null;
+  return best.bins.map((bin) => {
+    const box = ups.boxes.find((b) => packInto(b, bin.pieces, 1)) || best.b;   // the last box is often lighter: use a smaller one
+    const has = new Map();
+    for (const p of bin.pieces) { const k = `${fmtIn(p.w)} × ${fmtIn(p.h)} × ${fmtIn(p.t)}`; has.set(k, (has.get(k) || 0) + 1); }
+    return { ...box, packedLb: round2(bin.lb + (box.tareLb || 0)), amount: round2(box.price + ups.perLb * Math.ceil(bin.lb)), contents: [...has].map(([k, n]) => `${n} of ${k}`) };
+  });
 }
 
 // From EasyPost's rates for one box, the cheapest of SHIPPING.live.services, plus the box's packing amount.
@@ -849,13 +912,29 @@ export function pickRate(rates, box) {
   return { ...best, packing, amount: round2(best.rate + packing) };
 }
 
+// The same for an order in several boxes: one service for all of them, whichever is cheapest in total. list has each box's rates.
+export function pickRates(list, boxes) {
+  if (boxes.length === 1) return pickRate(list[0], boxes[0]);
+  let best = null;
+  for (const svc of SHIPPING.live.services) {
+    const each = list.map((rates) => pickRate((Array.isArray(rates) ? rates : []).filter((r) => r && r.service === svc.service && String(r.carrier || '').toUpperCase().startsWith(svc.carrier.toUpperCase())), null));
+    if (!each.length || each.some((q) => !q)) continue;
+    const rate = round2(each.reduce((t, q) => t + q.rate, 0));
+    if (!best || rate < best.rate) best = { carrier: svc.carrier, service: svc.service, label: svc.label, rate, rates: each.map((q) => q.rate), deliveryDays: each.some((q) => !q.deliveryDays) ? null : Math.max(...each.map((q) => q.deliveryDays)) };
+  }
+  if (!best) return null;
+  const packing = round2(boxes.reduce((t, b) => t + (b.packing || 0), 0));
+  return { ...best, packing, amount: round2(best.rate + packing) };
+}
+const boxWords = (boxes) => (boxes.length > 1 ? `${boxes.length} boxes` : boxes[0].name.toLowerCase());
+
 // Swap the flat shipping rate in a priced cart for a live quote from pickRate (plus zip). Returns the cart.
 export function withLiveRate(cart, q) {
   const i = cart.shipping.findIndex((s) => s.id === 'ups');
   if (i < 0 || !q || !(q.amount > 0)) return cart;
   const s = cart.shipping[i], d = q.deliveryDays;
-  cart.shipping[i] = { ...s, label: `${q.label} (${s.box.name.toLowerCase()})`, amount: q.amount,
-    live: { carrier: q.carrier, service: q.service, label: q.label, rate: q.rate, packing: q.packing, zip: q.zip || '' },
+  cart.shipping[i] = { ...s, label: `${q.label} (${boxWords(s.boxes)})`, amount: q.amount,
+    live: { carrier: q.carrier, service: q.service, label: q.label, rate: q.rate, ...(q.rates ? { rates: q.rates } : {}), packing: q.packing, zip: q.zip || '' },
     days: d ? [cart.lead.days[0] + d, cart.lead.days[1] + d] : s.days };
   return cart;
 }
@@ -905,8 +984,10 @@ export function priceCart(rawItems) {
   const shipping = [
     { id: 'pickup', label: SHIPPING.pickup.label, amount: 0, days: lead.days },
   ];
-  const box = SHIPPING.ups.enabled ? pickBox(lines) : null;
-  if (box) shipping.push({ id: 'ups', label: `${SHIPPING.ups.label} (${box.name.toLowerCase()})`, amount: box.amount, box: { name: box.name, l: box.l, w: box.w, h: box.h, packedLb: box.packedLb, packing: box.packing }, days: [lead.days[0] + SHIPPING.ups.days[0], lead.days[1] + SHIPPING.ups.days[1]] });
+  // box is the first box, boxes all of them (each with its contents when there are several).
+  const picked = SHIPPING.ups.enabled ? pickBoxes(lines) : null;
+  const boxes = picked && picked.map((b) => ({ name: b.name, l: b.l, w: b.w, h: b.h, packedLb: b.packedLb, packing: b.packing, ...(picked.length > 1 ? { contents: b.contents } : {}) }));
+  if (boxes) shipping.push({ id: 'ups', label: `${SHIPPING.ups.label} (${boxWords(boxes)})`, amount: round2(picked.reduce((t, b) => t + b.amount, 0)), box: boxes[0], boxes, days: [lead.days[0] + SHIPPING.ups.days[0], lead.days[1] + SHIPPING.ups.days[1]] });
   return { lines, errors, subtotal, weightLb: round2(weight), lead, shipping, upsEnabled: SHIPPING.ups.enabled, partsTotal, drawings, drawingFee, setupFee, minimumCharge, minimumKind, signTotal, belowMinimum: false };
 }
 
@@ -993,11 +1074,12 @@ export function pricingFields() {
   add(g6, 'SHIPPING/ups/enabled', 'Offer shipping', 'bool', 'matt', 'Off = pickup only.');
   add(g6, 'SHIPPING/live/enabled', 'Live label prices from EasyPost', 'bool', 'matt', 'Cheaper of UPS Ground and USPS Ground Advantage to the customer’s ZIP, plus packing. Needs the EASYPOST_API_KEY secret. Off = the flat box prices below.');
   add(g6, 'SHIPPING/ups/perLb', 'Flat rates: per pound, on top of the box', 'money', 'claude');
-  add(g6, 'SHIPPING/ups/maxLb', 'Heaviest order we ship (lb)', 'num', 'claude');
+  add(g6, 'SHIPPING/ups/maxLb', 'Heaviest box, packed (lb)', 'num', 'matt', 'A heavier order goes in several boxes.');
+  add(g6, 'SHIPPING/ups/maxBoxes', 'Most boxes per order', 'int', 'claude', 'More than this is pickup only online, or quoted as freight.');
   SHIPPING.ups.boxes.forEach((b, i) => {
     add(g6, `SHIPPING/ups/boxes/${i}/packing`, `${b.name}: packing on top of the live label price`, 'money', 'matt');
     add(g6, `SHIPPING/ups/boxes/${i}/price`, `${b.name} (${b.l}″ × ${b.w}″): flat rate`, 'money', 'claude', 'Used when live prices are off or EasyPost doesn’t answer.');
-    add(g6, `SHIPPING/ups/boxes/${i}/maxLb`, `${b.name}: up to (lb)`, 'num', 'claude');
+    add(g6, `SHIPPING/ups/boxes/${i}/maxLb`, `${b.name}: up to (lb of parts)`, 'num', 'claude');
     add(g6, `SHIPPING/ups/boxes/${i}/h`, `${b.name}: depth (inches)`, 'num', 'matt', 'For live prices.');
     add(g6, `SHIPPING/ups/boxes/${i}/tareLb`, `${b.name}: box and packing weight (lb)`, 'num', 'matt', 'Added to the parts’ weight for live prices.');
   });

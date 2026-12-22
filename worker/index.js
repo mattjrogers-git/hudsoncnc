@@ -14,10 +14,11 @@
 // Setup is in worker/README.md.
 import { EmailMessage } from 'cloudflare:email';
 import { SIGN, priceCart, withLiveRate, SHOP, MATERIALS, LEAD, fmtBit } from '../shop/pricing.js';
-import { parseDrawing, measure, measureItem, splitParts, withCarve } from '../shop/drawing.js';
+import { parseDrawing, measure, measureItem, splitParts, piecesOf, withCarve } from '../shop/drawing.js';
 import { admin, refreshStock } from './admin.js';
 import { usePricing, publicSettings } from './settings.js';
 import { liveOn, cleanZip, quoteRate } from './shiprate.js';
+import { manyBoxes } from './labels.js';
 import { putDrawing, safeName } from './uploads.js';
 import { getQuote } from './quotes.js';
 import { preflight, checkShapes, UPLOAD_LIMITS } from './drawing-guard.js';
@@ -106,16 +107,17 @@ async function remeasure(items, env) {
       drawings.set(raw.fileId, d);
     }
     let m;
+    const splitOf = () => { const key = `${raw.fileId} ${raw.units}`; if (!splits.has(key)) splits.set(key, splitParts(d.drawing, raw.units) || []); return splits.get(key); };
+    delete raw.pieces;
     if (raw.part !== undefined) {
-      const key = `${raw.fileId} ${raw.units}`;
-      if (!splits.has(key)) splits.set(key, splitParts(d.drawing, raw.units) || []);
-      const split = splits.get(key);
+      const split = splitOf();
       if (!Number.isInteger(raw.part) || raw.parts !== split.length || !split[raw.part]) throw new Error('missing_part');
       m = split[raw.part].m;
     } else {
       const key = `${raw.fileId} ${raw.units} ${raw.rev}`;
       if (!sizes.has(key)) sizes.set(key, measureItem(d.drawing, raw));
       m = sizes.get(key);
+      if (raw.rev === 2 && splitOf().length) raw.pieces = piecesOf(splitOf());   // priced as one layout, packed as its parts
     }
     out.push({ ...raw, fileName: d.name, width: m.width, height: m.height, cutLength: m.cutLength, pierces: m.pierces, insideRadius: m.insideRadius, groups: withCarve(m, raw.ops), tooMany: !!m.tooMany });
   }
@@ -133,7 +135,7 @@ async function tooFast(limiter, request) {
 const orderNumber = (ref) => `HV-${new Date().toISOString().slice(2, 10).replace(/-/g, '')}-${ref.slice(0, 4).toUpperCase()}`;
 
 // ---------- live shipping price ----------
-// The cart sends its parts and the customer's ZIP. The answer is the live price for the box these parts go in,
+// The cart sends its parts and the customer's ZIP. The answer is the live price for the box or boxes these parts go in,
 // or { ok: false } (no box fits) or { ok: false, fallback } (EasyPost didn't answer: the flat box price stands).
 async function shipRate(request, env) {
   let body;
@@ -146,10 +148,10 @@ async function shipRate(request, env) {
   const ups = cart.shipping.find((s) => s.id === 'ups');
   if (!ups) return json({ ok: false });
   if (!liveOn(env)) return json({ ok: false, fallback: true, amount: ups.amount });
-  const q = await quoteRate(env, ups.box, zip);
+  const q = await quoteRate(env, ups.boxes, zip);
   if (!q) return json({ ok: false, fallback: true, amount: ups.amount });
   const way = withLiveRate(cart, q).shipping.find((s) => s.id === 'ups');
-  return json({ ok: true, zip, box: ups.box, way: { label: way.label, amount: way.amount, days: way.days, live: way.live } });
+  return json({ ok: true, zip, box: ups.box, boxes: ups.boxes, way: { label: way.label, amount: way.amount, days: way.days, live: way.live } });
 }
 
 // ---------- checkout ----------
@@ -168,7 +170,7 @@ async function checkout(request, env, url) {
   let flatFallback = false;
   if (body && body.delivery === 'ups' && upsWay && liveOn(env)) {
     if (!zip) return json({ error: 'Enter your ZIP code to get a shipping price.' }, 400);
-    const q = await quoteRate(env, upsWay.box, zip);
+    const q = await quoteRate(env, upsWay.boxes, zip);
     if (q) withLiveRate(cart, q); else flatFallback = true;
   }
   const way = cart.shipping.find((s) => s.id === (body && body.delivery));
@@ -370,13 +372,14 @@ async function orderEmail(order, s, env, site) {
     }
     if (it.note) lines.push(`   Part note: ${it.note}`);
   }
+  const boxes = manyBoxes(order);
   const text = [
     `New paid order ${order.number || ''}: ${money(s.amount_total / 100)}`,
     `Order page: ${site}/admin/order/${order.ref}`,
     '',
     `Customer: ${c.name || ''}`, `Email: ${c.email || ''}`, `Phone: ${c.phone || ''}`,
     order.delivery.id === 'pickup' ? 'PICKUP at the shop' : `SHIP by ${order.delivery.live ? order.delivery.live.label : 'UPS'} (customer paid ${money(order.delivery.amount)})`,
-    order.delivery.box ? `Pack in: ${boxSize(order.delivery.box)}, about ${Math.max(1, Math.ceil(order.delivery.box.packedLb || order.weightLb || 0))} lb packed. ${order.delivery.live ? `Paid for ${order.delivery.live.label} (EasyPost priced it at ${money(order.delivery.live.rate)} to ZIP ${order.delivery.live.zip}, plus ${money(order.delivery.live.packing)} packing)` : 'Charged the flat box price'}. Buy the label on the order page (Shipping label) and print it on the 4×6 label printer.` : null,
+    order.delivery.box ? `Pack in${boxes ? ` ${boxes.length} boxes:\n${boxes.map((b, i) => `  Box ${i + 1}: ${boxSize(b)}, about ${Math.max(1, Math.ceil(b.packedLb))} lb packed: ${(b.contents || []).join(', ')}`).join('\n')}\n` : `: ${boxSize(order.delivery.box)}, about ${Math.max(1, Math.ceil(order.delivery.box.packedLb || order.weightLb || 0))} lb packed. `}${order.delivery.live ? `Paid for ${order.delivery.live.label} (EasyPost priced it at ${money(order.delivery.live.rate)} to ZIP ${order.delivery.live.zip}, plus ${money(order.delivery.live.packing)} packing)` : 'Charged the flat box price'}. Buy the label${boxes ? 's' : ''} on the order page (Shipping label${boxes ? 's' : ''}) and print ${boxes ? 'them' : 'it'} on the 4×6 label printer.` : null,
     order.delivery.flatFallback ? 'CHECK: EasyPost didn\'t answer at checkout, so shipping was charged at the flat box price. Check the label price before buying it.' : null,
     order.zipFlag ? `CHECK: shipping was priced to ZIP ${order.zipFlag.quoted}, but the address is ZIP ${order.zipFlag.address}. Check the label price before buying it.` : null,
     addr ? `Address:\n${addr}` : null,
