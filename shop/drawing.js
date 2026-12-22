@@ -510,7 +510,7 @@ export function measure(drawing, units, { rev = 1 } = {}) {
     seen.add(key); cs.push(c); ops.push(o);
   }
   const m = measureShapes(cs, ops, k);
-  return { ...m, duplicates: twice, skipped, noDepth: use.some((c) => c.mark && c.mark.k !== 'e' && c.mark.k !== 'skip' && c.mark.d == null), marked: m.fileOps.some((o) => o !== 't') };
+  return { ...m, duplicates: twice, skipped, marksDropped: !useMarks && use.some((c) => opOf(c) !== 't'), noDepth: use.some((c) => c.mark && c.mark.k !== 'e' && c.mark.k !== 'skip' && c.mark.d == null), marked: m.fileOps.some((o) => o !== 't') };
 }
 function measureShapes(cs, ops, k) {
   const all = bounds(cs);

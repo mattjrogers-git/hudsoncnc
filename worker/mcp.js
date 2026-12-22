@@ -10,8 +10,7 @@
 //   2026-07-28 (current): no handshake; every request names its version in params._meta and in headers; server/discover.
 //   2025-11-25 and older: initialize, notifications/*, ping.
 import * as P from '../shop/pricing.js';
-import { parseDrawing, measure, splitParts, partOps, withCarve, previewPath, autoUnitsLabel } from '../shop/drawing.js';
-import { parseRequest } from '../shop/describe.js';
+import { parseDrawing, measure, splitParts, partOps, withCarve, previewPath, autoUnitsLabel, readMark } from '../shop/drawing.js';
 import { promptText } from '../shop/ai-rules.js';
 import { putDrawing, safeName } from './uploads.js';
 import { saveQuote, loadQuote, isQuoteId, MAX_ITEMS, MAX_AGE_DAYS } from './quotes.js';
@@ -22,7 +21,7 @@ const LEGACY = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const SUPPORTED = [...MODERN, ...LEGACY];
 const MAX_BODY = 1.5 * 1024 * 1024, MAX_DRAWING = 1024 * 1024;
 const SERVER = { name: 'hudson-valley-cnc-pricing', title: 'Hudson Valley CNC pricing', version: '1.0.0' };
-const INSTRUCTIONS = 'Prices CNC router and laser cut parts from Hudson Valley CNC (hudsoncnc.com, New Paltz, NY). Use list_materials for material and thickness keys, and get_drawing_rules before making a cut file. price_drawing takes SVG or DXF text; price_simple_part takes a description of a plain shape. Give the customer the order_url: it opens the price page with these parts ready to add to their order, and they pay there. Prices are in US dollars, before tax and shipping.';
+const INSTRUCTIONS = 'Prices CNC router and laser cut parts from Hudson Valley CNC (hudsoncnc.com, New Paltz, NY). Use list_materials for material and thickness keys, and get_drawing_rules before making a cut file. price_drawing takes SVG or DXF text; price_simple_part takes the shape, size, and material of a plain part. Read the warnings in each answer to the customer. Give the customer the order_url: it opens the price page with these parts ready to add to their order, and they pay there. Prices are in US dollars, before tax and shipping.';
 const DISCLAIMER = 'The price is confirmed at checkout. We check that files can be cut, not that a design is strong or safe.';
 const CONTACT = 'https://hudsoncnc.com/contact';
 
@@ -149,7 +148,9 @@ async function one(msg, headers, env, site) {
       if (typeof name !== 'string' || !Object.hasOwn(RUN, name)) return rpcError(id, -32602, `Unknown tool: ${String(name).slice(0, 60)}`);
       const args = params.arguments === undefined || params.arguments === null ? {} : params.arguments;
       if (!isObj(args)) return rpcError(id, -32602, 'Invalid params: arguments must be an object.');
+      const odd = Object.keys(args).filter((k) => !Object.hasOwn(TOOLS.find((t) => t.name === name).inputSchema.properties, k));
       try {
+        if (odd.length) fail(`${name} doesn't take ${odd.slice(0, 5).map((k) => k.slice(0, 30)).join(', ')}. Its arguments are listed in tools/list. Ask the shop about anything it can't price: ${CONTACT}`);
         return ok(await RUN[name](args, env, site));
       } catch (e) {
         if (!(e instanceof Problem)) console.log('mcp tool', name, e && e.stack || e);
@@ -192,10 +193,24 @@ const TOOLS = [
       quote_id: QUOTE_ID,
     }, ['drawing', 'material', 'thickness'], false),
   tool('price_simple_part', 'Price a simple part',
-    'Price a plain shape from a description such as "10 rectangles 3 x 6 in 1/4 baltic birch with 2 holes at the top". Saves a quote on hudsoncnc.com and returns an order link. Nothing is ordered or paid.', {
-      request: str('Shape, size, quantity, material, thickness, and any holes, in plain English.'),
+    'Price one plain shape, cut through, with up to 4 round holes in set places. For anything else (other hole patterns, slots, pockets, engraving, text, odd shapes), make a drawing and use price_drawing. For several different parts, call once per part and pass the quote_id along. Saves a quote on hudsoncnc.com and returns an order link. Nothing is ordered or paid.', {
+      shape: str('The shape.', { enum: Object.keys(P.SHAPES) }),
+      width: { type: 'number', description: 'Width in inches. For a circle, the diameter.' },
+      height: { type: 'number', description: 'Height in inches. Not needed for a circle.' },
+      quantity: { type: 'integer', minimum: 1, description: 'How many. Default 1.' },
+      material: str('A material key from list_materials.'),
+      thickness: str('A thickness key from list_materials, or a label or nominal size such as "3/4" or "6 mm".'),
+      color: str('A color from list_materials, where a material has them.'),
+      edge: str('An edge finish from list_materials. Default cut.'),
+      machine: str('Default: the laser for acrylic it can cut, else the router.', { enum: ['router', 'laser'] }),
+      corner_radius: { type: 'number', description: 'Corner radius in inches, for the shape rounded.' },
+      sides: { type: 'integer', description: 'Sides of a polygon (3 to 12) or points of a star (4 to 12).' },
+      holes: str('Where the holes go: one in the center, one or two at the top, or four in the corners. Default none.', { enum: Object.keys(P.HOLE_LAYOUTS) }),
+      hole_size: { type: 'number', description: 'Hole diameter in inches.' },
+      hole_inset: { type: 'number', description: 'Distance in inches from the edges to the center of top or corner holes in a rectangle.' },
+      note: str('A note for the shop, up to 200 characters. Notes do not change the price.'),
       quote_id: QUOTE_ID,
-    }, ['request'], false),
+    }, ['shape', 'width', 'material', 'thickness'], false),
 ];
 
 const RUN = { get_drawing_rules: drawingRules, list_materials: listMaterials, price_drawing: priceDrawing, price_simple_part: priceSimple };
@@ -335,7 +350,24 @@ function layersSaid(m) {
   });
   const out = [...n].map(([what, k]) => `${s(k, 'shape')} ${what}`);
   if (m.skipped) out.push(`${s(m.skipped, 'line')} on note or no-cut layers left out`);
+  if (m.marksDropped) return [...out, 'Every shape is on a pocket or engraving layer, with no outline to cut out, so all of it is priced as cut through.'];
   return out.length ? out : ['No layer asks for pockets, engraving, or V-carving, so everything is cut through.'];
+}
+
+// A file that doesn't say its units is read by guessing, so the size it came out at is said first.
+function sizeWarning(drawing, units, whole) {
+  const g = drawing.unitsGuess;
+  if (units !== 'auto' || !['px96', 'pt72', 'unitless'].includes(g)) return [];
+  return [`This file doesn’t say its units, so the size is a guess: ${P.fmtIn(whole.width)} × ${P.fmtIn(whole.height)} overall. Check that with the customer. If it’s wrong, price it again with units set to in or mm.`];
+}
+// Names that sound like a pocket but that readMark (shop/drawing.js) can't read, like MILL_0.25.
+function depthNames(source, kind) {
+  const names = new Set();
+  if (kind === 'svg') for (const r of source.matchAll(/(?:\bid|inkscape:label|data-name)\s*=\s*["']([^"']{1,120})["']|<title[^>]*>([^<]{1,120})</gi)) names.add(r[1] || r[2]);
+  else for (const r of source.matchAll(/(?:^|\n)[ \t]*8[ \t]*\r?\n([^\r\n]{1,120})/g)) names.add(r[1].trim());
+  let n = 0;
+  for (const s of names) { if (++n > 2000) break; if (/(pocket|mill|deep|depth|recess|groove|dado)/i.test(s) && /\d/.test(s) && !readMark(s)) return true; }
+  return false;
 }
 
 async function priceDrawing(args, env, site) {
@@ -404,57 +436,58 @@ async function priceDrawing(args, env, site) {
   const items = chosen.map((n, i) => ({ ...n.item, fileId, preview: previewPath(apart ? split[i].m : whole, 600) }));
   return quoteResult(env, site, earlier, items, {
     read_from_file: [`Units: ${units === 'auto' ? autoUnitsLabel(drawing) : units === 'in' ? 'inches' : 'millimeters'}. Size of the whole drawing: ${P.fmtIn(whole.width)} × ${P.fmtIn(whole.height)}.`, ...layersSaid(whole)],
-    warnings: [...extra, ...drawingWarnings(drawing, whole)],
+    warnings: [...sizeWarning(drawing, units, whole), ...(depthNames(source, kind) ? ['A layer or shape name in this file looks like it asks for a pocket, but not in a way we read, so it is priced as cut through. Name it like POCKET_0.250 (inches) or POCKET_6mm and price it again.'] : []), ...(whole.marksDropped ? ['Every shape is on a pocket or engraving layer, so we priced them all as cut through. Put the part’s outline on a layer of its own and price it again.'] : []), ...extra, ...drawingWarnings(drawing, whole)],
   });
 }
 
 // ---------- price a simple part ----------
+// Every choice is its own argument, so nothing in a sentence can be missed or misread: a value we can't use is an error.
+function inches(args, key, required = false) {
+  const v = args[key];
+  if (v === undefined || v === null || v === '') { if (required) fail(`Give the ${key} in inches.`); return 0; }
+  const n = typeof v === 'number' ? v : typeof v === 'string' ? inchNumber(plain(v).replace(/"$/, '')) : NaN;
+  if (!(n > 0 && n < 1000)) fail(`The ${key} must be a size in inches, like 3.5.`);
+  return Math.round(n * 1000) / 1000;
+}
 async function priceSimple(args, env, site) {
   needFiles(env);
-  const request = text(args, 'request', 300, true).trim();
-  const { found, missing } = parseRequest(request, P.MATERIALS);
-  if (/(?<![\d./])(?:0|-\s*\d+)\s*(?:pieces?|pcs|parts?|rectangles?|squares?|circles?|of them)\b|\b(?:qty|quantity)\s*(?:of|:)?\s*(?:0\b|-)/i.test(request)) fail('The quantity must be a whole number, 1 or more.');
-
-  // The page's defaults: Baltic birch 1/4″, the router (the laser for acrylic), one rectangle with no holes.
-  const assumed = [];
-  let mk = found.material;
-  if (mk) materialOf(mk);
-  else {
-    mk = P.shown(P.MATERIALS['baltic-birch']) ? 'baltic-birch' : offered().find(([, x]) => !x.sign)[0];
-    assumed.push(`No material we know was named, so this is priced in ${P.MATERIALS[mk].name}. Name another to change it.`);
-  }
-  const m = P.MATERIALS[mk];
-  const keys = P.shownThicknesses(m).map(([k]) => k);
-  let thickness = found.thickness;
-  if (!thickness && found.thicknessAsked) {
-    thickness = keys.find((k) => Math.abs(k - found.thicknessAsked) < 0.06);
-    if (!thickness) fail(`${m.short} doesn't come in that thickness online. Choose one of: ${keys.map((k) => m.thicknesses[k].label).join(', ')}.`);
-  }
-  // A thickness the typed-request reader couldn't use (over 1 1/2″, say) is not quietly swapped for the default.
-  if (!thickness && /\bthick(ness)?\b/i.test(request)) fail(`We couldn't match that thickness. ${m.short} comes in: ${keys.map((k) => m.thicknesses[k].label).join(', ')}.`);
-  if (!thickness) {
-    thickness = keys.includes('0.25') ? '0.25' : keys[Math.min(1, keys.length - 1)];
-    assumed.push(`No thickness was named, so this is priced at ${m.thicknesses[thickness].label}.`);
-  }
-  const need = missing.filter((x) => !(x.includes("isn't a thickness") && thickness));
-  if (need.length) fail(`To price this we still need ${need.join('; ')}.`);
-  if (!(found.width > 0)) fail('To price this we still need a size, like 3 x 6 or a 4" circle.');
-
+  const [mk, m] = materialOf(text(args, 'material', 60, true));
+  const thickness = thicknessOf(mk, m, typeof args.thickness === 'number' ? String(args.thickness) : text(args, 'thickness', 60, true));
   const th = m.thicknesses[thickness];
-  let machine = found.process || defaultMachine(m, th);
-  if (machine === 'laser' && !th.laser) { machine = 'router'; assumed.push(`The laser can't cut ${th.label} ${m.short}, so this is priced on the router.`); }
-  if (machine === 'router' && th.laserOnly) { machine = 'laser'; assumed.push(`${th.label} ${m.short} is cut on the laser only, so this is priced on the laser.`); }
-  const to3 = (n) => (n > 0 ? +n.toFixed(3) : n);
+  if (!text(args, 'shape', 60)) fail(`Give the shape: ${Object.keys(P.SHAPES).join(', ')}. For any other shape, make a drawing and use price_drawing.`);
+  const shape = choice(args, 'shape', Object.keys(P.SHAPES), '');
+  const width = inches(args, 'width', true), height = inches(args, 'height', shape !== 'circle') || width;
+  if (shape === 'circle' && Math.abs(height - width) > 0.001) fail('A circle has one size: give the diameter as the width. For a longer one, use the shape oval.');
+  const machine = choice(args, 'machine', ['router', 'laser'], defaultMachine(m, th));
+  if (machine === 'laser' && !th.laser) fail(`The laser can't cut ${th.label} ${m.short}. Use the router.`);
+  if (machine === 'router' && th.laserOnly) fail(`${th.label} ${m.short} is cut on the laser only.`);
+  const edge = choice(args, 'edge', m.edges, m.edges[0]);
+  const color = choice(args, 'color', m.colors || [], m.colors ? m.colors[0] : '');
+  const radius = inches(args, 'corner_radius'), holeSize = inches(args, 'hole_size'), holeInset = inches(args, 'hole_inset');
+  const holes = choice(args, 'holes', Object.keys(P.HOLE_LAYOUTS), 'none');
+  if (radius && shape !== 'rounded') fail('A corner radius goes with the shape rounded.');
+  if (shape === 'rounded' && !radius) fail('Give the corner_radius in inches.');
+  if (radius > Math.min(width, height) / 2 + 1e-6) fail('That corner radius is more than half the part. Use a smaller one, or the shape oval or circle.');
+  if (holes === 'none' && (holeSize || holeInset)) fail(`Say where the holes go: ${Object.keys(P.HOLE_LAYOUTS).filter((k) => k !== 'none').join(', ')}.`);
+  if (holes !== 'none' && !holeSize) fail('Give the hole_size (diameter) in inches.');
+  if (holeInset && (!P.INSET_SHAPES.includes(shape) || holes === 'center')) fail('hole_inset is only for top or corner holes in a rectangle. Leave it out, or use price_drawing.');
+  let sides = 0;
+  if (P.SIDES[shape]) {
+    const [a, b] = P.SIDES[shape];
+    sides = typeof args.sides === 'number' ? args.sides : 0;
+    if (!(Number.isInteger(sides) && sides >= a && sides <= b)) fail(`Give the number of ${shape === 'star' ? 'points' : 'sides'} as sides, ${a} to ${b}.`);
+  } else if (args.sides) fail('sides is only for the shapes polygon and star.');
   const n = P.normalize({
-    kind: 'shape', material: mk, thickness, process: machine, edge: m.edges[0], color: m.colors ? m.colors[0] : '', qty: quantityOf(found.qty), note: '', tight: false,
-    shape: found.shape || 'rect', width: to3(found.width), height: to3(found.height || found.width), radius: found.radius || 0.5, sides: found.sides || 6,
-    holes: found.holes || 'none', holeSize: found.holeSize ? +found.holeSize : 0.1875, holeInset: found.holeInset || 0,
+    kind: 'shape', material: mk, thickness, process: machine, edge, color, qty: quantityOf(args.quantity), note: text(args, 'note', 200).trim(), tight: false,
+    shape, width, height, radius: radius || 0.5, sides: sides || 6, holes, holeSize: holeSize || 0.1875, holeInset,
   });
   if (!n.ok) fail(`${n.errors.join(' ')} Questions: ${CONTACT}`);
   if (blocked(n.item)) fail('That material and thickness is out of stock for parts this size. Pick another, or ask the shop for a quote.');
   const earlier = await earlierItems(env, args);
   if (earlier.length + 1 > MAX_ITEMS) tooMany();
-  return quoteResult(env, site, earlier, [n.item], { read_from_file: [], warnings: assumed });
+  const warnings = [];
+  if (m.colors && m.colors.length > 1 && !args.color) warnings.push(`No color was given, so this is priced in ${color}. Others: ${m.colors.filter((c) => c !== color).join(', ')}.`);
+  return quoteResult(env, site, earlier, [n.item], { read_from_file: [], warnings });
 }
 
 // ---------- the answer ----------

@@ -493,9 +493,9 @@ const num = (v) => (typeof v === 'number' ? v : parseFloat(v));
 export function normalize(raw) {
   const errors = [];
   const r = raw || {};
-  const mat = MATERIALS[r.material];
+  const mat = Object.hasOwn(MATERIALS, String(r.material)) ? MATERIALS[r.material] : null;
   if (!mat || mat.hidden) return { ok: false, errors: ['Pick a material.'] };
-  const th = mat.thicknesses[r.thickness];
+  const th = Object.hasOwn(mat.thicknesses, String(r.thickness)) ? mat.thicknesses[r.thickness] : null;
   if (!th || th.hidden) return { ok: false, errors: ['Pick a thickness.'] };
   const kind = r.kind === 'file' ? 'file' : 'shape';
   const color = mat.colors ? (mat.colors.includes(r.color) ? r.color : mat.colors[0]) : '';
@@ -503,7 +503,7 @@ export function normalize(raw) {
   let qty = Math.floor(num(r.qty));
   if (!(qty >= 1)) qty = 1;
   if (qty > SHOP.maxQty) errors.push(`For more than ${SHOP.maxQty} pieces, ask for a quote.`);
-  const note = typeof r.note === 'string' ? r.note.slice(0, 200) : '';
+  const note = typeof r.note === 'string' ? r.note.replace(/\s+/g, ' ').slice(0, 200) : '';
   const process = th.laserOnly || (r.process === 'laser' && th.laser) ? 'laser' : 'router';   // laserOnly: 1/8″ birch
   const tight = process === 'router' && (r.tight === true || r.tight === 'true');
   const base = { kind, material: r.material, thickness: r.thickness, process, color, edge, qty, note, ...(tight ? { tight } : {}) };

@@ -14,12 +14,13 @@
 // Setup is in worker/README.md.
 import { EmailMessage } from 'cloudflare:email';
 import { SIGN, priceCart, withLiveRate, SHOP, MATERIALS, LEAD, fmtBit } from '../shop/pricing.js';
-import { parseDrawing, measure, measureItem, withCarve } from '../shop/drawing.js';
+import { parseDrawing, measure, measureItem, splitParts, withCarve } from '../shop/drawing.js';
 import { admin, refreshStock } from './admin.js';
 import { usePricing, publicSettings } from './settings.js';
 import { liveOn, cleanZip, quoteRate } from './shiprate.js';
 import { putDrawing, safeName } from './uploads.js';
 import { getQuote } from './quotes.js';
+import { preflight, checkShapes, UPLOAD_LIMITS } from './drawing-guard.js';
 import { mcp, mcpOn } from './mcp.js';
 
 const MAX_UPLOAD = 5 * 1024 * 1024;
@@ -33,6 +34,8 @@ export default {
     try {
       // Prices changed on the admin page apply to everything below (quote page, checkout, and the batch pages).
       if (p.startsWith('/api/') || p === '/admin' || p.startsWith('/admin/') || (p === '/mcp' && mcpOn(env))) await usePricing(env).catch((e) => console.log('pricing settings', e && e.message));
+      const limiter = request.method !== 'POST' ? null : p === '/mcp' ? env.MCP_LIMIT : ['/api/upload', '/api/ship-rate', '/api/checkout'].includes(p) ? env.ORDER_LIMIT : null;
+      if (await tooFast(limiter, request)) return json({ error: 'Too many requests. Wait a minute and try again.' }, 429);
       if (p === '/mcp') return await mcp(request, env, siteUrl(env, url));
       if (p.startsWith('/api/quote/') && request.method === 'GET') return await getQuote(env, p.slice('/api/quote/'.length));
       if (p === '/api/pricing' && request.method === 'GET') return new Response(JSON.stringify({ ...publicSettings(await usePricing(env)), liveShipping: liveOn(env) }), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
@@ -58,33 +61,69 @@ const siteUrl = (env, url) => (url.hostname.endsWith('.workers.dev') || !env.SIT
 // ---------- uploads ----------
 async function upload(request, env) {
   if (!env.FILES) return json({ error: 'not_configured' }, 503);
-  const name = safeName(decodeURIComponent(request.headers.get('x-file-name') || 'drawing'));
+  let given = request.headers.get('x-file-name') || 'drawing';
+  try { given = decodeURIComponent(given); } catch { /* a stray % sign: use it as sent */ }
+  const name = safeName(given);
   const ext = (name.split('.').pop() || '').toLowerCase();
   if (!['svg', 'dxf'].includes(ext)) return json({ error: 'Upload an SVG or DXF file.' }, 400);
   const len = +request.headers.get('content-length') || 0;
   if (len > MAX_UPLOAD) return json({ error: 'Files up to 5 MB, please.' }, 413);
   const text = await request.text();
   if (text.length > MAX_UPLOAD) return json({ error: 'Files up to 5 MB, please.' }, 413);
-  let m;
-  try { m = measure(parseDrawing(text, name), 'auto'); } catch { return json({ error: 'We could not read this file. Save it as SVG or DXF and try again.' }, 400); }
+  const bad = preflight(text, ext === 'svg' || /^\s*(<\?xml|<svg|<!DOCTYPE svg)/i.test(text) ? 'svg' : 'dxf', UPLOAD_LIMITS);
+  if (bad) return json({ error: bad }, 400);
+  let m, drawing;
+  try { drawing = parseDrawing(text, name); } catch { return json({ error: 'We could not read this file. Save it as SVG or DXF and try again.' }, 400); }
+  const big = checkShapes(drawing, false, UPLOAD_LIMITS);
+  if (big) return json({ error: big }, 400);
+  try { m = measure(drawing, 'auto'); } catch { return json({ error: 'We could not read this file. Save it as SVG or DXF and try again.' }, 400); }
   if (!m.contours.length) return json({ error: 'We could not find any cut lines in this file.' }, 400);
   return json({ id: await putDrawing(env, text, name, ext) });
 }
 
 // Re-measure uploaded drawings from the stored file, so sizes and cut lengths can't be edited in the browser.
+const MAX_ORDER = 25;
+class BadOrder extends Error {}
 async function remeasure(items, env) {
-  const out = [];
-  for (const raw of Array.isArray(items) ? items.slice(0, 25) : []) {
-    if (raw && raw.kind === 'file') {
-      if (!raw.fileId || !env.FILES) throw new Error('missing_file');
+  const out = [], drawings = new Map(), splits = new Map(), sizes = new Map();
+  if (Array.isArray(items) && items.length > MAX_ORDER) throw new BadOrder(`An order holds up to ${MAX_ORDER} different parts. Split it into two orders.`);
+  for (const given of Array.isArray(items) ? items : []) {
+    if (!given || given.kind !== 'file') { out.push(given); continue; }
+    if (typeof given.fileId !== 'string' || !given.fileId || !env.FILES) throw new Error('missing_file');
+    // What is priced has to be what gets cut: the batch pages read units, rev, part, and parts back from the saved order,
+    // so they're made plain here, and a part has to match the file it says it's from.
+    const raw = { ...given, units: ['in', 'mm', 'cm', 'ft', 'm', 'px96', 'pt72'].includes(given.units) ? given.units : 'auto', rev: given.rev === 2 ? 2 : undefined };
+    if (raw.rev !== 2 || raw.part === undefined || raw.part === null) { delete raw.part; delete raw.parts; }
+    let d = drawings.get(raw.fileId);
+    if (!d) {
       const obj = await env.FILES.get(`uploads/${raw.fileId}`);
       if (!obj) throw new Error('missing_file');
-      const m = measureItem(parseDrawing(await obj.text(), obj.customMetadata && obj.customMetadata.name || raw.fileName), raw);
-      if (!m) throw new Error('missing_part');
-      out.push({ ...raw, fileName: (obj.customMetadata && obj.customMetadata.name) || raw.fileName, width: m.width, height: m.height, cutLength: m.cutLength, pierces: m.pierces, insideRadius: m.insideRadius, groups: withCarve(m, raw.ops), tooMany: !!m.tooMany });
-    } else out.push(raw);
+      const name = (obj.customMetadata && obj.customMetadata.name) || raw.fileName;
+      d = { name, drawing: parseDrawing(await obj.text(), name) };
+      drawings.set(raw.fileId, d);
+    }
+    let m;
+    if (raw.part !== undefined) {
+      const key = `${raw.fileId} ${raw.units}`;
+      if (!splits.has(key)) splits.set(key, splitParts(d.drawing, raw.units) || []);
+      const split = splits.get(key);
+      if (!Number.isInteger(raw.part) || raw.parts !== split.length || !split[raw.part]) throw new Error('missing_part');
+      m = split[raw.part].m;
+    } else {
+      const key = `${raw.fileId} ${raw.units} ${raw.rev}`;
+      if (!sizes.has(key)) sizes.set(key, measureItem(d.drawing, raw));
+      m = sizes.get(key);
+    }
+    out.push({ ...raw, fileName: d.name, width: m.width, height: m.height, cutLength: m.cutLength, pierces: m.pierces, insideRadius: m.insideRadius, groups: withCarve(m, raw.ops), tooMany: !!m.tooMany });
   }
   return out;
+}
+const orderProblem = (e) => json({ error: e instanceof BadOrder ? e.message : 'One of your drawings is missing. Remove it and upload it again.' }, 400);
+
+// Calls allowed per visitor address each minute (wrangler.jsonc, ratelimits). Without the setting, nothing is limited.
+async function tooFast(limiter, request) {
+  if (!limiter) return false;
+  try { return !(await limiter.limit({ key: request.headers.get('cf-connecting-ip') || 'none' })).success; } catch { return false; }
 }
 
 // A short order number for people: HV-261205-1A2F (date and the start of the order's id).
@@ -99,7 +138,7 @@ async function shipRate(request, env) {
   const zip = cleanZip(body && body.zip);
   if (!zip) return json({ error: 'Enter a 5-digit ZIP code.' }, 400);
   let items;
-  try { items = await remeasure(body && body.items, env); } catch { return json({ error: 'One of your drawings is missing. Remove it and upload it again.' }, 400); }
+  try { items = await remeasure(body && body.items, env); } catch (e) { return orderProblem(e); }
   const cart = priceCart(items);
   const ups = cart.shipping.find((s) => s.id === 'ups');
   if (!ups) return json({ ok: false });
@@ -116,7 +155,7 @@ async function checkout(request, env, url) {
   let body;
   try { body = await request.json(); } catch { return json({ error: 'Bad request.' }, 400); }
   let items;
-  try { items = await remeasure(body && body.items, env); } catch { return json({ error: 'One of your drawings is missing. Remove it and upload it again.' }, 400); }
+  try { items = await remeasure(body && body.items, env); } catch (e) { return orderProblem(e); }
   const cart = priceCart(items);
   if (cart.errors.length) return json({ error: cart.errors.join(' ') }, 400);
   if (!cart.lines.length) return json({ error: 'Your order is empty.' }, 400);

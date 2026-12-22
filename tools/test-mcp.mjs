@@ -210,30 +210,54 @@ for (const file of Object.keys(drawings)) {
 section('price_simple_part against priceCart');
 const th = (mk, k) => ({ kind: 'shape', material: mk, thickness: k, edge: 'cut', holes: 'none', holeSize: '0.1875', radius: 0.5, sides: 6, process: 'router' });
 const simple = [
-  ['10 rectangles 3 x 6 in 1/4 baltic birch with 2 holes at the top', { ...th('baltic-birch', '0.25'), shape: 'rect', width: 3, height: 6, qty: 10, holes: 'top2' }],
-  ['a 12" circle in 3/4 mdf', { ...th('mdf', '0.75'), shape: 'circle', width: 12, height: 12, qty: 1 }],
-  ['4 squares 8x8 1/8 clear acrylic', { ...th('acrylic-clear', '0.118'), shape: 'rect', width: 8, height: 8, qty: 4, process: 'laser' }],
-  ['25 pieces 2 x 2 in 1/2 baltic birch', { ...th('baltic-birch', '0.472'), shape: 'rect', width: 2, height: 2, qty: 25 }],
-  ['2 five point stars 10" wide 6mm baltic birch', { ...th('baltic-birch', '0.236'), shape: 'star', sides: 5, width: 10, height: 9.51, qty: 2 }],
+  [{ quantity: 10, shape: 'rect', width: 3, height: 6, material: 'baltic-birch', thickness: '1/4', holes: 'top2', hole_size: 0.1875 }, { ...th('baltic-birch', '0.25'), shape: 'rect', width: 3, height: 6, qty: 10, holes: 'top2' }],
+  [{ shape: 'circle', width: 12, material: 'mdf', thickness: '3/4' }, { ...th('mdf', '0.75'), shape: 'circle', width: 12, height: 12, qty: 1 }],
+  [{ quantity: 4, shape: 'rect', width: 8, height: 8, material: 'acrylic-clear', thickness: '1/8' }, { ...th('acrylic-clear', '0.118'), shape: 'rect', width: 8, height: 8, qty: 4, process: 'laser' }],
+  [{ quantity: 25, shape: 'rect', width: 2, height: 2, material: 'baltic-birch', thickness: '1/2' }, { ...th('baltic-birch', '0.472'), shape: 'rect', width: 2, height: 2, qty: 25 }],
+  [{ quantity: 2, shape: 'star', sides: 5, width: 10, height: 9.51, material: 'baltic-birch', thickness: '6 mm' }, { ...th('baltic-birch', '0.236'), shape: 'star', sides: 5, width: 10, height: 9.51, qty: 2 }],
 ];
-for (const [request, item] of simple) {
-  const r = await good('price_simple_part', { request }, request);
+for (const [ask, item] of simple) {
+  const request = JSON.stringify(ask), r = await good('price_simple_part', ask, request);
   if (!r.out) continue;
   same(r.out, P.priceCart([item]), `${request}: same price`);
   const { r: q } = await fetchQuote(r.out.order_url);
   check(q.status === 200 && P.priceCart(q.json.items).subtotal === r.out.subtotal_before_tax_and_shipping, `${request}: quote`, q.text.slice(0, 200));
 }
-{ const r = await good('price_simple_part', { request: '5 rectangles 4 x 9' }, 'defaults'); check(r.out.warnings.length === 2 && /Baltic birch/.test(r.out.warnings[0]), 'defaults are said', r.out.warnings); }
+const plain = { shape: 'rect', width: 4, height: 9, material: 'baltic-birch', thickness: '0.25' };
 {
-  const a = await good('price_simple_part', { request: '2 rectangles 4 x 9 1/4 birch' }, 'first');
+  const a = await good('price_simple_part', { ...plain, quantity: 2 }, 'first');
   const b = await good('price_drawing', { drawing: one, material: 'mdf', thickness: '0.5', quote_id: a.out.quote_id }, 'add a drawing to it');
   check(b.out.quote_id !== a.out.quote_id && b.out.parts.length === 2, 'quote_id copies under a new id', b.out.parts.length);
   const { r: old } = await fetchQuote(a.out.order_url);
   check(old.json.items.length === 1, 'the earlier quote is unchanged', old.text.slice(0, 100));
   let last = b;
-  for (let i = 2; i < 25; i++) last = await call('price_simple_part', { request: `1 rectangle ${3 + i / 4} x 5 1/4 birch`, quote_id: last.out.quote_id });
+  for (let i = 2; i < 25; i++) last = await call('price_simple_part', { ...plain, width: 3 + i / 4, quote_id: last.out.quote_id });
   check(last.out && last.out.parts.length === 25, '25 parts fit', last.say);
-  await bad('price_simple_part', { request: '1 rectangle 3 x 5 1/4 birch', quote_id: last.out.quote_id }, '26th part refused', /25/);
+  await bad('price_simple_part', { ...plain, quote_id: last.out.quote_id }, '26th part refused', /25/);
+}
+
+// ---------- warnings and orders that don't match their file ----------
+section('warnings and tampered orders');
+{
+  const box = (layer, x, w, h) => `0\nLWPOLYLINE\n8\n${layer}\n90\n4\n70\n1\n10\n${x}\n20\n0\n10\n${x + w}\n20\n0\n10\n${x + w}\n20\n${h}\n10\n${x}\n20\n${h}\n`;
+  const dxf = (...b) => `0\nSECTION\n2\nENTITIES\n${b.join('')}0\nENDSEC\n0\nEOF\n`;
+  const ask = (drawing, over) => ({ drawing, file_name: 'a.dxf', material: 'baltic-birch', thickness: '0.25', ...over });
+  const says = (r, re) => r.out && r.out.warnings.some((w) => re.test(w));
+  let r = await good('price_drawing', ask(dxf(box('0', 0, 9, 4))), 'no units');
+  check(says(r, /size is a guess/), 'a drawing with no units says its size is a guess', r.out && r.out.warnings);
+  r = await good('price_drawing', ask(dxf(box('0', 0, 9, 4)), { units: 'in' }), 'units given');
+  check(!says(r, /guess/), 'no guess warning when units are given', r.out && r.out.warnings);
+  r = await good('price_drawing', ask(dxf(box('POCKET_0.125', 0, 9, 4)), { units: 'in' }), 'all pocket');
+  check(says(r, /Every shape is on a pocket/), 'all shapes on a pocket layer is said', r.out && r.out.warnings);
+  r = await good('price_drawing', ask(dxf(box('0', 0, 9, 4), box('MILL_0.125', 2, 2, 2)), { units: 'in' }), 'unread layer');
+  check(says(r, /not in a way we read/), 'a depth we can’t read is said', r.out && r.out.warnings);
+  r = await good('price_drawing', ask(dxf(box('0', 0, 4, 4), box('0', 10, 30, 20)), { units: 'in', layout: 'separate' }), 'two parts');
+  const { r: q } = await fetchQuote(r.out.order_url), it = q.json.items[0];
+  const send = (items) => http('/api/ship-rate', { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items, zip: '12561' }) });
+  check((await send([it])).status === 200, 'an honest part is accepted', '');
+  for (const [label, over] of [['parts removed', { parts: undefined }], ['parts changed', { parts: 3 }], ['part past the end', { part: 7 }], ['part as text', { part: '0' }]]) { const x = await send([{ ...it, ...over }]); check(x.status === 400, `${label} -> 400`, x.text); }
+  const x = await send(Array(26).fill(it)); check(x.status === 400 && /25/.test(x.text), '26 items -> 400', x.text);
+  const y = await send([{ ...it, material: 'constructor' }]); check(y.status < 500, 'material constructor is not a 500', `${y.status} ${y.text}`);
 }
 
 // ---------- errors ----------
@@ -248,8 +272,13 @@ for (const [label, over, re] of [
   ['huge part', { drawing: svg(rect(0, 0, 300, 300), 300, 300) }], ['long note', { note: 'x'.repeat(5000) }], ['bad quote id', { quote_id: '../../settings/pricing' }], ['unknown quote id', { quote_id: '00000000-0000-4000-8000-000000000000' }],
   ['drawing over 1 MB', { drawing: svg(`<!--${'x'.repeat(1100 * 1024)}-->`) }, /1 MB/],
 ]) await bad('price_drawing', { ...ok, ...over }, label, re);
-for (const [label, request, re] of [['no size', '10 rectangles in 1/4 birch', /size/], ['nothing', '', /request/], ['zero', '0 rectangles 3 x 4', /quantity/], ['negative', 'qty -4 3 x 4', /quantity/], ['huge qty', '100000 rectangles 3 x 4', /quote/], ['too big', '1 rectangle 500 x 500 1/4 birch'], ['stock thickness', '3 x 4 2" thick', undefined], ['long', 'x'.repeat(1000)], ['not text', 7]])
-  await bad('price_simple_part', { request }, `simple: ${label}`, re);
+for (const [label, over, re] of [
+  ['old sentence form', { request: '10 rectangles 3 x 6 oak' }, /doesn't take request/], ['a misspelled argument', { qty: 50 }, /doesn't take qty/], ['no width', { width: undefined }, /width/], ['no height', { height: undefined }, /height/],
+  ['no material', { material: undefined }, /material/], ['oak', { material: 'oak plywood' }, /keys/], ['no thickness', { thickness: undefined }, /thickness/], ['5/16 birch', { thickness: '5/16' }, /doesn't come in/],
+  ['quantity 0', { quantity: 0 }, /quantity/], ['quantity words', { quantity: 'two dozen' }], ['huge quantity', { quantity: 100000 }, /quote/], ['too big', { width: 500, height: 500 }], ['negative width', { width: -4 }], ['no shape', { shape: undefined }, /shape/],
+  ['unknown shape', { shape: 'triangle' }], ['3 holes', { holes: 'top3', hole_size: 0.25 }], ['holes with no size', { holes: 'corners' }, /hole_size/], ['hole size with no place', { hole_size: 0.25 }, /where/], ['rounded with no radius', { shape: 'rounded' }, /corner_radius/],
+  ['radius on a rectangle', { corner_radius: 1 }], ['polygon with no sides', { shape: 'polygon' }, /sides/], ['star with 30 points', { shape: 'star', sides: 30 }], ['color on birch', { color: 'red' }], ['bad edge', { edge: 'gilded' }], ['laser on 3/4', { thickness: '3/4', machine: 'laser' }, /laser/],
+]) await bad('price_simple_part', { ...plain, ...over }, `simple: ${label}`, re);
 for (const id of ['abc', '00000000-0000-4000-8000-000000000000', '..%2F..%2Fsettings%2Fpricing.json', '00000000-0000-4000-8000-00000000000Z', 'ABCDEF00-0000-4000-8000-000000000000', '']) {
   const r = await http(`/api/quote/${id}`, { method: 'GET' });
   check(r.status === 404 && r.json && r.json.error, `GET /api/quote/${id} -> 404`, `${r.status} ${r.text.slice(0, 100)}`);
@@ -257,7 +286,7 @@ for (const id of ['abc', '00000000-0000-4000-8000-000000000000', '..%2F..%2Fsett
 if (expired) {
   const r = await http(`/api/quote/${expired}`, { method: 'GET' });
   check(r.status === 410 && r.json.error === 'expired', 'expired quote -> 410', `${r.status} ${r.text}`);
-  await bad('price_simple_part', { request: '3 x 4 1/4 birch', quote_id: expired }, 'adding to an expired quote', /30 days/);
+  await bad('price_simple_part', { ...plain, quote_id: expired }, 'adding to an expired quote', /30 days/);
 }
 
 section('hostile drawings');
