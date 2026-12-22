@@ -37,7 +37,9 @@ function shapeGeometry(it) {
 function fileGeometry(it, text) {
   const d = parseDrawing(text, it.fileName);
   const m = measure(d, it.units || 'auto');
-  const k = m.scale, b = m.bounds, flip = d.kind === 'svg';
+  // Both SVG and DXF drawings are measured y-down (parseDxf turns DXF over), so both are turned back to y-up here. Until 2026-12-21
+  // DXF drawings weren't, and came out of the batch mirrored.
+  const k = m.scale, b = m.bounds;
   const ops = it.ops || [];
   const cs = [];
   m.contours.forEach((c, i) => {
@@ -48,7 +50,7 @@ function fileGeometry(it, text) {
     else if (typeof op === 'number') layer = pocketLayer(op);
     else if (op === 'e' || vDepth(op)) { if (role !== 'feature') return; layer = vDepth(op) ? `VCARVE_MAX_${fmtFrac(vDepth(op)).replace('″', 'in').replace(/[ /]/g, (c) => (c === '/' ? '-' : '_'))}` : 'ENGRAVE'; }
     else layer = role === 'island' ? 'CUT_OUTSIDE' : c.closed ? 'CUT_INSIDE' : 'ENGRAVE';
-    const pts = c.pts.map(([x, y]) => [(x - b.x) * k, flip ? (b.y + b.h - y) * k : (y - b.y) * k]);
+    const pts = c.pts.map(([x, y]) => [(x - b.x) * k, (b.y + b.h - y) * k]);
     if (c.closed && pts.length > 2) { const a = pts[0], z = pts[pts.length - 1]; if (Math.hypot(a[0] - z[0], a[1] - z[1]) < 1e-6) pts.pop(); }
     cs.push({ pts, closed: c.closed, layer });
   });
