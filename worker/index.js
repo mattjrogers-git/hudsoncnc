@@ -7,6 +7,8 @@
 //   POST /api/stripe-webhook  when a payment completes, email the shop the order and its drawings
 //   GET  /api/file/:id        a signed download link for an uploaded drawing (used in the order email)
 //   GET  /api/pricing         prices changed on the admin page, for the quote page (worker/settings.js)
+//   GET  /api/quote/:id       the parts of a quote saved by the connector, for the quote page (worker/quotes.js)
+//   POST /mcp                 the pricing connector for Claude and ChatGPT, when the MCP variable is "on" (worker/mcp.js)
 //   /admin/...                the shop's private order pages and weekly batch files (worker/admin.js)
 //
 // Setup is in worker/README.md.
@@ -16,6 +18,9 @@ import { parseDrawing, measure, measureItem, withCarve } from '../shop/drawing.j
 import { admin, refreshStock } from './admin.js';
 import { usePricing, publicSettings } from './settings.js';
 import { liveOn, cleanZip, quoteRate } from './shiprate.js';
+import { putDrawing, safeName } from './uploads.js';
+import { getQuote } from './quotes.js';
+import { mcp, mcpOn } from './mcp.js';
 
 const MAX_UPLOAD = 5 * 1024 * 1024;
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
@@ -27,7 +32,9 @@ export default {
     const p = url.pathname;
     try {
       // Prices changed on the admin page apply to everything below (quote page, checkout, and the batch pages).
-      if (p.startsWith('/api/') || p === '/admin' || p.startsWith('/admin/')) await usePricing(env).catch((e) => console.log('pricing settings', e && e.message));
+      if (p.startsWith('/api/') || p === '/admin' || p.startsWith('/admin/') || (p === '/mcp' && mcpOn(env))) await usePricing(env).catch((e) => console.log('pricing settings', e && e.message));
+      if (p === '/mcp') return await mcp(request, env, siteUrl(env, url));
+      if (p.startsWith('/api/quote/') && request.method === 'GET') return await getQuote(env, p.slice('/api/quote/'.length));
       if (p === '/api/pricing' && request.method === 'GET') return new Response(JSON.stringify({ ...publicSettings(await usePricing(env)), liveShipping: liveOn(env) }), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
       if (p === '/api/ship-rate' && request.method === 'POST') return await shipRate(request, env);
       if (p === '/api/upload' && request.method === 'POST') return await upload(request, env);
@@ -51,7 +58,7 @@ const siteUrl = (env, url) => (url.hostname.endsWith('.workers.dev') || !env.SIT
 // ---------- uploads ----------
 async function upload(request, env) {
   if (!env.FILES) return json({ error: 'not_configured' }, 503);
-  const name = decodeURIComponent(request.headers.get('x-file-name') || 'drawing').replace(/[^\w.() -]+/g, '_').slice(0, 80);
+  const name = safeName(decodeURIComponent(request.headers.get('x-file-name') || 'drawing'));
   const ext = (name.split('.').pop() || '').toLowerCase();
   if (!['svg', 'dxf'].includes(ext)) return json({ error: 'Upload an SVG or DXF file.' }, 400);
   const len = +request.headers.get('content-length') || 0;
@@ -61,12 +68,7 @@ async function upload(request, env) {
   let m;
   try { m = measure(parseDrawing(text, name), 'auto'); } catch { return json({ error: 'We could not read this file. Save it as SVG or DXF and try again.' }, 400); }
   if (!m.contours.length) return json({ error: 'We could not find any cut lines in this file.' }, 400);
-  const id = crypto.randomUUID();
-  await env.FILES.put(`uploads/${id}`, text, {
-    httpMetadata: { contentType: ext === 'svg' ? 'image/svg+xml' : 'application/dxf' },
-    customMetadata: { name, uploaded: new Date().toISOString() },
-  });
-  return json({ id });
+  return json({ id: await putDrawing(env, text, name, ext) });
 }
 
 // Re-measure uploaded drawings from the stored file, so sizes and cut lengths can't be edited in the browser.

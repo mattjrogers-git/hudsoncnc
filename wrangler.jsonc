@@ -1,6 +1,6 @@
 // Cloudflare Workers config for hudsoncnc.com. The site's pages are served as static files from this
-// folder; worker/index.js answers /api/* (uploads, Stripe checkout, the payment webhook) and /admin/*
-// (the shop's private order pages and weekly batch files).
+// folder; worker/index.js answers /api/* (uploads, Stripe checkout, the payment webhook), /admin/*
+// (the shop's private order pages and weekly batch files), and /mcp (the pricing connector).
 // Setup steps: worker/README.md
 {
   "name": "hudsoncnc",
@@ -9,7 +9,7 @@
   "assets": {
     "directory": ".",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*", "/admin", "/admin/*"],
+    "run_worker_first": ["/api/*", "/admin", "/admin/*", "/mcp"],
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "none"
   },
@@ -24,7 +24,8 @@
     "ORDER_TO": "hudsonvalleycnc@gmail.com",
     "ORDER_FROM": "orders@hudsoncnc.com",
     "STRIPE_AUTOMATIC_TAX": "false",
-    "STRIPE_AUTOMATIC_TAX_LIVE": "true"
+    "STRIPE_AUTOMATIC_TAX_LIVE": "true",
+    "MCP": "on"   // the pricing connector at /mcp (worker/mcp.js); anything else turns it off
   },
   "observability": { "enabled": true },
   // Pull request previews (npx wrangler preview). They get the site and the same settings, but no
@@ -35,7 +36,8 @@
       "ORDER_TO": "hudsonvalleycnc@gmail.com",
       "ORDER_FROM": "orders@hudsoncnc.com",
       "STRIPE_AUTOMATIC_TAX": "false",
-      "STRIPE_AUTOMATIC_TAX_LIVE": "true"
+      "STRIPE_AUTOMATIC_TAX_LIVE": "true",
+      "MCP": "off"
     }
   }
 }

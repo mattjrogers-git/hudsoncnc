@@ -18,6 +18,7 @@ The page works on GitHub Pages today, but without payment: at checkout it offers
 | `worker/nest.js` | Builds cut files: layers by cut type and pocket depth, sheet layouts, DXF, and part pictures. |
 | `src/pages/custom-cut.html` | The page itself (rebuild with `node src/build.js --repo .`). |
 | `worker/index.js` | Uploads, Stripe Checkout, the payment webhook, and the order email. |
+| `worker/mcp.js` | The pricing connector for Claude and ChatGPT, at `/mcp` (see Pricing connector below). `worker/drawing-guard.js` checks drawings sent to it, `worker/quotes.js` keeps its quotes, and `worker/uploads.js` stores drawings for it and `/api/upload`. |
 | `worker/shiprate.js` | Live shipping prices from EasyPost, to the customer's ZIP (see step 3 below). |
 | `worker/labels.js` | Buying, printing, and voiding EasyPost labels from an order's page (see step 3 below). |
 | `wrangler.jsonc` | Cloudflare settings: the storage bucket, email, and non-secret settings. |
@@ -112,6 +113,20 @@ Without `--settings` the script refuses to run unless you pass `--defaults`, so 
 - `splitParts` in `shop/drawing.js` finds the separate outlines in one drawing and groups identical ones. The page prices them apart or kept together as one layout, starts on whichever costs less, and lets the customer switch. Priced apart, each different part is its own order line with `rev: 2`, `part` and `parts`, all sharing one `fileId`; the order pays the file setup once (`SHOP.fileSetup`, $15, Matt 2026-12-22), however many files or parts it has.
 - Layer names (DXF), group ids or labels (SVG), and the "6 mm deep" titles in Claude 3D Builds SVGs set pockets, engraving, and V-carving (`readMark`). Lines on SHEET, NOTES, DIMENSIONS, or anything named NOCUT are left out.
 - Orders saved without `rev` are measured the old way (`measureItem`), so their feature settings still line up.
+
+## Pricing connector (MCP)
+
+A customer can ask Claude or ChatGPT what parts would cost. The connector at `https://hudsoncnc.com/mcp` answers with the price the site charges and an order link, `/custom-cut?quote=<id>`, which the customer pays on the site. It takes no payment, login, or customer data.
+
+- **Turning it on and off:** the `MCP` variable in `wrangler.jsonc`. `"on"` serves `/mcp`; anything else answers 404. Previews have it off. Quote links already given out keep working either way.
+- **Tools:** `get_drawing_rules`, `list_materials`, `price_drawing` (SVG or DXF text, up to 1 MB), and `price_simple_part` (a typed description). Signs are listed but ordered on the site.
+- **Protocol:** MCP over Streamable HTTP, one JSON answer per POST, no sessions. Revision 2026-07-28, and the `initialize` versions 2025-11-25, 2025-06-18, 2025-03-26, and 2024-11-05.
+- **What is never sent:** cost or price breakdowns, markups, sheet costs, the machine rate, cutting minutes, or stock counts.
+- **Quotes:** `quotes/<uuid>.json` in R2 (schema `hvcnc-quote/1`), up to 25 parts, expired after 30 days. Only the parts are kept; the page and checkout price them again. `GET /api/quote/<uuid>` returns them.
+- **Storage:** every priced drawing is saved in `uploads/`, like a drawing added to a cart, and every price saves a quote. Nothing deletes them. An R2 lifecycle rule that deletes `quotes/` after 31 days is safe; do not expire `uploads/`, which paid orders use.
+- **Open to anyone:** there is no rate limit in the code. If it is misused, add a Cloudflare rate limiting rule on `/mcp`, or turn `MCP` off.
+- **Limits:** 1.5 MB per request, and drawings of up to 5,000 shapes and 200,000 points (60,000 with V-carving). The slowest drawing in the test takes a few seconds of computing, which needs a paid Workers plan.
+- **Testing:** with the site running locally, `node tools/test-mcp.mjs http://localhost:8787` checks every tool and error path and compares prices with `tools/quote.mjs`. It saves test quotes, so it refuses to run against hudsoncnc.com. Add `--off` to check a copy with the connector turned off.
 
 ## Testing on your own computer
 
