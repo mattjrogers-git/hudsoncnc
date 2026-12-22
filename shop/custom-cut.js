@@ -8,7 +8,7 @@ function inches(v) {
   m = t.match(/^(\d+)\/(\d+)$/); if (m) return m[1] / m[2];
   return parseFloat(t);
 }
-import { parseDrawing, measure, previewPath, previewParts, UNIT_CHOICES, autoUnitsLabel } from './drawing.js';
+import { parseDrawing, measure, withCarve, previewPath, previewParts, UNIT_CHOICES, autoUnitsLabel } from './drawing.js';
 import { parseRequest } from './describe.js';
 
 // Prices changed on the shop's admin page (sheet costs, sales, and the rest). The server checks out with the same
@@ -104,7 +104,7 @@ function readSpec() {
   if (state.mode === 'file') {
     const f = state.file;
     if (!f) return null;
-    return { ...common, kind: 'file', fileName: f.name, units: f.units, width: f.m.width, height: f.m.height, cutLength: f.m.cutLength, pierces: f.m.pierces, insideRadius: f.m.insideRadius, groups: f.m.groups, ops: f.ops };
+    return { ...common, kind: 'file', fileName: f.name, units: f.units, width: f.m.width, height: f.m.height, cutLength: f.m.cutLength, pierces: f.m.pierces, insideRadius: f.m.insideRadius, groups: withCarve(f.m, f.ops), ops: f.ops };
   }
   return { ...common, kind: 'shape', shape: state.shape, width: $('w').value, height: $('h').value, radius: $('r').value, sides: $('n').value, holes: $('holes').value, holeSize: inches($('hs').value), holeInset: inches($('hi').value) };
 }
@@ -352,7 +352,7 @@ function renderFeatures() {
         <option value="t"${op === 't' ? ' selected' : ''}>Cut through</option>
         ${g.closed ? `<option value="p"${pocket ? ' selected' : ''}${laser ? ' disabled' : ''}>Pocket${laser ? ' (router only)' : ''}</option>` : ''}
         <option value="e"${op === 'e' ? ' selected' : ''}>${laser ? 'Score line' : 'Engrave line'}</option>
-        <option value="v"${vd ? ' selected' : ''}${laser ? ' disabled' : ''} title="A V-shaped bit carves the line or letter with crisp, angled walls. Best for text and line art.">V-carve${laser ? ' (router only)' : ''}</option>
+        <option value="v"${vd ? ' selected' : ''}${laser ? ' disabled' : ''} title="A V-shaped bit carves the line or letter with crisp, angled walls. Areas too wide for the V bit get a flat bottom. Best for text and line art.">V-carve${laser ? ' (router only)' : ''}</option>
       </select>
       <select data-depth aria-label="${vd ? 'Deepest V-carve' : 'Pocket depth'}"${pocket || vd ? '' : ' hidden'}>${pocket ? depthOptions(op) : vd ? vDepthOptions(vd) : ''}</select>
     </li>`;
@@ -375,7 +375,7 @@ function selectFeature(g, scroll) {
 function fixOps() {
   if (!state.file) return;
   const max = maxPocket(state.thickness);
-  state.file.ops = state.file.ops.map((o) => (typeof o === 'number' ? (state.process === 'laser' ? 't' : Math.min(o, max)) : o));
+  state.file.ops = state.file.ops.map((o) => (typeof o === 'number' ? (state.process === 'laser' ? 't' : Math.min(o, max)) : vDepth(o) ? `v${Math.min(vDepth(o), maxVcarve(state.thickness))}` : o));
 }
 
 // ---------- uploads ----------

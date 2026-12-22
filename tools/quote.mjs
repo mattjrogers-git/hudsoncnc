@@ -96,7 +96,7 @@ const items = raw.map((r, i) => {
   if (m.tiny) w.push(`${m.tiny} speck(s) under 1/32"`);
   for (const x of drawing.warnings || []) w.push(`file has ${x === 'text' ? 'unconverted text' : x === 'image' ? 'an image' : x === 'use' ? 'linked symbols' : x === 'block' ? 'DXF blocks (skipped)' : x}`);
   checks.push(`Part ${i + 1} (${basename(path)}): ${m.width}" × ${m.height}", ${m.cutLength}" of cutting, ${m.pierces} cut paths, units ${units === 'auto' ? `auto → ${D.autoUnitsLabel(drawing)}` : units}, ${m.groups.length} feature group(s)${m.insideRadius != null ? `, tightest inside corner R${m.insideRadius}"` : ''}${w.length ? `. CHECK: ${w.join(', ')}` : ''}`);
-  return { ...it, kind: 'file', fileName: basename(path), units, width: m.width, height: m.height, cutLength: m.cutLength, pierces: m.pierces, insideRadius: m.insideRadius, groups: m.groups, ops };
+  return { ...it, kind: 'file', fileName: basename(path), units, width: m.width, height: m.height, cutLength: m.cutLength, pierces: m.pierces, insideRadius: m.insideRadius, groups: D.withCarve(m, ops), ops };
 });
 
 const cart = P.priceCart(items);

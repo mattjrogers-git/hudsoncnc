@@ -282,9 +282,20 @@ export const FEATURE_OPS = {
 // takes programming time (and sometimes a clearance tool) that simple cutouts don't. V-carving runs at 200 ipm,
 // up to 3/4" deep; the customer picks the deepest it may go.
 export const ENGRAVE = { ipm: 100, startMin: 0.15, setup: 15 };     // setup: per part design, spread over the quantity
-export const VCARVE = { ipm: 200, stepDown: 0.25, max: 0.75, def: 0.125, depths: [0.0625, 0.125, 0.1875, 0.25, 0.375, 0.5, 0.75] };
-export function maxVcarve(thickness) { return Math.min(VCARVE.max, maxPocket(thickness)); }
+// Matt, 2026-12-21: a 90 degree V-carve never goes deeper than 2/3 through the material (flatAt). Anywhere the shape is too
+// wide for that, or for the depth the customer picked, gets a flat bottom, and that area is priced as a pocket (vFlat).
+export const VCARVE = { ipm: 200, stepDown: 0.25, max: 0.75, flatAt: 2 / 3, def: 0.125, depths: [0.0625, 0.125, 0.1875, 0.25, 0.375, 0.5, 0.75] };
+export function maxVcarve(thickness) { return Math.min(VCARVE.max, Math.floor(parseFloat(thickness) * VCARVE.flatAt * 64 + 1e-6) / 64); }
 export const vDepth = (o) => (typeof o === 'string' && o[0] === 'v' ? parseFloat(o.slice(1)) || VCARVE.def : null);
+// The flat-bottomed part of one V-carved shape cut to depth d: its area, and how wide it is at the widest. g.wide comes from
+// withCarve() in drawing.js: the area more than i/64 inch from the edge. null when the V bit does it all.
+export function vFlat(g, d) {
+  const w = (g && g.wide) || [], x = d * 64, i = Math.floor(x + 1e-9);
+  if (i >= w.length) return null;
+  const a = w[i], b = w[i + 1] || 0, area = a + (b - a) * (x - i);
+  const wide = (2 * (w.length - 1 - x)) / 64;   // a flat under 1/32 inch wide is left to the V bit
+  return area > 0.02 && wide >= 1 / 32 ? { area, w: wide } : null;
+}
 export const POCKET = { min: 1 / 32, leave: 1 / 16, stepover: 0.4, depths: [0.0625, 0.125, 0.1875, 0.25, 0.375, 0.5] };
 export function maxPocket(thickness) { return Math.round((parseFloat(thickness) - POCKET.leave) * 1000) / 1000; }
 
@@ -505,6 +516,7 @@ export function normalize(raw) {
     const groups = (Array.isArray(r.groups) ? r.groups : []).slice(0, 150).map((g) => ({
       closed: !!(g && g.closed), n: Math.max(1, Math.floor(num(g && g.n)) || 1),
       w: Math.max(0, num(g && g.w) || 0), h: Math.max(0, num(g && g.h) || 0), len: Math.max(0, num(g && g.len) || 0), area: Math.max(0, num(g && g.area) || 0),
+      ...(g && Array.isArray(g.wide) ? { wide: g.wide.slice(0, 65).map((a) => Math.max(0, num(a) || 0)), inner: Math.max(0, num(g.inner) || 0) } : {}),
     }));
     const deep = maxPocket(r.thickness);
     let badDepth = false, laserPocket = false, laserV = false, badV = 0;
@@ -653,18 +665,26 @@ export function priceItem(it, floor = true) {
   if (sheetUse === 'width' || th.board) material = Math.min(material, (sw * sl) / 144 * cost * SHOP.fullSheetMarkup);   // nor a board part more than the whole board
   // Machine time: every pass around every cut path, slower in hard or thick stock, plus pierces.
   let cutLen, pierces, setupFee;
-  let featureMin = 0, carving = false;
+  let featureMin = 0, carving = false, clearBit = false;
   if (it.kind === 'file') {
     cutLen = it.cutLength; pierces = it.pierces; setupFee = SHOP.fileSetup;
     // Features set to pocket or engrave are not cut through: take them out of the through-cut, then add their own time.
     (it.groups || []).forEach((g, i) => {
       const o = (it.ops || [])[i];
       if (o === undefined || o === 't') return;
-      cutLen -= g.len * g.n;
+      cutLen -= (g.len + (vDepth(o) ? g.inner || 0 : 0)) * g.n;
       if (o === 'e') { featureMin += g.n * (g.len / ENGRAVE.ipm * SHOP.moveFactor + ENGRAVE.startMin); carving = true; }
       else if (vDepth(o)) {
         const passes = Math.ceil(vDepth(o) / VCARVE.stepDown - 1e-9);
-        featureMin += g.n * (g.len * passes / VCARVE.ipm * SHOP.moveFactor + ENGRAVE.startMin); carving = true;
+        const vLen = g.len + (g.inner || 0);
+        featureMin += g.n * (vLen * passes / VCARVE.ipm * SHOP.moveFactor + ENGRAVE.startMin); carving = true;
+        // Too wide for the V bit alone: clear the flat bottom like a pocket, area over stepover plus a lap around it.
+        const flat = vFlat(g, vDepth(o));
+        if (flat) {
+          const fit = ROUTER_BITS.map(([, b]) => b).filter((b) => b <= plan.bit && b <= flat.w + 1e-6), pb = fit.length ? Math.max(...fit) : ROUTER_BITS[0][1];
+          if (pb < plan.bit - 1e-6) clearBit = true;
+          featureMin += g.n * ((flat.area / (pb * POCKET.stepover) + vLen) * pocketPasses(mat, vDepth(o)) / mat.router.ipm * SHOP.moveFactor + SHOP.pierceMin);
+        }
       }
       else {
         // Clearing a pocket: its area divided by the stepover, plus one lap around the edge, on every pass.
@@ -692,7 +712,7 @@ export function priceItem(it, floor = true) {
   const edge = perimeter(it) * EDGES[it.edge].perIn * Math.max(1, t / 0.25);
   const partLb = (it.width * it.height / 144) * th.lbPerSqFt;
   const handling = SHOP.handling + partLb * SHOP.handlingPerLb + (sheetUse ? SHOP.fullSheetHandling : 0);
-  const setup = (setupFee + (plan.secondBit ? SHOP.secondTool : 0)) / it.qty;
+  const setup = (setupFee + (plan.secondBit || clearBit ? SHOP.secondTool : 0)) / it.qty;
   let base = Math.max(SHOP.minPiece, material + cutting + cleanup + edge + handling + setup) * (mat.priceFactor || 1) * (th.pf || 1);   // pf: per-thickness price adjustment (Matt 2026-12-06, after the competitor study)
   // A sale on this material and thickness (set on the admin page, e.g. to use up offcuts): a share off the whole part.
   const sale = activeSale(th);
@@ -751,7 +771,7 @@ export function describe(it) {
     (it.groups || []).forEach((g, i) => { const o = (it.ops || [])[i]; if (o === 'e') eng[0] += g.n; else if (vDepth(o)) vc[0] += g.n; else if (typeof o === 'number') pk[o] = (pk[o] || 0) + g.n; });
     for (const [d, n] of Object.entries(pk)) bits.push(`${n} pocket${n > 1 ? 's' : ''} ${fmtFrac(+d)} deep`);
     if (eng[0]) bits.push(`${eng[0]} engraved line${eng[0] > 1 ? 's' : ''}`);
-    if (vc[0]) { const dm = Math.max(...(it.ops || []).map((o) => vDepth(o) || 0)); bits.push(`${vc[0]} V-carved feature${vc[0] > 1 ? 's' : ''} up to ${fmtFrac(dm)} deep`); }
+    if (vc[0]) { const dm = Math.max(...(it.ops || []).map((o) => vDepth(o) || 0)); bits.push(`${vc[0]} V-carved feature${vc[0] > 1 ? 's' : ''} up to ${fmtFrac(dm)} deep${(it.groups || []).some((g, i) => { const d = vDepth((it.ops || [])[i]); return d && vFlat(g, d); }) ? ', wide areas flat-bottomed' : ''}`); }
   }
   else {
     bits.push(it.shape === 'circle' ? `${fmtIn(it.width)} circle` : `${fmtIn(it.width)} × ${fmtIn(it.height)}${shapePoints(it) ? ' ' + shapeName(it) : it.shape === 'oval' ? ' oval' : it.shape === 'rounded' ? `, ${fmtIn(it.radius)} corners` : ''}`);
@@ -916,6 +936,7 @@ export function pricingFields() {
   add(g4, 'ENGRAVE/startMin', 'Minutes per engraving start', 'num', 'claude');
   add(g4, 'VCARVE/ipm', 'V-carve feed (ipm)', 'num', 'matt');
   add(g4, 'VCARVE/stepDown', 'V-carve depth per pass (inches)', 'num', 'claude');
+  add(g4, 'VCARVE/flatAt', 'V-carve: deepest cut, as a share of the thickness', 'pct', 'matt', 'Wider areas get a flat bottom at this depth and are priced as pockets.');
   add(g4, 'POCKET/stepover', 'Pocket stepover (share of the bit)', 'pct', 'matt');
   add(g4, 'SHOP/gap', 'Gap between parts, on top of the bit (inches)', 'num', 'claude');
   add(g4, 'SHOP/tabsUnder', 'Parts smaller than this get tabs (inches)', 'num', 'matt');

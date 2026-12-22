@@ -9,7 +9,7 @@ The page works on GitHub Pages today, but without payment: at checkout it offers
 | File | What it does |
 | --- | --- |
 | `shop/pricing.js` | Materials, thicknesses, costs, the price formula, quantity breaks, lead times, and shipping boxes. **Edit prices here.** |
-| `shop/drawing.js` | Reads SVG and DXF files and measures size, cut length, cut paths, the tightest inside corner, and problems (open lines, doubled shapes, specks). |
+| `shop/drawing.js` | Reads SVG and DXF files and measures size, cut length, cut paths, the tightest inside corner, and problems (open lines, doubled shapes, specks). `withCarve` adds how wide V-carved shapes are, so wide areas are priced as flat-bottomed pockets (Matt, 2026-12-21). |
 | `shop/custom-cut.js` | The page's live preview, price, and cart, and the feature list (cut through, pocket, engrave). |
 | `shop/describe.js` | Reads a typed request ("10 rectangles 3 x 6 in 1/4 birch") into the simple-shape form. |
 | `worker/admin.js` | The private order pages and weekly batch at `/admin`. |

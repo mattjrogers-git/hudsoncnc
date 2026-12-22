@@ -12,7 +12,7 @@
 // Setup is in worker/README.md.
 import { EmailMessage } from 'cloudflare:email';
 import { SIGN, priceCart, withLiveRate, SHOP, MATERIALS, LEAD, fmtBit } from '../shop/pricing.js';
-import { parseDrawing, measure } from '../shop/drawing.js';
+import { parseDrawing, measure, withCarve } from '../shop/drawing.js';
 import { admin, refreshStock } from './admin.js';
 import { usePricing, publicSettings } from './settings.js';
 import { liveOn, cleanZip, quoteRate } from './shiprate.js';
@@ -78,7 +78,7 @@ async function remeasure(items, env) {
       const obj = await env.FILES.get(`uploads/${raw.fileId}`);
       if (!obj) throw new Error('missing_file');
       const m = measure(parseDrawing(await obj.text(), obj.customMetadata && obj.customMetadata.name || raw.fileName), raw.units || 'auto');
-      out.push({ ...raw, fileName: (obj.customMetadata && obj.customMetadata.name) || raw.fileName, width: m.width, height: m.height, cutLength: m.cutLength, pierces: m.pierces, insideRadius: m.insideRadius, groups: m.groups });
+      out.push({ ...raw, fileName: (obj.customMetadata && obj.customMetadata.name) || raw.fileName, width: m.width, height: m.height, cutLength: m.cutLength, pierces: m.pierces, insideRadius: m.insideRadius, groups: withCarve(m, raw.ops) });
     } else out.push(raw);
   }
   return out;

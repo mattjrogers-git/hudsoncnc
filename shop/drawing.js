@@ -472,7 +472,68 @@ function featureGroups(cs, st, k) {
   });
   // An island takes the group of the hole around it.
   cs.forEach((c, i) => { if (role[i] === 'island') { let p = st.parent[i]; while (p >= 0 && role[p] === 'island') p = st.parent[p]; groupOf[i] = p >= 0 ? groupOf[p] : -1; if (groupOf[i] < 0) role[i] = 'outline'; } });
-  return { groups, role, groupOf };
+  return { groups, role, groupOf, parent: st.parent };
+}
+
+// How wide the V-carved shapes are. A 90 degree V bit goes as deep as the distance to the nearest edge, so the area more than
+// D inches from every edge is the part that needs a flat bottom at depth D. withCarve() returns the groups of a measured
+// drawing, and for each closed one set to V-carve adds:
+//   wide: the area (sq in) more than i/64 inch from the edge, for i = 0, 1, 2... (trailing zeros left off)
+//   inner: the length of the islands inside it (the hole in an O), which the V bit traces too
+// The page, checkout, and tools/quote.mjs all call this before pricing. Worked out once per group, only when needed.
+export const WIDE_STEP = 1 / 64;
+export function withCarve(m, ops) {
+  const memo = m.carveMemo || (m.carveMemo = new Map());
+  return m.groups.map((g, i) => {
+    if (!g.closed || !/^v/.test(String((ops || [])[i]))) return g;
+    if (!memo.has(i)) memo.set(i, carveShape(m, i));
+    return { ...g, ...memo.get(i) };
+  });
+}
+function carveShape(m, g) {
+  const k = m.scale, at = m.role.findIndex((r, i) => r === 'feature' && m.groupOf[i] === g);
+  const isl = m.contours.filter((c, i) => m.role[i] === 'island' && m.parent[i] === at);
+  const inner = isl.reduce((s, c) => s + plen(c.pts) * k, 0);
+  const b = bounds([m.contours[at]]), W = b.w * k, H = b.h * k;
+  const cell = Math.max(0.01, Math.sqrt((W * H) / 80000), Math.max(W, H) / 4000);
+  const nx = Math.ceil(W / cell) + 2, ny = Math.ceil(H / cell) + 2, FAR = 1e12;
+  const d2 = new Float64Array(nx * ny);   // 0 outside the shape; the squared distance (in cells) to the outside, inside it
+  const rings = [m.contours[at], ...isl].map((c) => c.pts.map(([x, y]) => [((x - b.x) * k) / cell + 1, ((y - b.y) * k) / cell + 1]));
+  const rows = Array.from({ length: ny }, () => []);
+  for (const r of rings) for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+    const [x0, y0] = r[j], [x1, y1] = r[i];
+    if (y0 === y1) continue;
+    const lo = Math.min(y0, y1), hi = Math.max(y0, y1);
+    for (let y = Math.max(0, Math.ceil(lo - 0.5)); y < ny && y + 0.5 < hi; y++) rows[y].push(x0 + ((y + 0.5 - y0) * (x1 - x0)) / (y1 - y0));
+  }
+  rows.forEach((xs, y) => {
+    xs.sort((p, q) => p - q);
+    for (let i = 0; i + 1 < xs.length; i += 2) for (let x = Math.max(0, Math.ceil(xs[i] - 0.5)); x < nx && x + 0.5 < xs[i + 1]; x++) d2[y * nx + x] = FAR;
+  });
+  // Exact distance transform, one line at a time (Felzenszwalb and Huttenlocher).
+  const n = Math.max(nx, ny), f = new Float64Array(n), v = new Int32Array(n), z = new Float64Array(n + 1);
+  const line = (start, step, len) => {
+    for (let i = 0; i < len; i++) f[i] = d2[start + i * step];
+    let t = 0; v[0] = 0; z[0] = -Infinity; z[1] = Infinity;
+    for (let q = 1; q < len; q++) {
+      let s;
+      do { const p = v[t]; s = (f[q] + q * q - f[p] - p * p) / (2 * q - 2 * p); } while (s <= z[t] && --t >= 0);
+      t++; v[t] = q; z[t] = s; z[t + 1] = Infinity;
+    }
+    t = 0;
+    for (let q = 0; q < len; q++) { while (z[t + 1] < q) t++; d2[start + q * step] = (q - v[t]) * (q - v[t]) + f[v[t]]; }
+  };
+  for (let x = 0; x < nx; x++) line(x, nx, ny);
+  for (let y = 0; y < ny; y++) line(y * nx, 1, nx);
+  const wide = [];
+  for (const q of d2) {
+    if (q <= 0) continue;
+    const top = Math.min(Math.floor(((Math.sqrt(q) - 0.5) * cell) / WIDE_STEP), 64);   // the edge is half a cell short of the next cell's center
+    wide[top] = (wide[top] || 0) + 1;
+  }
+  let sum = 0;
+  for (let i = wide.length - 1; i >= 0; i--) { sum += (wide[i] || 0) * cell * cell; wide[i] = Math.round(sum * 1000) / 1000; }
+  return { wide, inner: Math.round(inner * 100) / 100 };
 }
 
 // An SVG path string of the drawing, scaled to inches and moved to the origin, for previews.
