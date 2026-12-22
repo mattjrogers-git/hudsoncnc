@@ -201,6 +201,7 @@
 .fmsg.warn { background: #fff6e6; color: #6b4a12; }
 .fmsg.bad { background: #fdeceb; color: #8a2b1d; }
 .fmsg[hidden] { display: none; }
+.cc-ai { margin: -10px 0 0; padding: 14px 16px; border-radius: 14px; background: var(--accent-2); font-size: .9375rem; line-height: 1.5; color: var(--ink); }
 .quote-alt { color: var(--ink-2); font-size: .88rem; }
 .split { display: grid; gap: 8px; border: 1px solid var(--rule-2); border-radius: 14px; background: #fff; padding: 14px; }
 .split[hidden], .split ol[hidden] { display: none; }
@@ -335,6 +336,7 @@
           <a href="services#fabrication"><b>Finishing and assembly</b><span>Sanding, paint, sealing, hardware, welding.</span></a>
           <a href="woodworking"><b>Furniture and millwork</b><span>Tables, islands, and bars by Clean Air Woodworks.</span></a>
           <a href="services#materials"><b>Materials we cut</b><span>Hardwoods, plywood, MDF, plastics, composites, aluminum.</span></a>
+          <a href="designed-with-ai"><b>Designed with AI</b><span>Turn Claude or ChatGPT designs into cut parts.</span></a>
           <a class="feat" href="./#story"><img src="img/machine-cutting-sm.jpg" width="720" height="540" alt="" loading="lazy"><div><b>How a part gets made</b><span>Five steps, with real shop footage.</span></div></a>
         </div></div>
       </div>
@@ -407,6 +409,8 @@
       <label><input type="radio" name="mode" value="shape"><span><b>No drawing?</b><small>Type what you need, or pick a shape: we draw it for you</small></span></label>
     </div>
 
+    <p class="cc-ai"><b>Designing with Claude or ChatGPT?</b> Paste in our drawing rules first, so its file fits our sheets and machines. <a class="link" href="designed-with-ai">Get the rules →</a></p>
+
     <fieldset class="cc-step only-file">
       <legend><i>01</i> Your drawing</legend>
       <label class="drop" id="drop">
@@ -443,7 +447,6 @@
           <p>If yours needs work, we email you before anything is cut. You can send a fixed file, or we can clean it up or redraw it for you. We quote the drawing time first and only charge it if you say yes. If you'd rather not, we cancel the order and refund it in full.</p>
         </div>
       </details>
-      <p class="quote-alt">Designing with Claude or ChatGPT? <a class="link" href="designed-with-ai">Copy our drawing rules →</a></p>
       <p class="quote-alt">Have a PDF, AI, DWG, or STEP file, or a photo or filled-in area to engrave? <a class="link" href="contact">Ask for a quote →</a></p>
     </fieldset>
 
@@ -605,7 +608,7 @@
 <footer class="foot"><div class="wrap">
   <div class="top">
     <div><img src="badge.svg" alt="Hudson Valley CNC badge" width="84" height="84"><p>Industrial CNC routing, laser cutting, and fabrication on Crispell Lane, under the Shawangunk Ridge. A division of Clean Air Woodworks.</p></div>
-    <div><p class="fh">Capabilities</p><ul><li><a href="services#routing">CNC routing</a></li><li><a href="laser">Laser</a></li><li><a href="services#signs">Signs</a></li><li><a href="panels">Wall panels</a></li><li><a href="services#displays">Production runs</a></li><li><a href="woodworking">Furniture</a></li><li><a href="cut-to-size">Parts cut to size</a></li><li><a href="rush-cnc-cutting">Rush jobs</a></li><li><a href="custom-cut">Instant price tool</a></li></ul></div>
+    <div><p class="fh">Capabilities</p><ul><li><a href="services#routing">CNC routing</a></li><li><a href="laser">Laser</a></li><li><a href="services#signs">Signs</a></li><li><a href="panels">Wall panels</a></li><li><a href="services#displays">Production runs</a></li><li><a href="woodworking">Furniture</a></li><li><a href="cut-to-size">Parts cut to size</a></li><li><a href="designed-with-ai">Designed with AI</a></li><li><a href="rush-cnc-cutting">Rush jobs</a></li><li><a href="custom-cut">Instant price tool</a></li></ul></div>
     <div><p class="fh">Company</p><ul><li><a href="projects">Work</a></li><li><a href="./#industries">Industries</a></li><li><a href="woodworking">Clean Air Woodworks</a></li><li><a href="about">About and history</a></li><li><a href="faq">FAQ</a></li><li><a href="contact">Start a project</a></li></ul></div>
     <div><p class="fh">Visit</p><ul><li>30 Crispell Lane</li><li>New Paltz, NY 12561</li><li class="mono">845-384-2994</li><li>hudsonvalleycnc@gmail.com</li><li>Visits by appointment</li></ul></div>
   </div>
