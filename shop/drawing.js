@@ -60,7 +60,7 @@ function markOp(mark, k) {
 const STEPS = 24;
 function arcPoints(cx, cy, rx, ry, phi, t1, dt, steps) {
   const pts = [], cos = Math.cos(phi), sin = Math.sin(phi);
-  const n = Math.max(4, Math.ceil(steps || (Math.abs(dt) / (Math.PI * 2)) * 64));
+  const n = Math.min(4096, Math.max(4, Math.ceil(steps || (Math.abs(dt) / (Math.PI * 2)) * 64) || 4));   // capped: a broken file can ask for a billion-turn arc
   for (let i = 0; i <= n; i++) {
     const t = t1 + (dt * i) / n, x = rx * Math.cos(t), y = ry * Math.sin(t);
     pts.push([cx + x * cos - y * sin, cy + x * sin + y * cos]);
@@ -158,7 +158,7 @@ function pathToContours(d) {
     else if (!cmd) { i++; continue; }
     const rel = cmd === cmd.toLowerCase(), C = cmd.toUpperCase();
     const P = (x, y) => (rel ? [cur[0] + x, cur[1] + y] : [x, y]);
-    if (C === 'Z') { if (pts) { pts.push(start.slice()); flush(true); } cur = start.slice(); lastCtrl = null; lastCmd = 'Z'; continue; }
+    if (C === 'Z') { if (pts) { pts.push(start.slice()); flush(true); } cur = start.slice(); lastCtrl = null; lastCmd = 'Z'; cmd = ''; continue; }   // a number after Z has no command: skip it, or this never ends
     if (!isNum()) { continue; }
     switch (C) {
       case 'M': { flush(false); const p = P(n(), n()); cur = p; start = p.slice(); pts = [p]; cmd = rel ? 'l' : 'L'; lastCtrl = null; break; }
