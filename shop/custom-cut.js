@@ -97,6 +97,7 @@ function setMode(mode) {
   $('cc-form').classList.toggle('mode-file', mode === 'file');
   $('cc-form').classList.toggle('mode-shape', mode === 'shape');
   document.querySelectorAll('input[name=mode]').forEach((r) => { r.checked = r.value === mode; });
+  if (window.placeBoard) window.placeBoard();   // in custom-cut.html: the diagram's place on small screens
 }
 
 // The thickness of the sheets on hand (measured on the Prices page), for pocket and V-carve limits.

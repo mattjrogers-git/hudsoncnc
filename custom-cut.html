@@ -112,6 +112,7 @@
 .cc-price.empty .amt b, .cc-price.empty .lead { display: none; }
 .cc-price.empty .amt span { color: var(--ink-2); font-family: var(--f-sans); font-size: .9rem; }
 .cc-price.empty .btn { --bg-b: var(--ink); --fg-b: #fff; }
+.cc-price.empty .cc-err { color: #8a2b1d; }
 .cc-mini { position: fixed; left: 10px; right: 10px; bottom: 10px; z-index: 40; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px 10px 16px; border-radius: 16px; background: var(--ink); color: #fff; text-decoration: none; box-shadow: 0 18px 40px -18px rgba(15,19,22,.7); transform: translateY(0); transition: transform .3s var(--ease), opacity .3s; }
 .cc-mini[hidden] { display: flex; transform: translateY(140%); opacity: 0; pointer-events: none; }
 .cc-mini > span:first-child { display: grid; gap: 3px; }
@@ -374,7 +375,6 @@
         <div><b>Cut in 7–10 days</b><span>Then 2–5 days to ship, or pick up</span></div>
         <div><b data-minimum>$40 minimum</b><span>One part is a fine order</span></div>
       </div>
-      <p class="cc-ship"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7z"/><circle cx="7" cy="17.5" r="1.6"/><circle cx="17" cy="17.5" r="1.6"/></svg><span>Ships anywhere in the US by UPS or USPS, priced to your ZIP code. Free pickup in New Paltz. <b>10% off your first order</b> with code <b class="code">WELCOME10</b>.</span></p>
     </div>
   </div>
 </section>
@@ -382,7 +382,7 @@
 <section class="sec" id="build" style="padding-top:clamp(8px,2vw,24px)"><div class="wrap cc">
 
   <div class="cc-stage">
-    <div class="cc-board" aria-hidden="true">
+    <div class="cc-board" id="board" aria-hidden="true">
       <svg id="cc-svg" viewBox="0 0 500 400"></svg>
       <span class="tag" id="cc-tag">Your part</span>
       <span class="scale" id="cc-scale"></span>
@@ -398,6 +398,7 @@
       <button class="btn" type="submit" form="cc-form" id="add">Add to order <span class="arr">→</span></button>
       <p class="cc-err" id="p-err"></p>
     </div>
+    <p class="cc-ship"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7z"/><circle cx="7" cy="17.5" r="1.6"/><circle cx="17" cy="17.5" r="1.6"/></svg><span>Ships anywhere in the US by UPS or USPS, priced to your ZIP code. Free pickup in New Paltz. <b>10% off your first order</b> with code <b class="code">WELCOME10</b>.</span></p>
   </div>
 
   <form class="cc-form mode-file" id="cc-form" novalidate>
@@ -469,14 +470,22 @@
     </fieldset>
 
     <fieldset class="cc-step">
-      <legend><i>02</i> Material</legend>
+      <legend><i>02</i> Quantity</legend>
+      <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center">
+        <div class="qty"><button type="button" id="q-dn" aria-label="One fewer">−</button><input id="q" inputmode="numeric" value="1" aria-label="Quantity"><button type="button" id="q-up" aria-label="One more">+</button></div>
+        <div class="breaks" id="breaks"></div>
+      </div>
+    </fieldset>
+
+    <fieldset class="cc-step">
+      <legend><i>03</i> Material</legend>
       <div class="cc-mats" id="mats"></div>
       <p class="cc-blurb" id="mat-blurb"></p>
       <p class="quote-alt">Need a material that isn’t listed? <button type="button" class="sp-open" data-special>See special-order materials</button></p>
     </fieldset>
 
     <fieldset class="cc-step">
-      <legend><i>03</i> Thickness, machine, and finish</legend>
+      <legend><i>04</i> Thickness, machine, and finish</legend>
       <div class="seg" id="ths"></div>
       <p class="cc-blurb">Nominal size, with the actual thickness in parentheses. Make slots 0.010″ wider than the actual thickness.</p>
       <details class="fcheck">
@@ -515,17 +524,25 @@
       <label class="tight" id="tight-fld" hidden><input type="checkbox" id="tight"> I need tighter inside corners than this. We finish them with a smaller bit, down to 1/16″ radius, which adds a bit change to the price.</label>
     </fieldset>
 
-    <fieldset class="cc-step">
-      <legend><i>04</i> Quantity</legend>
-      <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center">
-        <div class="qty"><button type="button" id="q-dn" aria-label="One fewer">−</button><input id="q" inputmode="numeric" value="1" aria-label="Quantity"><button type="button" id="q-up" aria-label="One more">+</button></div>
-        <div class="breaks" id="breaks"></div>
-      </div>
+    <div class="cc-step">
       <label class="fld"><span>Note for this part (optional)</span><textarea id="note" maxlength="200" placeholder="Grain direction, which side faces up, or anything else we should know"></textarea></label>
-    </fieldset>
+    </div>
 
   </form>
-  <a class="cc-mini" id="mini" href="#price" hidden><span><small>Price</small><b id="m-total">$0.00</b></span><span class="go">See part and add <span class="arr">↓</span></span></a>
+  <script>
+  // The part diagram: beside the form on a wide screen, where it stays in view. On phones and tablets it sits right under the
+  // upload box (or the "describe what you need" box), so the customer sees the part before scrolling on (Matt, 2026-12-22).
+  function placeBoard() {
+    var board = document.getElementById('board'), form = document.getElementById('cc-form');
+    if (placeBoard.wide.matches) document.querySelector('.cc-stage').prepend(board);
+    else if (form.classList.contains('mode-shape')) form.querySelector('.ask').after(board);
+    else document.getElementById('f-warn').before(board);
+  }
+  placeBoard.wide = matchMedia('(min-width: 981px)');
+  placeBoard.wide.addEventListener('change', placeBoard);
+  placeBoard();
+  </script>
+  <a class="cc-mini" id="mini" href="#price" hidden><span><small>Price</small><b id="m-total">$0.00</b></span><span class="go">Review and add <span class="arr">↓</span></span></a>
 
 </div></section>
 
