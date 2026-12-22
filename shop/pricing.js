@@ -285,6 +285,32 @@ export const ENGRAVE = { ipm: 100, startMin: 0.15, setup: 15 };     // setup: pe
 // Matt, 2026-12-21: a 90 degree V-carve never goes deeper than 2/3 through the material (flatAt). Anywhere the shape is too
 // wide for that, or for the depth the customer picked, gets a flat bottom, and that area is priced as a pocket (vFlat).
 export const VCARVE = { ipm: 200, stepDown: 0.25, max: 0.75, flatAt: 2 / 3, def: 0.125, depths: [0.0625, 0.125, 0.1875, 0.25, 0.375, 0.5, 0.75] };
+// How thick the sheets on hand are, in inches: what Matt measured when they came in (Prices page), or else the listed thickness.
+// The key (0.709) never changes, so prices, stock, offcuts and old orders stay attached to it, and prices don't move with a measurement.
+export function actualThickness(material, thickness) {
+  const m = MATERIALS[material], th = m && m.thicknesses[thickness];
+  return (th && th.measured) || parseFloat(thickness);
+}
+// The name shown for a thickness (Matt, 2026-12-21): the nominal size first, then the actual thickness in parentheses, "3/4″ (18 mm, 0.709″)".
+// Made from the label written with each thickness, its key (the listed thickness in inches), and what Matt measured, if he has. A size sold
+// only in mm keeps that name: "6 mm (0.236″)". Where a label's mm and the key disagree (MDF: 6 mm or 0.25″) it says "about" until it's
+// measured, and a size with nothing but its nominal name gets no parentheses. sure: whether the actual thickness is known.
+export function thicknessLabel(raw, key, measured) {
+  const t = String(raw).replace(/[\u201d"]/g, '\u2033'), listed = parseFloat(key), nb = '\u00a0';
+  const inch = (/(?:\d+ )?\d+\/\d+\u2033|\d+(?:\.\d+)?\u2033/.exec(t) || [])[0], said = (/([\d.]+)\s*mm/.exec(t) || [])[1];
+  const mm = (v) => String(Math.round(v * 254) / 10), three = (v) => `${Math.round(v * 1000) / 1000}\u2033`;
+  const name = inch ? inch.replace(' ', nb) : said ? `${said}${nb}mm` : '';
+  if (!name) return { text: `${t} (${mm(measured || listed)}${nb}mm, ${three(measured || listed)})`, sure: true };
+  const rest = t.replace(/\([^)]*\)/g, '').replace(inch || '', '').replace(/[\d.]+\s*mm/, '').replace(/\s+/g, ' ').trim();
+  const frac = inch && /^(?:(\d+) )?(\d+)\/(\d+)/.exec(inch), nominal = !inch ? null : frac ? (+frac[1] || 0) + frac[2] / frac[3] : parseFloat(inch);
+  let real = '', sure = true;
+  if (measured) real = `${mm(measured)}${nb}mm, ${three(measured)}`;
+  else if (said && Math.abs(said - listed * 25.4) >= 0.3) { real = `about ${said}${nb}mm`; sure = false; }
+  else if (!inch) real = three(listed);
+  else if (!said && Math.abs(nominal - listed) < 1e-6) sure = false;
+  else real = `${said || mm(listed)}${nb}mm, ${three(listed)}`;
+  return { text: `${name}${real ? ` (${real})` : ''}${rest ? ` ${rest}` : ''}`, sure };
+}
 export function maxVcarve(thickness) { return Math.min(VCARVE.max, Math.floor(parseFloat(thickness) * VCARVE.flatAt * 64 + 1e-6) / 64); }
 export const vDepth = (o) => (typeof o === 'string' && o[0] === 'v' ? parseFloat(o.slice(1)) || VCARVE.def : null);
 // The flat-bottomed part of one V-carved shape cut to depth d: its area, and how wide it is at the widest. g.wide comes from
@@ -518,14 +544,14 @@ export function normalize(raw) {
       w: Math.max(0, num(g && g.w) || 0), h: Math.max(0, num(g && g.h) || 0), len: Math.max(0, num(g && g.len) || 0), area: Math.max(0, num(g && g.area) || 0),
       ...(g && Array.isArray(g.wide) ? { wide: g.wide.slice(0, 65).map((a) => Math.max(0, num(a) || 0)), inner: Math.max(0, num(g.inner) || 0) } : {}),
     }));
-    const deep = maxPocket(r.thickness);
+    const real = actualThickness(r.material, r.thickness), deep = maxPocket(real);
     let badDepth = false, laserPocket = false, laserV = false, badV = 0;
     const ops = groups.map((g, i) => {
       const o = Array.isArray(r.ops) ? r.ops[i] : 't';
       if (o === 'e') return 'e';
       if (typeof o === 'string' && /^v[0-9.]*$/.test(o)) {
         if (process === 'laser') { laserV = true; return 'e'; }
-        const vmax = maxVcarve(r.thickness), d = Math.round((parseFloat(o.slice(1)) || VCARVE.def) * 10000) / 10000;
+        const vmax = maxVcarve(real), d = Math.round((parseFloat(o.slice(1)) || VCARVE.def) * 10000) / 10000;
         if (!(d >= POCKET.min) || d > vmax + 2e-3) { badV = vmax; return `v${Math.min(Math.max(d || POCKET.min, POCKET.min), vmax)}`; }
         return `v${d}`;
       }
@@ -897,7 +923,7 @@ export const costFor = (th, process) => (process === 'laser' && th.laserCost ? t
 const fracLabel = (n) => (n >= 1 ? '1″' : fmtFrac(n));
 
 // kind: money ($), num, pct (stored as a fraction, shown as a percent), sheet (stored as $ per sq ft, shown as the
-// sheet price), mm (stored in inches, shown in mm), bool, int.
+// sheet price), mm (stored in inches, shown in mm), thick (a measured thickness: stored in inches, shown in mm, blank = not measured), bool, int.
 export function pricingFields() {
   const f = [];
   const add = (group, path, label, kind, src, note = '', extra = {}) => f.push({ group, path, label, kind, src, note, ...extra });
@@ -966,6 +992,7 @@ export function pricingFields() {
     const g = `mat:${mk}`;
     if (m.sign) {
       for (const [tk, th] of Object.entries(m.thicknesses)) {
+        add(g, `MATERIALS/${mk}/thicknesses/${tk}/measured`, `${th.label}: measured thickness`, 'thick', 'matt', '', { th: tk });
         add(g, `MATERIALS/${mk}/thicknesses/${tk}/sqftRate`, `${th.label}: price per sq ft of blank`, 'money', 'matt', 'Customers pay this times the blank’s square feet (rounded up). Covers cutting, engraving, V-carve, and pockets.', { th: tk });
         add(g, `MATERIALS/${mk}/thicknesses/${tk}/cost`, `${th.label}: our cost per sq ft with shipping`, 'money', 'claude', 'For reference only, not used in the price: a 24″ × 24″ blank with shipping. Small blanks cost more per sq ft (a 12″ × 12″ about 1.6–1.8× this).', { th: tk });
         add(g, `MATERIALS/${mk}/thicknesses/${tk}/lbPerSqFt`, `${th.label}: pounds per sq ft`, 'num', 'claude', '', { th: tk });
@@ -977,6 +1004,7 @@ export function pricingFields() {
     m.router.passes.forEach(([upTo], i) => add(g, `MATERIALS/${mk}/router/passes/${i}/1`, m.router.passes.length === 1 ? 'Profile cut passes' : `Profile cut passes, stock up to ${fracLabel(upTo)}`, 'int', 'matt'));
     for (const [tk, th] of Object.entries(m.thicknesses)) {
       const est = EST[`${mk}/${tk}`];
+      add(g, `MATERIALS/${mk}/thicknesses/${tk}/measured`, `${th.label}: measured thickness`, 'thick', 'matt', '', { th: tk });
       add(g, `MATERIALS/${mk}/thicknesses/${tk}/cost`, th.label, 'sheet', est ? 'claude' : 'matt', est || '', { th: tk });
       if (th.laserCost) add(g, `MATERIALS/${mk}/thicknesses/${tk}/laserCost`, `${th.label}: laser sheet`, 'sheet', 'matt', 'Laser jobs only.', { th: tk, laser: true });
       add(g, `MATERIALS/${mk}/thicknesses/${tk}/pf`, `${th.label}: price factor`, 'num', 'matt', '', { th: tk, def1: true });
@@ -1023,6 +1051,7 @@ export function cleanThickness(t) {
   if (!out.label || [out.cost, out.maxW, out.maxL, out.lbPerSqFt].some((v) => v === null)) return null;
   if (out.maxW > out.maxL) [out.maxW, out.maxL] = [out.maxL, out.maxW];
   const pf = n(t.pf, 0.1, 10); if (pf !== null && pf !== 1) out.pf = pf;
+  const got = n(t.measured, 0.02, 1.5); if (got) out.measured = got;
   if (t.laser) out.laser = true;
   if (Array.isArray(t.sheet) && t.sheet.length === 2 && t.sheet.every((v) => n(v, 12, 120) !== null) && !(t.sheet[0] === 48 && t.sheet[1] === 96)) out.sheet = t.sheet.map(Number);
   if (t.added) out.added = String(t.added).slice(0, 30);
@@ -1163,6 +1192,12 @@ export function applySettings(s) {
   for (const [path, d] of [...Object.entries(DEFAULTS), ...Object.entries(ADDED)]) {
     const v = Object.prototype.hasOwnProperty.call(values, path) ? values[path] : d;
     if (typeof d === 'boolean' ? typeof v === 'boolean' : Number.isFinite(v)) setPath(path, v);
+    else if (path.endsWith('/measured')) setPath(path, undefined);   // not measured: no leftover from the settings before
+  }
+  for (const m of Object.values(MATERIALS)) for (const [tk, th] of Object.entries(m.thicknesses)) {
+    if (th.raw === undefined) th.raw = th.label;   // as written in this file, or typed on the admin page
+    const l = thicknessLabel(th.raw, tk, th.measured);
+    th.label = l.text; th.sure = l.sure;
   }
   // Keep the quantity tiers biggest first, the way priceItem looks them up.
   SHOP.breaks.sort((a, b) => b[0] - a[0]);
@@ -1184,3 +1219,5 @@ export async function fetchSettings(url = '/api/pricing', ms = 2500) {
   } catch { /* defaults */ }
   return null;
 }
+// Name every thickness the same way before any settings are loaded, or if they can't be.
+applySettings(null);

@@ -27,13 +27,19 @@ function show(fl, v) {
     case 'bool': return v ? '1' : '';
     case 'pct': return String(r((fl.plus1 ? v - 1 : v) * 100, 3));
     case 'sheet': return (v * sheetSqFt(thOf(fl), fl.laser)).toFixed(2);
-    case 'mm': return String(r(v * 25.4, 2));
+    case 'mm': case 'thick': return String(r(v * 25.4, 2));
     case 'money': return Number.isInteger(v) ? String(v) : v.toFixed(Math.abs(v * 100 - Math.round(v * 100)) > 1e-9 ? 3 : 2);
     default: return String(v);
   }
 }
 function parse(fl, raw) {
   if (fl.kind === 'bool') return raw === '1' || raw === 'on';
+  if (fl.kind === 'thick') {
+    // Calipers read in mm or inches: "17.8", "17.8 mm", "0.701 in" and "0.701″" all work. A bare number under 1.2 is inches.
+    const [, n, u] = /^\s*(\d*\.?\d+)\s*(mm|in|inch|inches|"|″)?\s*$/i.exec(String(raw ?? '')) || [];
+    if (!String(raw ?? '').trim()) return undefined;
+    return n === undefined ? NaN : (u ? /^mm$/i.test(u) : +n >= 1.2) ? +n / 25.4 : +n;
+  }
   const t = String(raw ?? '').replace(/[$,%\s]|mm$/gi, '');
   if (t === '') return undefined;
   const n = Number(t);
@@ -50,6 +56,11 @@ function parse(fl, raw) {
 function check(fl, v) {
   if (Number.isNaN(v)) return 'is not a number';
   if (fl.kind === 'bool') return '';
+  if (fl.kind === 'thick') {
+    if (v === undefined) return '';
+    const listed = parseFloat(fl.th);
+    return Math.abs(v - listed) > listed * 0.2 ? `(${r(v * 25.4, 2)} mm) is too far from the listed ${listedMm(fl.th)} mm. Check the number, or add it as a new thickness` : '';
+  }
   if (v < 0) return 'can’t be negative';
   const p = fl.path;
   if (fl.kind === 'pct' && !fl.plus1 && v >= 1) return 'must be under 100%';
@@ -64,7 +75,7 @@ const showBox = (key, on, posted, label) => {
   return `<label class="chk"><input type="hidden" name="${esc(n)}" value=""><input type="checkbox" name="${esc(n)}" value="1"${v ? ' checked' : ''}> ${esc(label)}</label>`;
 };
 const unitPre = (fl) => (['money', 'sheet'].includes(fl.kind) ? '$' : '');
-const unitPost = (fl) => (fl.kind === 'pct' ? '%' : fl.kind === 'mm' ? 'mm' : fl.kind === 'sheet' ? '/ sheet' : '');
+const unitPost = (fl) => (fl.kind === 'pct' ? '%' : fl.kind === 'mm' || fl.kind === 'thick' ? 'mm' : fl.kind === 'sheet' ? '/ sheet' : '');
 
 const GROUP_NOTES = {
   'Order and markup': 'Material cost is marked up by a sliding amount: the cheap-stock markup up to the first price per square foot, sliding to the expensive-stock markup at the second.',
@@ -99,14 +110,22 @@ const confirmBox = (fl, s) => {
 const row = (fl, s, posted) => `<tr><td><b>${esc(fl.label)}</b>${fl.note ? `<div class="muted">${esc(fl.note)}</div>` : ''}</td><td>${box(fl, s, posted)}</td>
   <td class="muted mono def">${customPath(fl.path) ? '—' : fl.kind === 'bool' ? (defaultValue(fl.path) ? 'On' : 'Off') : esc(unitPre(fl) + show(fl, defaultValue(fl.path)) + (unitPost(fl) && fl.kind !== 'sheet' ? unitPost(fl) : ''))}</td><td>${sourcePill(fl, s)} ${confirmBox(fl, s)}</td></tr>`;
 
+// The listed thickness in mm, without the rounding of its key in inches (0.472″ is 12 mm, not 11.99).
+const listedMm = (tk) => r(Math.round(parseFloat(tk) * 25.4 * 20) / 20, 2);
+// What the sheets on hand measure, typed in when a delivery arrives. Blank = not measured, so the listed thickness is used.
+function measuredBox(fl, tk, s, posted) {
+  const now = currentValue(fl.path), m = (s.meta || {})[fl.path];
+  return `<div class="meas"><label>Measured thickness${box(fl, s, posted)}</label><div class="muted">Listed: <span class="mono">${listedMm(tk)} mm (${r(parseFloat(tk), 3)}″)</span>${now && m && m.at ? `<br>Measured ${esc(day(m.at))}` : ''}</div></div>`;
+}
+
 // A sign-blank thickness (ColorCore, ColorBoard): the price per square foot of blank, our cost for reference, weight, and sale.
 function signRow(mk, tk, th, f, s, posted, today) {
-  const rate = f('/sqftRate'), cost = f('/cost'), lb = f('/lbPerSqFt');
+  const rate = f('/sqftRate'), got = f('/measured'), cost = f('/cost'), lb = f('/lbPerSqFt');
   const key = saleKey(mk, tk), sl = (s.sales || {})[key] || {};
   const pv = (n, d) => (posted && n in posted ? posted[n] : d);
   const live = activeSale(th, today), ended = sl.off > 0 && sl.until && sl.until < today;
   const cell = (fl) => `<td>${box(fl, s, posted)}<div class="muted mono">default ${esc(unitPre(fl) + show(fl, defaultValue(fl.path)))}</div><div>${sourcePill(fl, s)} ${confirmBox(fl, s)}</div>${fl.note ? `<div class="muted">${esc(fl.note)}</div>` : ''}</td>`;
-  return `<tr data-mat="${esc(mk)}" data-th="${esc(tk)}" class="${th.hidden ? 'off' : ''}"><td><b>${esc(th.label)}</b><div class="muted">bought per sign, blanks up to 24″ × 48″, router only</div>${showBox(`${mk}/${tk}`, !th.hidden, posted, 'On the quote page')}</td>
+  return `<tr data-mat="${esc(mk)}" data-th="${esc(tk)}" class="${th.hidden ? 'off' : ''}"><td><b>${esc(th.label)}</b><div class="muted">bought per sign, blanks up to 24″ × 48″, router only</div>${measuredBox(got, tk, s, posted)}${showBox(`${mk}/${tk}`, !th.hidden, posted, 'On the quote page')}</td>
     ${cell(rate)}${cell(cost)}${cell(lb)}
     <td class="sale-cell"><span class="inp"><input type="text" inputmode="decimal" name="so:${esc(key)}" value="${esc(pv(`so:${key}`, sl.off > 0 ? String(r(sl.off * 100, 2)) : ''))}" placeholder="0" aria-label="Sale percent off"><i>% off</i></span>
       <label class="muted" style="margin-top:6px">Ends (blank = until you clear it)<input type="date" name="su:${esc(key)}" value="${esc(pv(`su:${key}`, sl.until || ''))}"></label>
@@ -138,7 +157,8 @@ export async function pricesPage(env, url, msg = '', posted = null, errors = [])
       const sqft = sheetSqFt(th);
       const added = !isBuiltIn(mk, tk);
       return `<tr data-mat="${esc(mk)}" data-th="${esc(tk)}" class="${th.hidden ? 'off' : ''}"><td><b>${esc(th.label)}</b>${added && isBuiltIn(mk) ? ' <span class="pill s-ready">Added</span>' : ''}<div class="muted">${stockSize(th)}, ${r(sqft, 1)} sq ft, ${th.laserOnly ? 'laser only' : th.laser ? (th.laserSheet ? `router; laser from ${th.laserSheet[0] / 12}′ × ${th.laserSheet[1] / 12}′` : 'laser or router') : 'router only'}</div>
-        <div class="muted mono">${r(parseFloat(tk), 3)}″ actual · parts up to ${th.maxW}″ × ${th.maxL}″</div>
+        <div class="muted mono">parts up to ${th.maxW}″ × ${th.maxL}″</div>
+        ${measuredBox(f('/measured'), tk, s, posted)}
         ${showBox(`${mk}/${tk}`, !th.hidden, posted, 'On the quote page')}
         ${added && (isBuiltIn(mk) || Object.keys(m.thicknesses).length > 1) ? `<div><a class="muted" href="/admin/prices/remove?key=${encodeURIComponent(`${mk}/${tk}`)}">Remove…</a></div>` : ''}</td>
         <td>${box(cost, s, posted)}<div class="muted mono persq" data-sqft="${sqft}">$${currentValue(cost.path).toFixed(2)} / sq ft</div>${added ? '' : `<div class="muted mono">default $${show(cost, defaultValue(cost.path))}</div>`}<div>${sourcePill(cost, s)} ${confirmBox(cost, s)}</div>${cost.note ? `<div class="muted">${esc(cost.note)}</div>` : ''}${lcost ? `<div style="margin-top:8px"><div class="muted">Laser sheet (${th.laserSheet[0] / 12}′ × ${th.laserSheet[1] / 12}′)</div>${box(lcost, s, posted)}<div class="muted mono persq" data-sqft="${sheetSqFt(th, true)}">$${currentValue(lcost.path).toFixed(2)} / sq ft</div>${added ? '' : `<div class="muted mono">default $${show(lcost, defaultValue(lcost.path))}</div>`}<div>${sourcePill(lcost, s)} ${confirmBox(lcost, s)}</div></div>` : ''}</td>
@@ -167,13 +187,13 @@ export async function pricesPage(env, url, msg = '', posted = null, errors = [])
   input.changed{background:#fff7e0;border-color:#e3b85a}.chk{display:inline-flex;flex-direction:row;align-items:center;gap:6px;font-size:13px}
   td.def{white-space:nowrap}table.top{margin-bottom:12px}table.ths td{min-width:110px}.sale-cell{min-width:190px}.sale-cell label{margin-top:4px}
   .ex b{display:block;font-size:15px}.ex s{color:#8a2b1d}.bar{position:sticky;bottom:0;background:#0f1316;color:#fff;padding:12px 18px;border-radius:14px;display:flex;gap:14px;align-items:center;flex-wrap:wrap;z-index:5}
-  .bar button{background:#fff;color:#0f1316}.err{background:#fdeceb;border-color:#f3c5bf;color:#8a2b1d}.toc a{margin-right:12px}.off{opacity:.55}.off:hover,.off:focus-within{opacity:1}
+  .bar button{background:#fff;color:#0f1316}.err{background:#fdeceb;border-color:#f3c5bf;color:#8a2b1d}.toc a{margin-right:12px}.meas{margin:10px 0;padding:10px 12px;background:#f2f4f0;border-radius:10px;font-size:13px}.meas label{font-weight:600;color:#0f1316}.meas .muted{margin-top:4px}.off{opacity:.55}.off:hover,.off:focus-within{opacity:1}
   @media(max-width:800px){table.ths,table.ths tbody,table.ths tr,table.ths td{display:block;width:100%}table.ths tr:first-child{display:none}table.ths tr{border-bottom:2px solid #e1e3df;padding:8px 0}}
   </style>
   ${msg ? `<div class="card" style="background:#e3f5e8;border-color:#bfe3c9">${esc(msg)}</div>` : ''}
   ${errors.length ? `<div class="card err"><b>Nothing was saved.</b> Fix these and save again:<ul>${errors.map((e) => `<li>${esc(e)}</li>`).join('')}</ul></div>` : ''}
   <div class="row" style="justify-content:space-between"><h1>Prices</h1><a class="btn" href="/admin/prices/add">Add a material</a></div>
-  <p class="sub">Every number the instant quote uses. Change any of them and press <b>Save prices</b>: the quote page and checkout use the new numbers within a few seconds. Sheet prices are what you pay for one sheet; the page works out the cost per square foot. Yellow boxes differ from the default in the code. <b>Estimate</b> means the default is Claude’s guess: type the real number, or tick <b>Looks right</b> if it is. A sale takes a percent off every part in that material and thickness, through the end date (New York time), and shows a badge on the quote page.</p>
+  <p class="sub">Every number the instant quote uses. Change any of them and press <b>Save prices</b>: the quote page and checkout use the new numbers within a few seconds. Sheet prices are what you pay for one sheet; the page works out the cost per square foot. When sheets arrive, type what they measure under <b>Measured thickness</b>, in mm or inches: it goes on the quote page, the AI drawing rules, and your cut sheets, and sets how deep pockets can go. It doesn’t change prices. Yellow boxes differ from the default in the code. <b>Estimate</b> means the default is Claude’s guess: type the real number, or tick <b>Looks right</b> if it is. A sale takes a percent off every part in that material and thickness, through the end date (New York time), and shows a badge on the quote page.</p>
   <p class="toc muted">Jump to: ${groups.filter((g) => !g.startsWith('mat:')).map((g) => `<a href="#g-${slug(g)}">${esc(g)}</a>`).join('')}${Object.entries(MATERIALS).filter(([, m]) => !m.deleted).map(([mk, m]) => `<a href="#m-${esc(mk)}">${esc(m.short)}</a>`).join('')}${logRows ? '<a href="#log">Changes</a>' : ''}</p>
   <form method="post" action="/admin/prices" id="prices">
     ${general}
@@ -194,7 +214,7 @@ export async function pricesPage(env, url, msg = '', posted = null, errors = [])
   const num = (t) => Number(String(t).replace(/[$,%\\s]|mm$/gi, ''));
   function parse(f, el) {
     if (f.kind === 'bool') return el.checked;
-    if (String(el.value).trim() === '') return undefined;
+    if (f.kind === 'thick' || String(el.value).trim() === '') return undefined;   // a measurement doesn't change prices
     const n = num(el.value); if (!Number.isFinite(n)) return undefined;
     return f.kind === 'pct' ? (f.plus1 ? 1 + n / 100 : n / 100) : f.kind === 'sheet' ? n / P.sheetSqFt(sheetOf(f), f.laser) : f.kind === 'mm' ? n / 25.4 : f.kind === 'int' ? Math.round(n) : n;
   }
@@ -295,18 +315,19 @@ export async function savePrices(request, env) {
     const raw = fl.kind === 'bool' ? (all.includes('1') ? '1' : '') : all[all.length - 1];
     let v = parse(fl, raw);
     const def = defaultValue(fl.path);
-    if (v === undefined) v = customPath(fl.path) ? currentValue(fl.path) : def;   // an empty box goes back to the default (an added one keeps its number)
+    if (v === undefined && fl.kind !== 'thick') v = customPath(fl.path) ? currentValue(fl.path) : def;   // an empty box goes back to the default (an added one keeps its number)
     const err = check(fl, v);
     if (err) { errors.push(`${label(fl)} ${err}.`); continue; }
     const cur = currentValue(fl.path);
     // Compare what's shown, so a sheet price typed back in the same as before isn't counted as a change.
     if (show(fl, v) === show(fl, cur)) {
+      if (fl.kind === 'thick') continue;
       if (form.get(`c:${fl.path}`) && !(meta[fl.path] && meta[fl.path].confirmed)) { meta[fl.path] = { at, confirmed: true }; log.unshift({ at, path: fl.path + '#confirmed', from: false, to: true }); n++; }
       continue;
     }
     const cp = customPath(fl.path);
     if (cp) { if (!setCustom(cp, v)) continue; }
-    else if (show(fl, v) === show(fl, def)) delete values[fl.path]; else values[fl.path] = v;
+    else if (v === undefined || show(fl, v) === show(fl, def)) delete values[fl.path]; else values[fl.path] = v;
     meta[fl.path] = { at, confirmed: true };
     log.unshift({ at, path: fl.path, from: cur, to: v });
     n++;
@@ -358,7 +379,7 @@ function thicknessFields(p, group = 'Wood') {
   const v = (k, d = '') => esc(p[k] ?? d);
   return `<div class="grid">
     <label>Actual thickness<span class="row" style="flex-wrap:nowrap"><input type="text" inputmode="decimal" name="t" value="${v('t')}" placeholder="18" required><select name="tu" style="width:auto">${['mm', 'in'].map((u) => `<option${(p.tu || 'mm') === u ? ' selected' : ''}>${u}</option>`).join('')}</select></span><span class="muted">Measure a sheet: plywood and acrylic run under nominal.</span></label>
-    <label>Label on the quote page<input type="text" name="label" value="${v('label')}" placeholder="made from the thickness, e.g. 18 mm (3/4″)"></label>
+    <label>Label on the quote page<input type="text" name="label" value="${v('label')}" placeholder="made from the thickness, e.g. 3/4″ (18 mm)"></label>
     <label>Sheet price<span class="row" style="flex-wrap:nowrap">$<input type="text" inputmode="decimal" name="price" value="${v('price')}" placeholder="95.00" required></span></label>
     <label>Sheet size<select name="sheet">${Object.entries(SHEETS).map(([k, [, , l]]) => `<option value="${k}"${(p.sheet || '48x96') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
     <label>Largest part online (inches)<span class="row" style="flex-wrap:nowrap"><input type="text" inputmode="decimal" name="maxW" value="${v('maxW')}" placeholder="48"> × <input type="text" inputmode="decimal" name="maxL" value="${v('maxL')}" placeholder="96"></span><span class="muted">Blank = the sheet, up to 48 × 96.</span></label>

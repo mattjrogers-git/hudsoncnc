@@ -19,7 +19,7 @@
 //   /admin/file/<id>        an uploaded drawing, as the customer sent it
 //
 // Sign-in is one password (the ADMIN_PASSWORD secret), kept in a signed cookie for 30 days.
-import { MATERIALS, SHOP, LASER, ROUTER_BITS, describe, fmtFrac, fmtBit, vDepth, shown, stockSize } from '../shop/pricing.js';
+import { actualThickness, MATERIALS, SHOP, LASER, ROUTER_BITS, describe, fmtFrac, fmtBit, vDepth, shown, stockSize } from '../shop/pricing.js';
 import { pricesPage, savePrices, addPage, saveAdd, removePage, saveRemove, saveRestore, renamePage, saveRename } from './prices.js';
 import { loadStock, saveStock, quarter } from './stock.js';
 import { usePricing } from './settings.js';
@@ -180,7 +180,7 @@ async function orderPage(env, o, site, msg = '', labelHtml = '') {
       <div class="row" style="justify-content:space-between"><h2 style="margin:0">Part ${i + 1}: ${esc(it.qty)} × ${esc(it.kind === 'file' ? it.fileName : 'simple shape')}</h2>
         <label class="row" style="color:#0f1316;font-size:14px"><input type="checkbox" name="cut${i}" form="f" ${l.cut ? 'checked' : ''}> Cut</label>${l.recut && !l.cut ? `<div class="muted">${esc(l.recut.qty)} to recut in the next batch (${esc(WHY[l.recut.reason] || l.recut.reason)})</div>` : ''}</div>
       <p style="margin:6px 0">${esc(l.text)}</p>
-      <dl class="kv"><dt>Material</dt><dd>${esc(mat.name)}, ${esc(th.label)}${it.color ? `, ${esc(it.color)}` : ''}</dd>
+      <dl class="kv"><dt>Material</dt><dd>${esc(mat.name)}, ${esc(th.label)}${th.measured ? ', measured' : ''}${it.color ? `, ${esc(it.color)}` : ''}</dd>
       <dt>Machine</dt><dd>${it.process === 'laser' ? 'Laser' : `Router${pl ? `: ${fmtBit(pl.bit)} bit, ${pl.passes} passes${pl.secondBit ? `, then ${fmtBit(pl.secondBit)} for tight corners` : ''}${pl.tabs ? ', tabs' : ''}` : ''}`}</dd>
       <dt>Size</dt><dd class="mono">${esc(it.width)}″ × ${esc(it.height)}″${it.kind === 'file' ? ` · ${esc(it.cutLength)}″ of cutting · ${esc(it.pierces)} paths${it.insideRadius != null ? ` · tightest inside corner ${esc(it.insideRadius)}″` : ''}` : ''}</dd>
       <dt>Edges</dt><dd>${esc(it.edge)}</dd><dt>Price</dt><dd class="mono">${esc(it.qty)} × ${money(l.unit)} = ${money(l.total)}</dd>
@@ -455,12 +455,12 @@ async function saveStockForm(request, env) {
 const inch = (n) => fmtFrac(n).replace('″', '"');
 function batchNotes(it, lay, sh, only = 0) {
   const sheets = only ? [lay.sheets[only - 1]] : lay.sheets;
-  const mat = MATERIALS[it.material], th = mat.thicknesses[it.thickness], t = parseFloat(it.thickness);
+  const mat = MATERIALS[it.material], th = mat.thicknesses[it.thickness], t = Math.round(actualThickness(it.material, it.thickness) * 1000) / 1000;
   const layers = new Set();
   for (const s of sheets) for (const c of s.placed) for (const k of c.part.contours) layers.add(k.layer);
   const tabbed = [...new Set(sheets.flatMap((s) => s.placed.filter((c) => c.part.tabs).map((c) => c.part.label)))];
   const n = [
-    `${th.label} ${mat.name}, ${t}" thick. Units: inches.`,
+    `${th.label} ${mat.name}, ${t}" thick${th.measured ? ' (measured)' : ''}. Units: inches.`,
     ...(sh.laser ? laserSheetNote(lay, only ? sheets[0] : null) : only && sheets[0].offcut ? [`Offcut ${sheets[0].offcut}: ${sheets[0].W}" (X) x ${sheets[0].H}" (Y). Origin 0,0 at its bottom left corner. Parts start at its upper left corner.`] : [`Sheet ${lay.W}" (X) x ${lay.H}" (Y). Origin 0,0 at the bottom left corner of the sheet.`]),
     sh.laser ? `Laser: drawn true size. Set kerf offset (about ${LASER.kerf.split(' ')[0].replace('″', '"')}) in the laser software.`
       : `Router: ${fmtBit(sh.plan.bit).replace('\u00a0', ' ').replace('″', '"')} bit, ${sh.plan.passes} pass${sh.plan.passes === 1 ? "" : "es"} through. Parts ${sh.spacing}" (${Math.round(sh.spacing * 25.4)} mm) apart (${inch(SHOP.tabExtra)} around tabbed parts).`,

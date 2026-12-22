@@ -1,6 +1,6 @@
 // Custom Cut page: reads an uploaded drawing (or builds a simple shape), draws it to scale,
 // prices it live from pricing.js, and keeps the order in this browser until checkout.
-import { SHOP, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, maxPocket, fetchSettings, needsDrawing, maxBreak, activeSale, SIGN, blankDims, blankUsable, blankSqFt, blankFor, shown as offered, shownThicknesses, stockState, thicknessOut, STOCK } from './pricing.js';
+import { SHOP, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, actualThickness, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, maxPocket, fetchSettings, needsDrawing, maxBreak, activeSale, SIGN, blankDims, blankUsable, blankSqFt, blankFor, shown as offered, shownThicknesses, stockState, thicknessOut, STOCK } from './pricing.js';
 // Reads "3/16", "1 1/2", "2", or "0.25" as inches.
 function inches(v) {
   const t = String(v || '').trim().replace(/["″]|in(ch(es)?)?$/i, '').trim();
@@ -98,6 +98,9 @@ function setMode(mode) {
   $('cc-form').classList.toggle('mode-shape', mode === 'shape');
   document.querySelectorAll('input[name=mode]').forEach((r) => { r.checked = r.value === mode; });
 }
+
+// The thickness of the sheets on hand (measured on the Prices page), for pocket and V-carve limits.
+const realThickness = () => actualThickness(state.material, state.thickness);
 
 function readSpec() {
   const common = { blank: MATERIALS[state.material].sign ? $('blank').value : undefined, material: state.material, thickness: state.thickness, process: state.process, edge: $('edge').value, color: $('color').value, qty: $('q').value, note: $('note').value.trim(), tight: $('tight').checked };
@@ -368,14 +371,14 @@ function featName(g) {
   return `${g.n > 1 ? g.n + ' × ' : ''}${round ? 'round hole' : 'cutout'}`;
 }
 function depthOptions(cur) {
-  const max = maxPocket(state.thickness);
+  const max = maxPocket(realThickness());
   const ds = POCKET.depths.filter((d) => d <= max + 1e-9);
   if (!ds.includes(max)) ds.push(max);
   if (typeof cur === 'number' && !ds.includes(cur)) ds.push(cur);
   return ds.sort((a, b) => a - b).map((d) => `<option value="${d}"${d === cur ? ' selected' : ''}${d > max + 1e-9 ? ' disabled' : ''}>${fmtFrac(d)} deep</option>`).join('');
 }
 function vDepthOptions(cur) {
-  const max = maxVcarve(state.thickness);
+  const max = maxVcarve(realThickness());
   const ds = VCARVE.depths.filter((d) => d <= max + 2e-3);
   if (!ds.some((d) => Math.abs(d - max) < 2e-3)) ds.push(max);
   return ds.sort((a, b) => a - b).map((d) => `<option value="${d}"${Math.abs(d - cur) < 1e-6 ? ' selected' : ''}>up to ${fmtFrac(d)} deep</option>`).join('');
@@ -418,9 +421,9 @@ function selectFeature(g, scroll) {
 // Pockets can't go deeper than the stock allows; switching to the laser turns pockets back into through cuts.
 function fixOps() {
   if (!state.file) return;
-  const max = maxPocket(state.thickness);
+  const max = maxPocket(realThickness());
   // Settings read from the file's own layers stay as drawn: if they don't fit this stock or machine, the page says so.
-  state.file.ops = state.file.ops.map((o, g) => (state.file.asDrawn[g] ? o : typeof o === 'number' ? (state.process === 'laser' ? 't' : Math.min(o, max)) : vDepth(o) ? `v${Math.min(vDepth(o), maxVcarve(state.thickness))}` : o));
+  state.file.ops = state.file.ops.map((o, g) => (state.file.asDrawn[g] ? o : typeof o === 'number' ? (state.process === 'laser' ? 't' : Math.min(o, max)) : vDepth(o) ? `v${Math.min(vDepth(o), maxVcarve(realThickness()))}` : o));
 }
 
 // ---------- uploads ----------
@@ -589,7 +592,7 @@ document.addEventListener('change', (e) => {
   else if (t.name === 'proc') { state.process = t.value; fixOps(); renderFeatures(); }
   else if (t.closest && t.closest('#feat-list')) {
     const li = t.closest('li'), g = +li.dataset.g, f = state.file;
-    if (t.matches('[data-op]')) f.ops[g] = t.value === 'p' ? Math.min(0.125, maxPocket(state.thickness)) : t.value === 'v' ? `v${Math.min(VCARVE.def, maxVcarve(state.thickness))}` : t.value;
+    if (t.matches('[data-op]')) f.ops[g] = t.value === 'p' ? Math.min(0.125, maxPocket(realThickness())) : t.value === 'v' ? `v${Math.min(VCARVE.def, maxVcarve(realThickness()))}` : t.value;
     else if (t.matches('[data-depth]')) f.ops[g] = vDepth(f.ops[g]) ? `v${parseFloat(t.value)}` : parseFloat(t.value);
     f.asDrawn[g] = false; state.sel = g; renderFeatures(); update(); return;
   }
