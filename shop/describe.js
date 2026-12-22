@@ -28,9 +28,20 @@ function unitOf(u) {
 const SIZE_FRAC = String.raw`(?<=(?:x|by|\*)\s*\d+(?:\.\d+)?\s)(?<!\d\/\d+\s*(?:"|''|in\b\.?|inch(?:es)?)?\s*(?:x|by|\*)\s*\d+(?:\.\d+)?\s)(\d+\/\d+)`;
 const measureRe = new RegExp(`(${NUM})(${UNIT})`, 'gi');
 
+// Materials people ask for that aren't in the price tool's list. Plain "maple"/"walnut" and so on also covers their plywood.
+const OTHER = /\b(?:(?:red|blue|green|yellow|orange|pink|purple|gold|silver|bronze|mirror(?:ed)?|frosted|tinted|smoked?|gr[ae]y|colou?red|fluorescent|neon)\s+(?:\w+\s+)?(?:acrylic|plexi\w*)|(?:white |red |rift )?oak|walnut|maple|cherry|mahogany|sapele|ash|hickory|teak|cedar|bamboo|hardwood|melamine|particle ?board|hardboard|osb|alumin(?:i)?um|steel|brass|copper|acm|dibond|polycarbonate|lexan|delrin|nylon|corian|phenolic|gatorfoam|foam ?board|foam|leather|cardboard)\b/;
+// "two dozen" -> 24, "twenty-five" -> 25, "1,000" -> 1000, before the other rules see them.
+function plainNumbers(s) {
+  const tens = { twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60, seventy: 70, eighty: 80, ninety: 90 }, ones = Object.keys(WORDS).filter((k) => WORDS[k] < 10 && k.length > 2);
+  return s.replace(/(\d),(\d{3})\b/g, '$1$2')
+    .replace(new RegExp(`\\b(${Object.keys(tens).join('|')})[\\s-]+(${ones.join('|')})\\b`, 'g'), (_, a, b) => tens[a] + WORDS[b])
+    .replace(/\b(sixty|seventy|eighty|ninety)\b/g, (a) => tens[a])
+    .replace(new RegExp(`\\b(\\d+|${Object.keys(WORDS).filter((k) => k.length > 2 && !['hundred', 'dozen', 'pair', 'couple'].includes(k)).join('|')}|a couple|a)\\s+(dozen|hundred)\\b(?:\\s+of\\b)?`, 'g'), (_, a, b) => (a === 'a' ? 1 : a === 'a couple' ? 2 : WORDS[a] || +a) * WORDS[b]);
+}
+
 export function parseRequest(text, MATERIALS) {
   const said = [], found = {};
-  let t = ' ' + String(text || '').toLowerCase()
+  let t = ' ' + plainNumbers(String(text || '').toLowerCase())
     .replace(/[“”″]/g, '"').replace(/[‘’′]/g, "'").replace(/×/g, ' x ')
     .replace(/(\d)\s*-\s*(?=(?:inch|in\b|mm\b|cm\b|ft\b|foot\b|feet\b))/g, '$1 ')   // "12-inch" -> "12 inch"
     .replace(/\s+/g, ' ') + ' ';
@@ -47,7 +58,10 @@ export function parseRequest(text, MATERIALS) {
   const own = Object.entries(MATERIALS).filter(([, m]) => (m.custom || m.renamed) && !m.hidden)
     .flatMap(([k, m]) => [m.name, m.short].filter(Boolean).map((n) => [k, n.toLowerCase()])).sort((a, b) => b[1].length - a[1].length)
     .find(([, n]) => t.includes(' ' + n + ' ') || t.includes(' ' + n.replace(/s$/, '') + ' '));
+  // Something we don't stock: say so, or it would be priced as the material already picked ("oak plywood" as birch).
+  const other = !own && t.match(OTHER);
   if (own) mat = own[0];
+  else if (other) found.special = other[0].trim();
   else if (/acrylic|plexi|perspex|lucite/.test(t)) mat = /black/.test(t) ? 'acrylic-black' : /white/.test(t) ? 'acrylic-white' : 'acrylic-clear';
   else if (/\bacx\b|cabinet[- ]grade/.test(t)) mat = 'acx';
   else if (/poplar/.test(t)) mat = 'poplar-ply';

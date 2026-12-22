@@ -10,6 +10,7 @@
 .fq-grp h2 { font-size: clamp(1.7rem, 2.8vw, 2.4rem); }
 .fq-grp .k { font: 500 .72rem/1 var(--f-mono); letter-spacing: .14em; color: var(--accent); }
 @media (max-width: 860px) { .fq-grp { grid-template-columns: minmax(0, 1fr); } .fq-grp > div:first-child { position: static; } }
+.lz-off { margin: 0; padding: 16px 18px; border-radius: 14px; background: #fff3d6; color: var(--ink); line-height: 1.5; }
 <!--/style-->
 
 <!--body-->
@@ -55,7 +56,8 @@
   <div class="fq-grp" id="laser">
     <div class="rv"><span class="k">03</span><h2>Laser</h2><p><a class="link" href="laser.html">Laser services and prices <span>→</span></a></p></div>
     <div class="qa rv">
-      <details><summary>Do you laser cut and engrave?</summary><div><p>Yes. We run a 100W CO2 laser with a 39″ × 31″ bed. It cuts material up to 20 mm (about ¾″) thick and engraves wood, acrylic, leather, glass, stone, and coated metals.</p></div></details>
+      <p class="lz-off" data-laser-off style="margin-bottom:16px"><b>Laser cutting is paused until February 1, 2027.</b> A new laser is on its way. We take laser orders again that day.</p>
+      <details><summary>Do you laser cut and engrave?</summary><div><p data-laser-off><b>Laser cutting is paused until February 1, 2027.</b> A new laser is on its way. We take laser orders again that day. Until then, the CNC router cuts acrylic, plywood, and MDF.</p><p>Yes. We run a 100W CO2 laser with a 39″ × 31″ bed. It cuts material up to 20 mm (about ¾″) thick and engraves wood, acrylic, leather, glass, stone, and coated metals.</p></div></details>
       <details><summary>What is the laser's thickest cut?</summary><div><p>Up to 20 mm (about ¾″) in plywood and acrylic. Thicker material goes on the CNC router.</p></div></details>
       <details><summary>How much does laser engraving cost?</summary><div><p>Common jobs start at $4 for an engraved tag and $28 for a small engraved sign. Custom work is $150 per hour of laser time, and laser orders have a $200 job minimum. Full pricing is on the <a href="laser.html#pricing">laser page</a>.</p></div></details>
     </div>
@@ -90,4 +92,5 @@
     <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center"><a class="btn" href="contact.html">Start a project <span class="arr">→</span></a><span class="phone">845-384-2994</span><span class="band-note">We usually reply within 24 hours.</span></div>
   </div>
 </section>
+<script>if (Date.now() >= Date.parse('2027-02-01T05:00:00Z')) document.querySelectorAll('[data-laser-off]').forEach((e) => e.remove());</script>
 <!--/body-->

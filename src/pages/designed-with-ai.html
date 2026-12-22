@@ -33,6 +33,8 @@
 .ai-how p, .ai-note { color: var(--ink-2); }
 .ai-ask { margin-top: 10px; }
 @media (max-width: 760px) { .ai-how { grid-template-columns: minmax(0, 1fr); } .ai-addr .btn { width: 100%; justify-content: center; } }
+.ai-link { display: grid; gap: 12px; max-width: 70ch; margin-top: 32px; }
+.ai-link b { font-weight: 600; overflow-wrap: anywhere; }
 <!--/style-->
 
 <!--body-->
@@ -134,6 +136,12 @@ Before you export, check that the parts fit together at the actual thickness wit
         <li>“Design a wall shelf using Hudson Valley CNC’s drawing rules, then price it in 1/2″ Baltic birch.”</li>
         <li>“Which materials and thicknesses can Hudson Valley CNC cut on the laser?”</li>
       </ul>
+    </div>
+    <div class="ai-link">
+      <h3>No connector? Ask for a price link</h3>
+      <p>For a simple shape, ChatGPT, Claude, or any other AI tool can write a link that opens our price tool with your part already drawn and priced. Paste this into your chat, with your own part in it:</p>
+      <p>“Give me a Hudson Valley CNC price link for 10 rectangles 3 x 6 in 1/4 Baltic birch. Write the request after <b>https://hudsoncnc.com/custom-cut?ask=</b> with %20 for spaces: quantity, shape, size in inches, thickness, and material.”</p>
+      <p>The link looks like this: <a class="link" href="custom-cut.html?ask=10%20rectangles%203%20x%206%20in%201/4%20Baltic%20birch">10 rectangles, 3 × 6 in, in 1/4″ Baltic birch →</a> Check the size, quantity, and material on the page before you order.</p>
     </div>
     <p class="ai-note">Prices are in US dollars, before tax and shipping, and are confirmed at checkout. A drawing you have priced is stored so the link can open it.</p>
   </div>

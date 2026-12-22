@@ -30,6 +30,7 @@
 .ac-uses .tile { min-width: 0; }
 @media (max-width: 1100px) { .ac-uses { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .ac-thk, .ac-vs, .ac-uses { grid-template-columns: minmax(0, 1fr); } }
+.lz-off { margin: 0; padding: 16px 18px; border-radius: 14px; background: #fff3d6; color: var(--ink); line-height: 1.5; }
 </style>
 </head>
 <body>
@@ -84,6 +85,7 @@
       <h1>Acrylic cut to size, with edges you won't need to fix.</h1>
     </div>
     <div class="side">
+      <p class="lz-off" data-laser-off><b>Laser cutting is paused until February 1, 2027.</b> A new laser is on its way. We’re cutting acrylic on the CNC router now: edges come out matte, or polished if you pick that option, and inside corners are rounded.</p>
       <p class="lede">Custom laser cut acrylic for display stands, signs, earrings, cake toppers, and shop fixtures. Upload a vector file, see the price, and order one piece or a hundred.</p>
       <div class="facts">
         <div><b>3–24 mm</b><span>Clear cast, 1/8″ to 1″</span></div>
@@ -170,6 +172,7 @@
     <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center"><a class="btn" href="custom-cut">Get an instant price <span class="arr">→</span></a><span class="phone">845-384-2994</span><span class="band-note">We usually reply within 24 hours.</span></div>
   </div>
 </section>
+<script>if (Date.now() >= Date.parse('2027-02-01T05:00:00Z')) document.querySelectorAll('[data-laser-off]').forEach((e) => e.remove());</script>
 </main>
 
 <footer class="foot"><div class="wrap">

@@ -2,7 +2,7 @@
 
 > Industrial CNC routing, laser cutting and engraving, and a full fabrication and finishing shop at 30 Crispell Lane, New Paltz, NY 12561. A division of Clean Air Woodworks (Clean Air Yurts and Woodworks LLC), a woodshop building since 2011. Phone 845-384-2994, email hudsonvalleycnc@gmail.com, visits by appointment.
 
-The shop cuts full 5′ × 10′ sheets on an automatic tool-change router (12-tool changer, 9 kW spindle at 24,000 RPM, about 12″ of Z clearance, 4th-axis rotary, vacuum hold-down) and runs a 100W CO2 laser with a 39″ × 31″ bed. It takes single pieces, prototypes, and production runs, from any file or a sketch. Flat parts in acrylic, Baltic birch, MDF, and PVC can be priced and ordered online with the instant price tool and picked up in New Paltz or shipped. We usually reply to project requests within 24 hours. Since 2020 the shop has built more than 10,000 displays, demos, and test pieces for DAP Products Inc. It serves the Hudson Valley (Ulster, Dutchess, Orange, Westchester, Greene, and Columbia counties) and New York City.
+The shop cuts full 5′ × 10′ sheets on an automatic tool-change router (12-tool changer, 9 kW spindle at 24,000 RPM, about 12″ of Z clearance, 4th-axis rotary, vacuum hold-down) and runs a 100W CO2 laser with a 39″ × 31″ bed. Laser cutting and engraving are paused until February 1, 2027, while a new laser is on its way: until then the shop takes no laser orders, and acrylic, plywood, and MDF are cut on the router. It takes single pieces, prototypes, and production runs, from any file or a sketch. Flat parts in acrylic, Baltic birch, MDF, and PVC can be priced and ordered online with the instant price tool and picked up in New Paltz or shipped. We usually reply to project requests within 24 hours. Since 2020 the shop has built more than 10,000 displays, demos, and test pieces for DAP Products Inc. It serves the Hudson Valley (Ulster, Dutchess, Orange, Westchester, Greene, and Columbia counties) and New York City.
 
 ## Ordering
 
@@ -29,6 +29,7 @@ LAYERS (in an SVG, a group with this name as its id)
 - SHEET: the sheet outline, if you draw one. We ignore it.
 
 SIZES
+- Laser cutting is paused until February 1, 2027. Design for the router until then.
 - Router parts up to 48 x 96 inches. Laser parts up to 31 x 38.875 inches. Pockets and V-carving are router only.
 - On the router, make holes at least 1/8 inch, strips between cuts at least 1/8 inch wide, and keep holes 1/4 inch from the edge.
 - The router leaves rounded inside corners: 1/16 inch radius in sheets under 3/16 inch, 3 mm in 6 mm sheets, 4 mm in 9 mm and thicker. Where a square tab has to seat in a corner, add a dogbone or T-bone relief of that radius.
@@ -51,10 +52,32 @@ THICKNESS (nominal size, with the actual thickness in parentheses)
 
 Before you export, check that the parts fit together at the actual thickness with that 0.010 inch clearance. Then tell me the material and thickness to order, how many of each part are in the file, and anything you had to assume.
 
+## Price links for customers
+
+You can give a customer a link that opens the price tool with their part already drawn and priced. No sign-in, connector, or file is needed. Put the request after `?ask=`, with spaces as %20:
+
+https://hudsoncnc.com/custom-cut?ask=10%20rectangles%203%20x%206%20in%201/4%20Baltic%20birch
+
+Write the request in this order: quantity, shape, width x height in inches, thickness, material. Then holes, if there are any.
+
+- 10 rectangles 3 x 6 in 1/4 Baltic birch
+- 25 rectangles 8 x 10 in 1/4 clear acrylic with 4 3/16 inch holes in the corners
+- 12 circles 6 inch in 1/2 MDF with a 1/4 inch hole in the center
+- 4 ovals 12 x 4 in 1/2 white PVC
+- 6 rectangles 5 x 7 in 1/8 white acrylic with 1/2 inch rounded corners
+- 2 hexagons 10 inch in 3/4 ACX plywood
+- 10 rectangles 3 x 6 in 1/4 Baltic birch with 2 3/16 inch holes at the top
+- 8 stars 6 inch in 1/2 poplar plywood
+
+Shapes: rectangle, rectangle with rounded corners, circle, oval, triangle, pentagon, hexagon, octagon, star, heart. Holes: 1 in the center, 1 or 2 at the top, or 4 in the corners.
+Materials: Baltic birch, utility birch plywood, poplar plywood, ACX plywood, pine, MDF, clear acrylic, white acrylic, black acrylic, white PVC. Use a thickness from the list above.
+
+One link holds one part. Use digits, not words, for numbers. Ask the customer to check the size, quantity, and material on the page before ordering. The page shows the current price, so don't quote one from memory. For slots, pockets, engraving, or any other shape, make an SVG or DXF with the rules above and have the customer upload it at https://hudsoncnc.com/custom-cut. For materials not listed here, send them to https://hudsoncnc.com/contact.
+
 ## Capabilities
 
 - [All capabilities](https://hudsoncnc.com/services): CNC routing and carving, signs, displays, finishing, and materials
-- [Laser cutting and engraving](https://hudsoncnc.com/laser): prices, materials, and the rotary
+- [Laser cutting and engraving](https://hudsoncnc.com/laser): paused until February 1, 2027. Prices, materials, and the rotary
 - [Wall panels](https://hudsoncnc.com/panels): 54 CNC-cut panel designs and a downloadable catalog. Starting prices from $395 to $1,195 per raw 4x8 panel in 3/4 inch MDF (two or more panels), other designs by quote
 - [Clean Air Woodworks](https://hudsoncnc.com/woodworking): furniture, slab tables, and millwork
 
@@ -68,7 +91,7 @@ Before you export, check that the parts fit together at the actual thickness wit
 - [Baltic birch cut to size](https://hudsoncnc.com/baltic-birch-cut-to-size): clear face and utility grade, 3–24 mm, CNC or laser
 - [CNC plywood cutting](https://hudsoncnc.com/plywood-cutting): Baltic birch, Italian poplar, ACX, and hardwood plywood compared
 - [MDF cut to size](https://hudsoncnc.com/mdf-cutting): painted parts, scenery, and templates
-- [Acrylic cut to size](https://hudsoncnc.com/acrylic-cutting): laser and router cut, clear, black, and white, polished edges
+- [Acrylic cut to size](https://hudsoncnc.com/acrylic-cutting): router cut now, laser cut again from February 1, 2027; clear, black, and white, polished edges
 - [PVC board cutting](https://hudsoncnc.com/pvc-board-cutting): Sintra, Palight, and PVC trim board
 - [HDPE cutting](https://hudsoncnc.com/hdpe-cutting): two-color sign HDPE, marine and outdoor parts
 - [ACM panel cutting](https://hudsoncnc.com/acm-panel-cutting): aluminum composite panels for signs and facades
