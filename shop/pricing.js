@@ -18,7 +18,7 @@ export const SHOP = {
   waste: 0.15,               // extra material for offcuts and nesting (15%)
   gap: 0.125,                // inches between parts, on top of the bit's width
   setup: 8.0,                // per simple part: nesting and machine setup, spread over the quantity
-  fileSetup: 15.0,           // per uploaded drawing: file check and cleanup, spread over the quantity
+  fileSetup: 15.0,           // once per order with an uploaded drawing: file check and setup, however many parts (Matt, 2026-12-22, for now)
   drawingFee: 10,            // once per design made without an uploaded drawing, when needsDrawing() says so. Set on /admin/prices; 0 = no fee.
   // Which parts built in the tool pay the drawing fee: 'holes' = only shapes with holes (plain preset shapes are free),
   // 'all' = every part made without an uploaded file, 'none' = never. Uploaded SVG and DXF files never pay it.
@@ -697,7 +697,7 @@ export function priceItem(it, floor = true) {
   let cutLen, pierces, setupFee;
   let featureMin = 0, carving = false, clearBit = false;
   if (it.kind === 'file') {
-    cutLen = it.cutLength; pierces = it.pierces; setupFee = SHOP.fileSetup;
+    cutLen = it.cutLength; pierces = it.pierces; setupFee = 0;   // the file setup is charged once per order, in priceCart
     // Features set to pocket or engrave are not cut through: take them out of the through-cut, then add their own time.
     (it.groups || []).forEach((g, i) => {
       const o = (it.ops || [])[i];
@@ -850,6 +850,8 @@ export function withLiveRate(cart, q) {
   return cart;
 }
 
+// True when a part's order pays the file setup (once per order).
+export const needsSetup = (it) => !!it && it.kind === 'file' && !isSign(it) && SHOP.fileSetup > 0;
 // True when a part pays the one-time drawing fee (see SHOP.drawingFeeFor). Uploaded drawings never do.
 export function needsDrawing(it) {
   if (!it || it.kind === 'file' || !(SHOP.drawingFee > 0)) return false;
@@ -878,22 +880,24 @@ export function priceCart(rawItems) {
   const partsTotal = subtotal;
   const drawings = lines.filter((l) => needsDrawing(l.item)).length;
   const drawingFee = round2(drawings * SHOP.drawingFee);
+  // Uploaded drawings: one setup for the whole order, however many files or parts it has. Sign blanks include theirs.
+  const setupFee = round2(lines.some((l) => needsSetup(l.item)) ? SHOP.fileSetup : 0);
   // Small orders are charged the minimum instead of being turned away.
   // Sign blanks have their own minimum per order (Matt, 2026-12-16): small signs share a bigger blank, so two 12x12 signs
   // together meet it. Whichever minimum leaves the bigger shortfall is charged, once.
   const signTotal = round2(lines.filter((l) => isSign(l.item)).reduce((t, l) => t + l.total, 0));
   const signShort = signTotal > 0 && signTotal < SIGN.minimum ? SIGN.minimum - signTotal : 0;
-  const shopShort = lines.length && partsTotal + drawingFee < SHOP.orderMinimum ? SHOP.orderMinimum - partsTotal - drawingFee : 0;
+  const shopShort = lines.length && partsTotal + drawingFee + setupFee < SHOP.orderMinimum ? SHOP.orderMinimum - partsTotal - drawingFee - setupFee : 0;
   const minimumCharge = round2(Math.max(signShort, shopShort));
   const minimumKind = minimumCharge ? (signShort >= shopShort ? 'sign' : 'order') : '';
-  subtotal = round2(partsTotal + drawingFee + minimumCharge);
+  subtotal = round2(partsTotal + drawingFee + setupFee + minimumCharge);
   const lead = lines.some((l) => l.lead === 'order') ? LEAD.order : LEAD.stock;
   const shipping = [
     { id: 'pickup', label: SHIPPING.pickup.label, amount: 0, days: lead.days },
   ];
   const box = SHIPPING.ups.enabled ? pickBox(lines) : null;
   if (box) shipping.push({ id: 'ups', label: `${SHIPPING.ups.label} (${box.name.toLowerCase()})`, amount: box.amount, box: { name: box.name, l: box.l, w: box.w, h: box.h, packedLb: box.packedLb, packing: box.packing }, days: [lead.days[0] + SHIPPING.ups.days[0], lead.days[1] + SHIPPING.ups.days[1]] });
-  return { lines, errors, subtotal, weightLb: round2(weight), lead, shipping, upsEnabled: SHIPPING.ups.enabled, partsTotal, drawings, drawingFee, minimumCharge, minimumKind, signTotal, belowMinimum: false };
+  return { lines, errors, subtotal, weightLb: round2(weight), lead, shipping, upsEnabled: SHIPPING.ups.enabled, partsTotal, drawings, drawingFee, setupFee, minimumCharge, minimumKind, signTotal, belowMinimum: false };
 }
 
 // ---------- Prices you can change at /admin/prices ----------
@@ -946,7 +950,7 @@ export function pricingFields() {
   const g3 = 'Shop time and labor';
   add(g3, 'SHOP/machineRate', 'Machine rate ($ per hour of cutting)', 'money', 'claude', 'Charged only for estimated cutting minutes. Setup, file checks, handling, and cleanup are separate lines below.');
   add(g3, 'SHOP/setup', 'Setup per simple-shape part', 'money', 'claude', 'Spread over the quantity.');
-  add(g3, 'SHOP/fileSetup', 'File check per uploaded drawing', 'money', 'claude', 'Spread over the quantity.');
+  add(g3, 'SHOP/fileSetup', 'File setup, per order', 'money', 'matt', 'Once per order with an uploaded drawing, however many files or parts. Its own line in the cart and at checkout. 0 = no fee.');
   add(g3, 'SHOP/handling', 'Handling per piece', 'money', 'claude', 'Sorting and packing.');
   add(g3, 'SHOP/handlingPerLb', 'Handling per pound', 'money', 'claude', 'Moving heavier sheets.');
   add(g3, 'SHOP/cleanup', 'Edge cleanup per sq in of cut edge', 'money', 'claude', 'Cut length × thickness.');

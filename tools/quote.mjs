@@ -136,7 +136,7 @@ for (const e of cart.errors) console.log(`NOT ORDERABLE ONLINE: ${e}`);
 for (const f of forced) console.log(`  same formula anyway, part ${f.part}: ${f.text}: ${f.item.qty} × ${money(f.unit)} = ${money(f.total)}${f.sheetUse ? ` · charged ${f.sheetUse === 'sheet' ? 'a full sheet' : 'the full width'}` : ''}`);
 if (cart.lines.length) {
   console.log('');
-  console.log(`Parts ${money(cart.partsTotal)}${cart.drawingFee ? ` + drawing fee ${money(cart.drawingFee)}` : ''}${cart.minimumCharge ? ` + small-order minimum ${money(cart.minimumCharge)}` : ''} = ${money(cart.subtotal)} before tax`);
+  console.log(`Parts ${money(cart.partsTotal)}${cart.drawingFee ? ` + drawing fee ${money(cart.drawingFee)}` : ''}${cart.setupFee ? ` + setup ${money(cart.setupFee)} (once per order)` : ''}${cart.minimumCharge ? ` + small-order minimum ${money(cart.minimumCharge)}` : ''} = ${money(cart.subtotal)} before tax`);
   const w = P.SHOP.welcome;
   if (w && w.percent) console.log(`(First-time customers with ${w.code}: ${w.percent}% off at checkout.)`);
   console.log(`Lead time ${cart.lead.days.join('–')} days · weight ${cart.weightLb} lb`);

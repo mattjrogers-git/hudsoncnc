@@ -170,8 +170,16 @@ async function checkout(request, env, url) {
     if (tax) f.append(`${k}[price_data][tax_behavior]`, 'exclusive');
     f.append(`${k}[price_data][product_data][name]`, 'Drawing setup: we draw and check the cut file (once per design)');
   }
-  if (cart.minimumCharge) {
+  if (cart.setupFee) {
     const k = `line_items[${cart.lines.length + (cart.drawingFee ? 1 : 0)}]`;
+    f.append(`${k}[quantity]`, '1');
+    f.append(`${k}[price_data][currency]`, SHOP.currency);
+    f.append(`${k}[price_data][unit_amount]`, String(Math.round(cart.setupFee * 100)));
+    if (tax) f.append(`${k}[price_data][tax_behavior]`, 'exclusive');
+    f.append(`${k}[price_data][product_data][name]`, 'Setup: file check and machine setup (once per order)');
+  }
+  if (cart.minimumCharge) {
+    const k = `line_items[${cart.lines.length + (cart.drawingFee ? 1 : 0) + (cart.setupFee ? 1 : 0)}]`;
     f.append(`${k}[quantity]`, '1');
     f.append(`${k}[price_data][currency]`, SHOP.currency);
     f.append(`${k}[price_data][unit_amount]`, String(Math.round(cart.minimumCharge * 100)));
@@ -205,7 +213,7 @@ async function checkout(request, env, url) {
     return json({ error: 'Checkout could not start. Please try again, or send the order as a quote request.' }, 502);
   }
   // Keep the full, re-priced order so the payment webhook can email it with the drawings.
-  if (env.FILES) await env.FILES.put(`orders/pending/${ref}.json`, JSON.stringify({ ref, number: orderNumber(ref), session: out.id, created: new Date().toISOString(), delivery: way, lead: cart.lead, subtotal: cart.subtotal, drawings: cart.drawings, drawingFee: cart.drawingFee, minimumCharge: cart.minimumCharge, minimumKind: cart.minimumKind, weightLb: cart.weightLb, lines: cart.lines.map((l) => ({ text: l.text, item: l.item, unit: l.unit, total: l.total, discount: l.discount, plan: l.plan })) }));
+  if (env.FILES) await env.FILES.put(`orders/pending/${ref}.json`, JSON.stringify({ ref, number: orderNumber(ref), session: out.id, created: new Date().toISOString(), delivery: way, lead: cart.lead, subtotal: cart.subtotal, drawings: cart.drawings, drawingFee: cart.drawingFee, setupFee: cart.setupFee, minimumCharge: cart.minimumCharge, minimumKind: cart.minimumKind, weightLb: cart.weightLb, lines: cart.lines.map((l) => ({ text: l.text, item: l.item, unit: l.unit, total: l.total, discount: l.discount, plan: l.plan })) }));
   return json({ url: out.url });
 }
 
@@ -333,6 +341,7 @@ async function orderEmail(order, s, env, site) {
     '',
     'Parts:', ...lines, '',
     order.drawingFee ? `Drawing setup (${order.drawings} design${order.drawings > 1 ? 's' : ''} to draw): ${money(order.drawingFee)}` : null,
+    order.setupFee ? `Setup (once per order): ${money(order.setupFee)}` : null,
     order.minimumCharge ? `${order.minimumKind === 'sign' ? 'Sign order minimum' : 'Small-order minimum'}: ${money(order.minimumCharge)}` : null,
     `Parts subtotal: ${money(order.subtotal)}`,
     order.discount ? `Discount code: -${money(order.discount)}` : null,

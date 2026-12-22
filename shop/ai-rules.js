@@ -34,8 +34,11 @@ SIZES
 - On the router, make holes at least 1/8 inch, strips between cuts at least 1/8 inch wide, and keep holes 1/4 inch from the edge.
 - The router leaves rounded inside corners: 1/16 inch radius in sheets under 3/16 inch, 3 mm in 6 mm sheets, 4 mm in 9 mm and thicker. Where a square tab has to seat in a corner, add a dogbone or T-bone relief of that radius.
 
-THICKNESS (nominal size, with the actual thickness in parentheses; size slots, tabs, and grooves to the actual thickness)
+SLOTS AND GROOVES
+- Make every slot, groove, and dado 0.010 inch (0.25 mm) wider than the actual thickness of the sheet that goes into it, and 0.010 inch longer than the tab. Use the actual thickness below, not the nominal size. Don't add any other clearance.
+
+THICKNESS (nominal size, with the actual thickness in parentheses)
 ${stockRows(P).map((m) => `- ${m.name}: ${m.sizes.join('; ')}`).join('\n')}
 
-Before you export, check that the parts fit together at the actual thickness. Then tell me the material and thickness to order, how many of each part are in the file, and anything you had to assume.`;
+Before you export, check that the parts fit together at the actual thickness with that 0.010 inch clearance. Then tell me the material and thickness to order, how many of each part are in the file, and anything you had to assume.`;
 }

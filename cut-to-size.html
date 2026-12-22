@@ -277,7 +277,7 @@ if (cards.length || tbl) {
       const base = { kind: 'file', fileName: name, units: 'auto', width: m.width, height: m.height, cutLength: m.cutLength, pierces: m.pierces, insideRadius: m.insideRadius, groups: m.groups, ops: m.groups.map(() => 't'), material: 'baltic-birch', thickness: '0.25', process: 'router' };
       for (const el of fc.querySelectorAll('[data-fq]')) {
         const q = Number(el.dataset.fq), cart = priceCart([{ ...base, qty: q }]);
-        if (!cart.errors.length && cart.lines[0]) el.textContent = money(cart.lines[0].total / q);
+        if (!cart.errors.length && cart.lines[0]) el.textContent = money((cart.lines[0].total + cart.setupFee) / q);
       }
       fc.addEventListener('click', () => { try { sessionStorage.setItem('hvcnc-quote', JSON.stringify({ kind: 'file', name, text })); } catch {} });
     } catch { /* keep the printed prices */ }

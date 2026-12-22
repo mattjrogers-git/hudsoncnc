@@ -109,7 +109,7 @@ Without `--settings` the script refuses to run unless you pass `--defaults`, so 
 
 ## Files with several parts, and layer names (2026-12-21)
 
-- `splitParts` in `shop/drawing.js` finds the separate outlines in one drawing and groups identical ones. The page prices them apart or kept together as one layout, starts on whichever costs less, and lets the customer switch. Priced apart, each different part is its own order line with `rev: 2`, `part` and `parts`, all sharing one `fileId`; each pays the usual file setup.
+- `splitParts` in `shop/drawing.js` finds the separate outlines in one drawing and groups identical ones. The page prices them apart or kept together as one layout, starts on whichever costs less, and lets the customer switch. Priced apart, each different part is its own order line with `rev: 2`, `part` and `parts`, all sharing one `fileId`; the order pays the file setup once (`SHOP.fileSetup`, $15, Matt 2026-12-22), however many files or parts it has.
 - Layer names (DXF), group ids or labels (SVG), and the "6 mm deep" titles in Claude 3D Builds SVGs set pockets, engraving, and V-carving (`readMark`). Lines on SHEET, NOTES, DIMENSIONS, or anything named NOCUT are left out.
 - Orders saved without `rev` are measured the old way (`measureItem`), so their feature settings still line up.
 

@@ -1,6 +1,6 @@
 // Custom Cut page: reads an uploaded drawing (or builds a simple shape), draws it to scale,
 // prices it live from pricing.js, and keeps the order in this browser until checkout.
-import { SHOP, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, actualThickness, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, maxPocket, fetchSettings, needsDrawing, maxBreak, activeSale, SIGN, blankDims, blankUsable, blankSqFt, blankFor, shown as offered, shownThicknesses, stockState, thicknessOut, STOCK } from './pricing.js';
+import { SHOP, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, actualThickness, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, maxPocket, fetchSettings, needsDrawing, needsSetup, maxBreak, activeSale, SIGN, blankDims, blankUsable, blankSqFt, blankFor, shown as offered, shownThicknesses, stockState, thicknessOut, STOCK } from './pricing.js';
 // Reads "3/16", "1 1/2", "2", or "0.25" as inches.
 function inches(v) {
   const t = String(v || '').trim().replace(/["″]|in(ch(es)?)?$/i, '').trim();
@@ -301,13 +301,14 @@ function update() {
   $('t-cut').textContent = `${perimeter(it).toFixed(1)}″`;
   $('t-wt').textContent = it.kind === 'file' ? String(it.pierces) : `${(p.weightLb / it.qty).toFixed(2)} lb each`;
   // When the shop doesn't take orders for out-of-stock stock, say so here instead of letting it into the cart.
+  const file = needsSetup(it) ? SHOP.fileSetup : 0, fileNote = file ? ` · plus ${money(file)} setup, once per order` : '';
   if (sp) {
     $('p-err').textContent = sp.errors.join(' ');
     $('add').disabled = !sp.ok; setPriced(sp.ok);
     if (sp.ok) {
       tick($('p-total'), sp.total); $('m-total').textContent = money(sp.total);
-      $('p-unit').textContent = `${sp.pieces * q} parts${q > 1 ? ` (${q} sets of ${sp.pieces})` : ''}, each priced on its own size`
-        + (sp.total < SHOP.orderMinimum ? ` · orders under ${money(SHOP.orderMinimum).replace('.00', '')} are charged ${money(SHOP.orderMinimum).replace('.00', '')}, so add more parts at no extra cost` : '');
+      $('p-unit').textContent = `${sp.pieces * q} parts${q > 1 ? ` (${q} sets of ${sp.pieces})` : ''}, each priced on its own size${fileNote}`
+        + (sp.total + file < SHOP.orderMinimum ? ` · orders under ${money(SHOP.orderMinimum).replace('.00', '')} are charged ${money(SHOP.orderMinimum).replace('.00', '')}, so add more parts at no extra cost` : '');
     } else $('p-unit').textContent = '';
     return;
   }
@@ -320,8 +321,8 @@ function update() {
     const fee = needsDrawing(it) ? SHOP.drawingFee : 0;
     const next = p.sign ? null : SHOP.breaks.slice().reverse().find(([b]) => it.qty < b);
     $('p-unit').textContent = `${money(p.unit)} each × ${it.qty}` + (p.sign ? ` · ${p.sign.sqft} sq ft × ${money(p.sign.rate)}, carving and cutting included${p.total < SIGN.minimum ? ` · sign orders under ${money(SIGN.minimum).replace('.00', '')} are charged ${money(SIGN.minimum).replace('.00', '')}, so add more signs at no extra cost` : ''}` : '') + (p.discount ? ` · ${Math.round(p.discount * 100)}% off` : '') + (next ? ` · ${next[0]}+ saves ${Math.round(next[1] * 100)}%` : '')
-      + (fee ? ` · plus ${money(fee)} drawing setup, once` : '')
-      + (p.total + fee < SHOP.orderMinimum ? ` · orders under ${money(SHOP.orderMinimum).replace('.00', '')} are charged ${money(SHOP.orderMinimum).replace('.00', '')}, so add more parts at no extra cost` : '')
+      + (fee ? ` · plus ${money(fee)} drawing setup, once` : '') + fileNote
+      + (p.total + fee + file < SHOP.orderMinimum ? ` · orders under ${money(SHOP.orderMinimum).replace('.00', '')} are charged ${money(SHOP.orderMinimum).replace('.00', '')}, so add more parts at no extra cost` : '')
       + (p.sale ? ` · sale price, ${Math.round(p.sale.off * 100)}% off ${MATERIALS[it.material].thicknesses[it.thickness].label.split(' ')[0]} ${MATERIALS[it.material].short.toLowerCase()}${p.sale.until ? ` through ${saleDate(p.sale.until)}` : ''}` : '');
   } else $('p-unit').textContent = '';
 }
@@ -536,10 +537,12 @@ function renderCart() {
   $('s-draw-row').hidden = !c.drawingFee;
   $('s-draw-lab').textContent = `Drawing setup (${c.drawings} design${c.drawings > 1 ? 's' : ''})`;
   $('s-draw').textContent = money(c.drawingFee);
+  $('s-setup-row').hidden = !c.setupFee;
+  $('s-setup').textContent = money(c.setupFee);
   $('s-draw-note').hidden = !c.drawingFee;
   $('s-draw-note').textContent = c.drawingFee ? `Parts built here with holes include a one-time ${money(SHOP.drawingFee)} drawing setup per design: we lay out and check the cut file before cutting. Plain shapes and your own SVG or DXF skip it.` : '';
   // First-order code: say how much more it takes to use it, or that it applies.
-  { const w = SHOP.welcome, total = c.partsTotal + c.drawingFee + c.minimumCharge;
+  { const w = SHOP.welcome, total = c.partsTotal + c.drawingFee + c.setupFee + c.minimumCharge;
     $('s-welcome').innerHTML = !w ? '' : !c.lines.length || total >= (w.min || 0)
       ? `First order? Enter <b>${w.code}</b> at checkout for ${w.percent}% off${w.min ? ` orders of ${money(w.min)} or more` : ''}.`
       : `First order? Add ${money(w.min - total)} more and enter <b>${w.code}</b> at checkout for ${w.percent}% off.`; }
@@ -578,7 +581,7 @@ function orderText(c) {
   const files = c.lines.filter((l) => l.item.kind === 'file').map((l) => l.item.fileName);
   return ['Custom cut order from hudsoncnc.com', '',
     ...c.lines.map((l, i) => `${i + 1}. ${l.text}\n   Qty ${l.item.qty} × ${money(l.unit)} = ${money(l.total)}${l.item.kind === 'file' ? `\n   ${l.item.cutLength}″ of cutting, ${l.item.pierces} cut paths, units: ${l.item.units}${l.item.insideRadius != null ? `, tightest inside corner ${l.item.insideRadius}″` : ''}` : ''}${l.item.note ? `\n   Note: ${l.item.note}` : ''}`),
-    '', `Parts: ${money(c.partsTotal)}`, ...(c.drawingFee ? [`Drawing setup (${c.drawings}): ${money(c.drawingFee)}`] : []), ...(c.minimumCharge ? [`${c.minimumKind === 'sign' ? 'Sign order minimum' : 'Small-order minimum'}: ${money(c.minimumCharge)}`] : []), `${w.label}: ${w.pending ? 'please quote' : w.amount ? money(w.amount) : 'Free'}`, `Total before tax: ${money(c.subtotal + (w.pending ? 0 : w.amount))}`,
+    '', `Parts: ${money(c.partsTotal)}`, ...(c.drawingFee ? [`Drawing setup (${c.drawings}): ${money(c.drawingFee)}`] : []), ...(c.setupFee ? [`Setup, once per order: ${money(c.setupFee)}`] : []), ...(c.minimumCharge ? [`${c.minimumKind === 'sign' ? 'Sign order minimum' : 'Small-order minimum'}: ${money(c.minimumCharge)}`] : []), `${w.label}: ${w.pending ? 'please quote' : w.amount ? money(w.amount) : 'Free'}`, `Total before tax: ${money(c.subtotal + (w.pending ? 0 : w.amount))}`,
     files.length ? `\nDrawings to attach: ${files.join(', ')}` : '', '',
     'Name:', 'Phone:', 'Shipping address (if shipping):'].join('\n');
 }
