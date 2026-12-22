@@ -119,7 +119,7 @@ Without `--settings` the script refuses to run unless you pass `--defaults`, so 
 A customer can ask Claude or ChatGPT what parts would cost. The connector at `https://hudsoncnc.com/mcp` answers with the price the site charges and an order link, `/custom-cut?quote=<id>`, which the customer pays on the site. It takes no payment, login, or customer data.
 
 - **Turning it on and off:** the `MCP` variable in `wrangler.jsonc`. `"on"` serves `/mcp`; anything else answers 404. Previews have it off. Quote links already given out keep working either way.
-- **Tools:** `get_drawing_rules`, `list_materials`, `price_drawing` (SVG or DXF text, up to 1 MB), and `price_simple_part` (a typed description). Signs are listed but ordered on the site.
+- **Tools:** `get_drawing_rules`, `list_materials`, `price_drawing` (SVG or DXF text, up to 1 MB), and `price_simple_part` (shape, size, material, and holes as separate fields). Signs are listed but ordered on the site.
 - **Protocol:** MCP over Streamable HTTP, one JSON answer per POST, no sessions. Revision 2026-07-28, and the `initialize` versions 2025-11-25, 2025-06-18, 2025-03-26, and 2024-11-05.
 - **What is never sent:** cost or price breakdowns, markups, sheet costs, the machine rate, cutting minutes, or stock counts.
 - **Quotes:** `quotes/<uuid>.json` in R2 (schema `hvcnc-quote/1`), up to 25 parts, expired after 30 days. Only the parts are kept; the page and checkout price them again. `GET /api/quote/<uuid>` returns them.
