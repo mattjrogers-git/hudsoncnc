@@ -143,12 +143,13 @@ export const MATERIALS = {
       // $31.63 (laserCost, laserSheet). 1/8″ is laser only (Matt 2026-12-15), from 5x5 at $18.98 a sheet.
       // Cost is the sheet price over 25 or 32 sq ft. 9 mm is still an estimate; 24 mm: $215 a sheet from Atlantic.
       // 6 mm: priced the same as 1/4″, router and laser (Matt 2026-12-15).
-      '0.118': { pf: 1.15, label: '3\u00a0mm (1/8″)', cost: 0.7592, maxW: 48, maxL: 60, lbPerSqFt: 0.4, laser: true, laserOnly: true, sheet: [60, 60] },
+      // measured: what the sheets on hand measure, in mm (Matt 2026-12-22). A number typed on /admin/prices replaces it.
+      '0.118': { pf: 1.15, label: '3\u00a0mm (1/8″)', measured: 2.9 / 25.4, cost: 0.7592, maxW: 48, maxL: 60, lbPerSqFt: 0.4, laser: true, laserOnly: true, sheet: [60, 60] },
       '0.236': { pf: 1.25, label: '6\u00a0mm', cost: 1.61, maxW: 48, maxL: 96, lbPerSqFt: 0.8, laser: true, laserCost: 1.2652, laserSheet: [60, 60] },
       '0.25':  { pf: 1.25, label: '6.35\u00a0mm (1/4″)', cost: 1.61, maxW: 48, maxL: 96, lbPerSqFt: 0.85, laser: true, laserCost: 1.2652, laserSheet: [60, 60] },
-      '0.354': { pf: 1.25, label: '9\u00a0mm (3/8″)', cost: 2.6, maxW: 48, maxL: 96, lbPerSqFt: 1.2 },
-      '0.472': { pf: 1.25, label: '12\u00a0mm (1/2″)', cost: 2.8175, maxW: 48, maxL: 96, lbPerSqFt: 1.6 },
-      '0.709': { pf: 1.25, label: '18\u00a0mm (3/4″)', cost: 3.795, maxW: 48, maxL: 96, lbPerSqFt: 2.4 },
+      '0.354': { pf: 1.25, label: '9\u00a0mm (3/8″)', measured: 9 / 25.4, cost: 2.6, maxW: 48, maxL: 96, lbPerSqFt: 1.2 },
+      '0.472': { pf: 1.25, label: '12\u00a0mm (1/2″)', measured: 12.2 / 25.4, cost: 2.8175, maxW: 48, maxL: 96, lbPerSqFt: 1.6 },
+      '0.709': { pf: 1.25, label: '18\u00a0mm (3/4″)', measured: 18 / 25.4, cost: 3.795, maxW: 48, maxL: 96, lbPerSqFt: 2.4 },
       '0.945': { pf: 1.25, label: '24\u00a0mm (1″)', cost: 6.72, maxW: 48, maxL: 96, lbPerSqFt: 3.2 },
     },
   },
