@@ -46,6 +46,7 @@ check((await fetch(`${base}/api/request/file/${ref}/${ref}?exp=9999999999&sig=00
 cookie = (await fetch(`${base}/admin/login`, { method: 'POST', redirect: 'manual', body: new URLSearchParams({ password }) })).headers.get('set-cookie').split(';')[0];
 const page = await (await admin(`/admin/request/${ref}`)).text();
 check(page.includes('Test Pérson') && page.includes('&lt;script&gt;alert') && !page.includes('<script>alert'), 'the request page shows the answers safely');
+check(page.includes(`https://claude.ai/new?q=start%20job%3A%20${r.number}`), 'the page has the Start job link');
 const links = [...page.matchAll(new RegExp(`class="btn light" href="(/admin/request/${ref}/file/[^"]+)"`, 'g'))].map((m) => m[1]);
 const got = await Promise.all(links.map(async (l) => { const f = await admin(l); return { type: f.headers.get('content-type'), how: f.headers.get('content-disposition'), sha: sha(Buffer.from(await f.arrayBuffer())) }; }));
 check(got.length === 2 && got[0].sha === sha(small) && got[1].sha === sha(big), 'both files come back exactly as sent');

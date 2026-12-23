@@ -168,13 +168,16 @@ async function human(request, token, env) {
 }
 
 // ---------- the email ----------
+// Opens a new Claude chat with the start-job words filled in (Matt, 2026-12-23). Only the number goes in it, never anything
+// the customer typed, because the chat reads it as Matt's own words.
+export const startLink = (r) => `https://claude.ai/new?q=${encodeURIComponent(`start job: ${r.number}`)}`;
 export const niceDay = (d) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' }) : '');
 export const shownValue = (k, f) => (k === 'needed' ? niceDay(f.needed) : f[k]);
 async function emailRequest(env, r, site, attach) {
   if (!env.MAILER || !env.ORDER_TO || !env.ORDER_FROM) return;
   const f = r.fields, attached = [];
   let room = attach ? MAX_ATTACH : 0;
-  for (const x of r.files) {
+  for (const x of r.files.slice().sort((a, b) => a.size - b.size)) {   // smallest first, so as many as possible are attached
     if (x.size > room) continue;
     const o = await env.FILES.get(fileKey(r.ref, x.id));
     if (o) { attached.push({ id: x.id, name: x.name, type: 'application/octet-stream', data: await o.arrayBuffer() }); room -= x.size; }
@@ -182,7 +185,7 @@ async function emailRequest(env, r, site, attach) {
   const files = [];
   for (const x of r.files) files.push(`- ${x.name} (${sizeText(x.size)}${attached.some((a) => a.id === x.id) ? ', attached' : ', too big to attach'})\n  ${await fileLink(env, site, r.ref, x.id)}`);
   const text = [
-    `New project request ${r.number}`, `Request page: ${site}/admin/request/${r.ref}`, 'Reply to this email to answer the customer.',
+    `New project request ${r.number}`, `Request page: ${site}/admin/request/${r.ref}`, `Start the job in Claude: ${startLink(r)}`, 'Reply to this email to answer the customer.',
     r.unchecked ? '\nCHECK: this one didn’t pass the bot check, so it may be spam. Some real customers’ browsers block the check.' : null, '',
     ...FIELDS.filter(([k]) => k !== 'description' && f[k]).map(([k, label]) => `${label}: ${shownValue(k, f)}`), '',
     'Project description:', f.description, '',

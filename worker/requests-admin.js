@@ -2,7 +2,7 @@
 //   /admin/requests                     every open request (?all=1 for closed ones and possible spam too)
 //   /admin/request/<ref>                one request: answers, files, status, notes, delete
 //   /admin/request/<ref>/file/<id>      one of its files (?show=1 for a picture on the page)
-import { FIELDS, shownValue, sizeText, isPicture, getRequest, saveRequest, listRequests, listFiles, deleteRequest, sendFile } from './requests.js';
+import { FIELDS, shownValue, sizeText, isPicture, getRequest, saveRequest, listRequests, listFiles, deleteRequest, sendFile, startLink } from './requests.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 export const REQUEST_STATUS = { new: 'New', replied: 'Replied', quoted: 'Quoted', won: 'Job won', closed: 'Closed', spam: 'Possible spam' };
@@ -29,7 +29,7 @@ function requestPage(r, msg) {
     ${msg ? `<div class="card" style="background:#e3f5e8;border-color:#bfe3c9">${esc(msg)}</div>` : ''}
     <h1>${esc(f.name)}</h1><p class="sub">${esc(r.number)} · ${esc(when(r.created))} · ${pill(r.status)}</p>
     ${r.unchecked ? '<div class="card" style="background:#fff7e0;border-color:#f0dca8">This one didn’t pass the bot check, so it may be spam. Some real customers’ browsers block the check.</div>' : ''}
-    <div class="row noprint" style="margin-bottom:16px"><a class="btn" href="${esc(mail)}">Email ${esc(first)}</a>${f.phone ? `<a class="btn light" href="tel:${esc(f.phone.replace(/[^\d+]/g, ''))}">Call</a>` : ''}<button class="light" onclick="print()">Print</button></div>
+    <div class="row noprint" style="margin-bottom:16px"><a class="btn" href="${startLink(r)}" target="_blank" rel="noopener">Start job in Claude</a><a class="btn light" href="${esc(mail)}">Email ${esc(first)}</a>${f.phone ? `<a class="btn light" href="tel:${esc(f.phone.replace(/[^\d+]/g, ''))}">Call</a>` : ''}<button class="light" onclick="print()">Print</button></div>
     <div class="card"><h2 style="margin-top:0">Project</h2><p class="desc">${esc(f.description)}</p></div>
     <div class="card"><h2 style="margin-top:0">Details</h2><dl class="kv">${FIELDS.filter(([k]) => k !== 'description' && f[k]).map(([k, label]) => `<dt>${esc(label)}</dt><dd>${esc(shownValue(k, f))}</dd>`).join('')}</dl></div>
     <div class="card"><h2 style="margin-top:0">Files</h2>${r.files.length ? `<ul class="fl">${r.files.map((x) => `<li>${isPicture(x.name) ? `<a href="${link(x)}?show=1"><img src="${link(x)}?show=1" alt="" loading="lazy"></a>` : ''}<span><b>${esc(x.name)}</b><br><span class="muted">${sizeText(x.size)}</span></span><a class="btn light" href="${link(x)}">Download</a></li>`).join('')}</ul>` : '<p class="muted" style="margin:0">No files.</p>'}</div>
