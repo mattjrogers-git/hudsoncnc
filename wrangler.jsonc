@@ -26,10 +26,13 @@
     { "name": "TRACK_LIMIT", "namespace_id": "4104", "simple": { "limit": 20, "period": 60 } }
   ],
   // The daily cleanup of unordered drawings and unpaid orders (worker/cleanup.js): 08:10 UTC, about 3 or 4 am in New York.
-  // Every 10 minutes: project request emails that didn't go out the first time (worker/requests.js).
+  // Every 10 minutes: project request emails that didn't go out the first time (worker/requests.js),
+  // and emails to customers that didn't either (worker/customer-mail.js).
   "triggers": { "crons": ["10 8 * * *", "*/10 * * * *"] },
   "send_email": [
-    { "name": "MAILER", "destination_address": "hudsonvalleycnc@gmail.com" }
+    { "name": "MAILER", "destination_address": "hudsonvalleycnc@gmail.com" },
+    // Order emails to customers (worker/customer-mail.js): any address, but only from orders@hudsoncnc.com.
+    { "name": "CUSTOMER_MAILER", "allowed_sender_addresses": ["orders@hudsoncnc.com"] }
   ],
   "vars": {
     "SITE_URL": "https://hudsoncnc.com",

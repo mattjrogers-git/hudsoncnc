@@ -23,6 +23,7 @@ The page works on GitHub Pages today, but without payment: at checkout it offers
 | `worker/labels.js` | Buying, printing, and voiding EasyPost labels from an order's page (see step 3 below). |
 | `worker/track.js`, `track.js`, `src/pages/track.html` | The customer's order status page at `/track` (see Order status page below). |
 | `worker/requests.js`, `worker/requests-admin.js`, `request.js` | The project request form on the contact page, its file uploads and email, and the Requests pages in the admin (see Project requests below). |
+| `worker/customer-mail.js` | The two automatic emails to customers (see Emails to customers below). |
 | `worker/mail.js` | Builds the emails sent to the shop. |
 | `wrangler.jsonc` | Cloudflare settings: the storage bucket, email, and non-secret settings. |
 
@@ -101,8 +102,21 @@ Customers type their order number at `hudsoncnc.com/track`, or open their privat
 - **What it shows** follows the order page in the admin: the status, parts ticked as cut, and labels. There is nothing extra to update. Shop notes are never shown.
 - **Number or link:** an order number is short enough to guess, so typing one shows only the status and package tracking. The private link adds the parts and the town. Neither shows a name, street address, or price. Lookups are limited to 20 a minute per visitor (`TRACK_LIMIT` in `wrangler.jsonc`).
 - **Package tracking** comes from EasyPost for labels bought on the order page, kept for 15 minutes. It uses the same keys as the labels. A tracking number typed by hand links to UPS or USPS instead. A labeled box shows as Packed until the carrier's first scan, then Shipped, then Delivered.
-- **Where customers get the link:** the page after paying, and the ready-written emails on the order page. The shop's order email and the order page have it too (**Copy its link**).
+- **Where customers get the link:** the page after paying, the automatic emails (below), and the ready-written emails on the order page. The shop's order email and the order page have it too (**Copy its link**).
 - **Testing:** `node tools/test-track.mjs`.
+
+## Emails to customers
+
+`worker/customer-mail.js` sends two emails by itself, from `orders@hudsoncnc.com` with replies going to `hudsonvalleycnc@gmail.com` (Matt, 2026-12-23):
+
+- **Order received**, when the payment comes in: order number, status link, parts, and expected dates.
+- **In process**, when a weekly batch cut file (DXF or LightBurn) with their parts is first downloaded. Once per order, even over several groups or after **Start over**. The status page then says In process.
+
+The order page shows what was sent, with **Send now** and **Send again**. One that fails is tried again every 10 minutes for a day. Sign blanks (ColorCore, ColorBoard) aren't in the weekly batch, so send **In process** for those from the order page. Test-mode orders are emailed to the shop.
+
+**Setup, once:** sending to customers needs the **Workers Paid** plan (3,000 emails a month included). In Cloudflare, open **Compute > Email Service > Email Sending**, press **Onboard Domain**, pick `hudsoncnc.com`, and **Done**. It adds its own DNS records and leaves Email Routing alone. Until then the emails fail quietly and the order page says why; orders and shop emails aren't affected.
+
+**Testing:** `node tools/test-customer-mail.mjs`.
 
 ## Day to day
 

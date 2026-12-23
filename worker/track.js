@@ -78,6 +78,7 @@ export async function view(env, url, o, full) {
   else if (status === 'ready') [head, text] = ['Ready for pickup', 'Come by 30 Crispell Lane, New Paltz. Visits are by appointment, so call or email first.'];
   else if (status === 'cut') [head, text] = ['Cut and ready to ship', 'Your parts are cut. You’ll see tracking here once the shipping label is made.'];
   else if (cut) [head, text] = ['Cutting your parts', `${cut} of ${lines.length} parts cut so far.`];
+  else if (o.batched) [head, text] = ['In process', 'Your parts are in our current cutting batch.'];
   else if (o.lead && o.lead.label === 'Ordered in') [head, text] = ['Order received', 'We’re ordering in the material for your job, and cut it after it arrives.'];
   else [head, text] = ['Order received', 'Your parts are in line to be cut.'];
 

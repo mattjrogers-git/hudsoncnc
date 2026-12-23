@@ -29,6 +29,7 @@ import { labelCard, labelPost, printPage, manyBoxes, labelsOf } from './labels.j
 import { itemGeometry, layout, toDxf, partSvg, layoutSvg, sheetFor, LAYERS, zonesUsed, ZONES, offcutArea, recutSheet, stockCuts } from './nest.js';
 import { toLbrn2 } from './lbrn2.js';
 import { trackLink } from './track.js';
+import { mailCustomer, mailCard, mailPost } from './customer-mail.js';
 import { requestsAdmin } from './requests-admin.js';
 import { loadInventory, saveInventory, available, keeper, offcutMin, makeOffcut, setStatus, blankSizes, KEEP_WHOLE, pieceRects, laserFit } from './offcuts.js';
 
@@ -182,7 +183,7 @@ function opsSummary(it) {
   return `<table style="margin-top:8px"><tr><th>Features</th><th>Size</th><th>Do</th></tr>${rows}</table>`;
 }
 
-async function orderPage(env, o, site, msg = '', labelHtml = '') {
+async function orderPage(env, o, site, msg = '', labelHtml = '', mailHtml = '') {
   const c = customer(o);
   const parts = await Promise.all(o.lines.map(async (l, i) => {
     const it = l.item, mat = MATERIALS[it.material], th = mat.thicknesses[it.thickness];
@@ -208,7 +209,6 @@ async function orderPage(env, o, site, msg = '', labelHtml = '') {
   const sent = labelsOf(o);
   const link = trackLink(site, o), follow = `\n\nCheck your order any time: ${link}`;
   const templates = [
-    ['Order received', mail(`We have your order ${o.number}`, `Hi ${first},\n\nThank you for your order. Your order number is ${o.number}.${follow}${sig}`)],
     ['Ready for pickup', mail(`Your order ${o.number} is ready for pickup`, `Hi ${first},\n\nYour parts are cut and ready for pickup at 30 Crispell Lane, New Paltz. Let us know when you'd like to come by.${follow}${sig}`)],
     ['Shipped', mail(`Your order ${o.number} has shipped`, `Hi ${first},\n\nYour parts are on the way by ${sent[0] ? sent[0].carrier : 'UPS'}${manyBoxes(o) ? ` in ${manyBoxes(o).length} boxes` : ''}. Tracking: ${o.tracking || '(add tracking number)'}\n\nFollow it here: ${link}${sig}`)],
     ['File needs fixing', mail(`A question about your drawing for ${o.number}`, `Hi ${first},\n\nWe checked your drawing before cutting and found something that needs fixing:\n\n(describe the problem)\n\nYou can reply with a fixed file, or we can redraw it for you for $__. If you'd rather not go ahead, we'll cancel the order and refund it in full.${sig}`)],
@@ -232,6 +232,7 @@ async function orderPage(env, o, site, msg = '', labelHtml = '') {
       ${shipping(o) ? `<label>Tracking number<input type="text" name="tracking" value="${esc(o.tracking || '')}"></label>` : ''}
       <label style="grid-column:1/-1">Shop notes (only you see these)<textarea name="shopnote">${esc(o.shopnote || '')}</textarea></label></div>
       <div class="row" style="margin-top:12px"><button>Save</button><span class="muted">Tick "Cut" on each part above, then save. When every part is cut, the status moves on by itself.</span></div></form>
+    ${mailHtml}
     <div class="card noprint"><h2 style="margin-top:0">Email the customer</h2><p class="sub">Opens a ready-written email in your mail app. Edit it before sending.</p><div class="row">${templates.map(([l, h]) => `<a class="btn light" href="${esc(h)}">${esc(l)}</a>`).join('')}</div></div>
     ${o.log.length ? `<div class="card"><h2 style="margin-top:0">History</h2>${o.log.slice().reverse().map((x) => `<div class="mono muted">${esc(x.at.slice(0, 16).replace('T', ' '))} UTC · ${esc(x.text)}</div>`).join('')}</div>` : ''}`, 'orders');
 }
@@ -304,11 +305,19 @@ async function batchGroups(env) {
   }
   return [...out.values()].sort((a, b) => a.key.localeCompare(b.key));
 }
-async function ensureLock(env, g, inv) {
+// Locking a group is when its orders go into process: each is marked, and its customer emailed once (Matt, 2026-12-23).
+async function ensureLock(env, g, inv, site) {
   if (g.lock) return g.lock;
   g.lock = { schema: 'hvcnc-batch/1', key: g.key, item: g.item, at: new Date().toISOString(), entries: g.entries.map((e) => ({ ref: e.o.ref, i: e.i, qty: e.qty })), offcuts: available(inv, g.item.material, g.item.thickness), recuts: [] };
   g.waiting = [];
   await saveLock(env, g.lock);
+  const orders = [...new Map(g.entries.map((e) => [e.o.ref, e.o])).values()].filter((o) => !o.batched);
+  await Promise.all(orders.map(async (o) => {
+    o.batched = g.lock.at;
+    o.log.push({ at: g.lock.at, text: `In process: in the weekly batch (${groupTitle(g.item)})` });
+    await saveOrder(env, o);
+    await mailCustomer(env, o, 'cutting', site);
+  }));
   return g.lock;
 }
 // One recut as its own sheet, for its DXF and picture: the copies to cut, and on DONE_NOCUT what was cut before it.
@@ -566,7 +575,7 @@ async function batchPage(env) {
   const signs = await signList(env);
   const inv = await loadInventory(env);
   const legend = `<div class="legend card"><b>Layers in each DXF:</b><br><span><i style="border-color:#c0392b"></i>CUT_OUTSIDE (red)</span><span><i style="border-color:#8e44ad"></i>CUT_INSIDE (magenta)</span><span><i style="border-color:#27ae60"></i>POCKET_… one layer per depth (green)</span><span><i style="border-color:#1d4fd0;border-top-style:dashed"></i>ENGRAVE (blue)</span><span><i style="border-color:#00a5b8"></i>VCARVE_MAX_… (cyan)</span><span><i style="border-color:#d47c17"></i>CUT_BLANK square blanks from the waste (orange)</span><span><i style="border-color:#d4a017;border-top-style:dashed"></i>TRIM square-off cuts (yellow, cut last, to the onion skin; all the way through on the laser)</span><span><i style="border-color:#9aa1a6"></i>SHEET or SHEET_OFFCUT_&lt;id&gt;, OFFCUT_NEW, LABELS, and NOTES (gray, don't cut)</span><span><i style="border-color:#b5bbc0"></i>DONE_NOCUT, in recut files: what was already cut (don't cut)</span>
-    <p class="muted" style="margin:8px 0 0">Each sheet is its own DXF, in inches, with 0,0 at the sheet's bottom left corner. Parts fill a full sheet from the bottom up, so a small batch only needs the vacuum zones nearest the origin. On an offcut they start at its upper left corner and fill down, and what's left is at the bottom. Notes beside the sheet give each layer's depth, the bit, and which parts need tabs. Router and laser groups use matching offcuts first (smallest first), then full sheets, and each sheet ends with square-off cuts that leave pieces worth keeping, or, when more than ${KEEP_WHOLE.area / 144} sq ft is left with a section at least ${KEEP_WHOLE.side}″ wide, goes back whole as one shaped offcut, stored turned so the bulk of it starts at 0,0. Blanks are cut only from sheets too small to keep whole. Labels like 1A2F-1 are the last four of the order number and the part number. Downloading a DXF locks that group's layout, so parts paid for after that wait for the next batch. <b>Mark all cut</b> first asks if anything needs recutting: tap the bad parts and it makes a recut file that nests them into what's left of the sheet, right where it sits. Then it uses up the offcuts and adds the new ones to <a href="/admin/offcuts">Offcuts</a>.</p>
+    <p class="muted" style="margin:8px 0 0">Each sheet is its own DXF, in inches, with 0,0 at the sheet's bottom left corner. Parts fill a full sheet from the bottom up, so a small batch only needs the vacuum zones nearest the origin. On an offcut they start at its upper left corner and fill down, and what's left is at the bottom. Notes beside the sheet give each layer's depth, the bit, and which parts need tabs. Router and laser groups use matching offcuts first (smallest first), then full sheets, and each sheet ends with square-off cuts that leave pieces worth keeping, or, when more than ${KEEP_WHOLE.area / 144} sq ft is left with a section at least ${KEEP_WHOLE.side}″ wide, goes back whole as one shaped offcut, stored turned so the bulk of it starts at 0,0. Blanks are cut only from sheets too small to keep whole. Labels like 1A2F-1 are the last four of the order number and the part number. Downloading a DXF or LightBurn file locks that group's layout and emails its customers that their order is in process (once per order), so parts paid for after that wait for the next batch. <b>Mark all cut</b> first asks if anything needs recutting: tap the bad parts and it makes a recut file that nests them into what's left of the sheet, right where it sits. Then it uses up the offcuts and adds the new ones to <a href="/admin/offcuts">Offcuts</a>.</p>
     <p class="muted" style="margin:8px 0 0"><b>Laser groups</b> nest on 1000 × 800 mm sheets, 5 mm in from the edges, with 0,0 at the front left of the bed. Offcuts go first: one that fits goes on as it is, and a bigger one is cut down on the CNC from its 0,0 corner. Then blanks are cut from full sheets, one at a time from the corner. What's left of each piece goes back as an offcut. Each laser sheet also comes as a <b>LightBurn file</b> (mm, bed outline on T1). Its cut settings are low-power placeholders: set each layer from your material library before you run it.</p></div>`;
   const blocks = await Promise.all(groups.map(async (g) => {
     const { lay, missing, sh, rounds } = await groupLayout(env, g, inv);
@@ -575,10 +584,12 @@ async function batchPage(env) {
     const ordered = MATERIALS[g.item.material].lead === 'order';
     const k = encodeURIComponent(g.key);
     const waiting = g.waiting || [];
-    const lb = (i, one) => (sh.laser ? `<a class="btn" href="/admin/batch/lbrn2?g=${k}&amp;sheet=${i + 1}">${one ? 'LightBurn file' : `Sheet ${i + 1} LightBurn`}</a>` : '');
+    const people = g.lock ? 0 : new Set(g.entries.filter((e) => !e.o.batched).map((e) => e.o.ref)).size;
+    const go = people && env.CUSTOMER_MAILER ? ` onclick="return confirm('This starts the batch and emails ${people} customer${people > 1 ? 's' : ''} that their order is in process. Download the cut file?')"` : '';
+    const lb = (i, one) => (sh.laser ? `<a class="btn"${go} href="/admin/batch/lbrn2?g=${k}&amp;sheet=${i + 1}">${one ? 'LightBurn file' : `Sheet ${i + 1} LightBurn`}</a>` : '');
     return `<div class="card"><div class="row" style="justify-content:space-between"><div><h2 style="margin:0">${esc(groupTitle(g.item))}</h2>
         <p class="sub" style="margin:4px 0 0">${pieces} piece${pieces > 1 ? 's' : ''} from ${orders} order${orders > 1 ? 's' : ''} · ${sheetSummary(lay, sh.laser)}${ordered ? ' · <b>ordered-in material: check it has arrived</b>' : ''}</p></div>
-        <div class="row">${lay.sheets.length > 1 ? lay.sheets.map((_, i) => `<a class="btn" href="/admin/batch/dxf?g=${k}&amp;sheet=${i + 1}">Sheet ${i + 1} DXF</a>${lb(i)}`).join('') + `<a class="btn light" href="/admin/batch/dxf?g=${k}">All sheets</a>` : `<a class="btn" href="/admin/batch/dxf?g=${k}&amp;sheet=1">Download DXF</a>${lb(0, true)}`}
+        <div class="row">${lay.sheets.length > 1 ? lay.sheets.map((_, i) => `<a class="btn"${go} href="/admin/batch/dxf?g=${k}&amp;sheet=${i + 1}">Sheet ${i + 1} DXF</a>${lb(i)}`).join('') + `<a class="btn light"${go} href="/admin/batch/dxf?g=${k}">All sheets</a>` : `<a class="btn"${go} href="/admin/batch/dxf?g=${k}&amp;sheet=1">Download DXF</a>${lb(0, true)}`}
         <a class="btn light" href="/admin/batch/finish?g=${k}">Mark all cut…</a></div></div>
       ${g.lock ? `<div class="row muted" style="margin-top:8px">Layout locked ${esc(g.lock.at.slice(0, 16).replace('T', ' '))} UTC, when its DXF was downloaded.${waiting.length ? ` ${waiting.reduce((t, e) => t + e.qty, 0)} piece${waiting.reduce((t, e) => t + e.qty, 0) > 1 ? 's' : ''} paid for since then (${esc(waiting.map((e) => e.label).join(', '))}) wait for the next batch.` : ''}
         <form method="post" action="/admin/batch/unlock" onsubmit="return confirm('Lay this group out again with every open part? Only do this before cutting it.${rounds.length ? ' Its recuts are dropped too.' : ''}')"><input type="hidden" name="g" value="${esc(g.key)}"><button class="light">Start over</button></form></div>` : ''}
@@ -599,11 +610,11 @@ function recutLine(g, r, i) {
     ${r.placed.length ? `<span>${esc(count(r.placed))}</span><a class="btn" href="/admin/batch/recut?g=${encodeURIComponent(g.key)}&amp;round=${i + 1}">Recut ${i + 1} DXF</a>${(g.item.process || 'router') === 'laser' ? `<a class="btn" href="/admin/batch/lbrn2?g=${encodeURIComponent(g.key)}&amp;round=${i + 1}">Recut ${i + 1} LightBurn</a>` : ''}` : ''}
     ${r.missed.length ? `<span style="color:#8a2b1d">No room on the sheet for ${esc(count(r.missed))}: ${r.missed.length > 1 ? 'they go' : 'it goes'} in the next batch.</span>` : ''}</div>`;
 }
-async function batchDxf(env, key, sheet) {
+async function batchDxf(env, key, sheet, site) {
   const g = (await batchGroups(env)).find((x) => x.key === key);
   if (!g) return html(shell('Not found', '<div class="card">That group has nothing left to cut.</div>', 'batch'), 404);
   const inv = await loadInventory(env);
-  await ensureLock(env, g, inv);
+  await ensureLock(env, g, inv, site);
   const { lay, sh } = await groupLayout(env, g, inv);
   const n = Math.max(0, Math.min(lay.sheets.length, parseInt(sheet, 10) || 0));
   const it = g.item, name = `batch-${new Date().toISOString().slice(0, 10)}-${it.material}-${it.thickness}in-${it.process || 'router'}${n ? `-sheet${n}of${lay.sheets.length}` : '-all'}.dxf`;
@@ -623,11 +634,11 @@ async function recutDxf(env, key, round) {
   return new Response(toDxf(vlay, groupTitle(it), notes, 1), { headers: { 'content-type': 'application/dxf', 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'no-store' } });
 }
 // A laser sheet (sheet=N, as first cut) or recut (round=N) as a LightBurn project. Downloading it locks the group, like a DXF.
-async function batchLbrn2(env, key, sheet, round) {
+async function batchLbrn2(env, key, sheet, round, site) {
   const g = (await batchGroups(env)).find((x) => x.key === key);
   if (!g || (g.item.process || 'router') !== 'laser') return html(shell('Not found', '<div class="card">That laser group has nothing left to cut. <a href="/admin/batch">Back to the weekly batch</a></div>', 'batch'), 404);
   const inv = await loadInventory(env);
-  await ensureLock(env, g, inv);
+  await ensureLock(env, g, inv, site);
   const it = g.item, day = new Date().toISOString().slice(0, 10), base = `${it.material}-${it.thickness}in-laser`, mat = MATERIALS[it.material], th = mat.thicknesses[it.thickness];
   let s, name, head;
   if (round) {
@@ -980,14 +991,14 @@ export async function admin(request, env, url) {
   const site = (env.SITE_URL || url.origin).replace(/\/$/, '');
   if (p === '/admin') return html(await ordersPage(env, url.searchParams.has('all')));
   if (p === '/admin/batch') return html(await batchPage(env));
-  if (p === '/admin/batch/dxf') return batchDxf(env, url.searchParams.get('g') || '', url.searchParams.get('sheet'));
+  if (p === '/admin/batch/dxf') return batchDxf(env, url.searchParams.get('g') || '', url.searchParams.get('sheet'), site);
   if (p === '/admin/batch/cut' && request.method === 'POST') return batchCut(request, env);
   if (p === '/admin/batch/finish') {
     if (request.method === 'POST') return finishPost(request, env);
     return html(await finishPage(env, url.searchParams.get('g') || '', '', parseInt(url.searchParams.get('made'), 10) || 0));
   }
   if (p === '/admin/batch/recut') return recutDxf(env, url.searchParams.get('g') || '', url.searchParams.get('round'));
-  if (p === '/admin/batch/lbrn2') return batchLbrn2(env, url.searchParams.get('g') || '', url.searchParams.get('sheet'), url.searchParams.get('round'));
+  if (p === '/admin/batch/lbrn2') return batchLbrn2(env, url.searchParams.get('g') || '', url.searchParams.get('sheet'), url.searchParams.get('round'), site);
   if (p === '/admin/batch/unlock' && request.method === 'POST') return unlockGroup(request, env);
   if (p === '/admin/offcuts') {
     if (request.method === 'POST') {
@@ -1039,16 +1050,17 @@ export async function admin(request, env, url) {
     if (res) return res.to ? redirect(res.to) : html(shell(res.title, res.html, 'requests'), res.status || 200);
   }
   if (p.startsWith('/admin/file/')) return adminFile(env, p.slice('/admin/file/'.length));
-  const m = p.match(/^\/admin\/order\/([a-f0-9-]{36})(\/label(?:\/print)?)?$/);
+  const m = p.match(/^\/admin\/order\/([a-f0-9-]{36})(\/label(?:\/print)?|\/mail)?$/);
   if (m) {
     const o = await getOrder(env, m[1]);
     if (!o) return html(shell('Not found', '<div class="card">No order with that number.</div>'), 404);
     // Shipping labels from EasyPost (worker/labels.js).
     if (m[2] === '/label' && request.method === 'POST') { const msg = await labelPost(request, env, url, o); await saveOrder(env, o); return redirect(`/admin/order/${o.ref}?msg=${encodeURIComponent(msg)}#label`); }
+    if (m[2] === '/mail' && request.method === 'POST') return redirect(`/admin/order/${o.ref}?msg=${encodeURIComponent((await mailPost(request, env, o, site)).slice(0, 290))}`);
     if (m[2] === '/label/print') { const page = printPage(o, url.searchParams.get('box')); return page ? html(page) : redirect(`/admin/order/${o.ref}#label`); }
     if (m[2]) return html(shell('Not found', '<div class="card">Page not found.</div>'), 404);
     if (request.method === 'POST') { await saveOrderForm(request, env, o); await refreshStock(env); return redirect(`/admin/order/${o.ref}?saved=1`); }
-    return html(await orderPage(env, o, site, url.searchParams.has('saved') ? 'Saved.' : (url.searchParams.get('msg') || '').slice(0, 300), labelCard(o, env, url)));
+    return html(await orderPage(env, o, site, url.searchParams.has('saved') ? 'Saved.' : (url.searchParams.get('msg') || '').slice(0, 300), labelCard(o, env, url), await mailCard(env, o)));
   }
   return html(shell('Not found', '<div class="card">Page not found.</div>'), 404);
 }

@@ -29,6 +29,7 @@ import { cleanup } from './cleanup.js';
 import { mime } from './mail.js';
 import { requestApi, retryEmails } from './requests.js';
 import { trackApi, trackLink } from './track.js';
+import { mailCustomer, retryCustomerMail } from './customer-mail.js';
 
 const MAX_UPLOAD = 5 * 1024 * 1024;
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
@@ -37,7 +38,7 @@ const money = (n) => '$' + n.toFixed(2);
 export default {
   // wrangler.jsonc, triggers. Every 10 minutes: request emails that didn't go out. Once a day: the 90-day cleanup the
   // privacy page promises.
-  async scheduled(event, env) { if (event.cron === '*/10 * * * *') await retryEmails(env); else await cleanup(env); },
+  async scheduled(event, env) { if (event.cron === '*/10 * * * *') await Promise.allSettled([retryEmails(env), retryCustomerMail(env)]); else await cleanup(env); },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const p = url.pathname;
@@ -343,6 +344,7 @@ async function webhook(request, env, url) {
   await env.FILES.put(`orders/paid/${ref}.json`, JSON.stringify(order));
   await refreshStock(env);   // the new order holds the sheets it needs (worker/stock.js)
   await env.FILES.delete(`orders/pending/${ref}.json`);
+  await mailCustomer(env, order, 'received', site);   // the customer's order number and status link
   return json({ ok: true });
 }
 
