@@ -5,6 +5,7 @@
 //   POST /api/ship-rate       a live shipping price to the customer's ZIP from EasyPost (worker/shiprate.js)
 //   POST /api/checkout        re-price the order from shop/pricing.js and open a Stripe Checkout page
 //   POST /api/stripe-webhook  when a payment completes, email the shop the order and its drawings
+//   POST /api/track           an order's status and package tracking, for the page /track (worker/track.js)
 //   GET  /api/file/:id        a signed download link for an uploaded drawing (used in the order email)
 //   GET  /api/pricing         prices changed on the admin page, for the quote page (worker/settings.js)
 //   GET  /api/quote/:id       the parts of a quote saved by the connector, for the quote page (worker/quotes.js)
@@ -27,6 +28,7 @@ import { mcp, mcpOn } from './mcp.js';
 import { cleanup } from './cleanup.js';
 import { mime } from './mail.js';
 import { requestApi, retryEmails } from './requests.js';
+import { trackApi, trackLink } from './track.js';
 
 const MAX_UPLOAD = 5 * 1024 * 1024;
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
@@ -42,7 +44,7 @@ export default {
     try {
       // Prices changed on the admin page apply to everything below (quote page, checkout, and the batch pages).
       if (p.startsWith('/api/') || p === '/admin' || p.startsWith('/admin/') || (p === '/mcp' && mcpOn(env))) await usePricing(env).catch((e) => console.log('pricing settings', e && e.message));
-      const limiter = request.method !== 'POST' ? null : p === '/mcp' ? env.MCP_LIMIT : ['/api/upload', '/api/ship-rate', '/api/checkout'].includes(p) ? env.ORDER_LIMIT : ['/api/request', '/api/request/upload'].includes(p) ? env.REQUEST_LIMIT : null;
+      const limiter = request.method !== 'POST' ? null : p === '/mcp' ? env.MCP_LIMIT : ['/api/upload', '/api/ship-rate', '/api/checkout'].includes(p) ? env.ORDER_LIMIT : ['/api/request', '/api/request/upload'].includes(p) ? env.REQUEST_LIMIT : p === '/api/track' ? env.TRACK_LIMIT : null;
       if (await tooFast(limiter, request)) return json({ error: 'Too many requests. Wait a minute and try again.' }, 429);
       if (p === '/mcp') return await mcp(request, env, siteUrl(env, url));
       if (p.startsWith('/api/quote/') && request.method === 'GET') return await getQuote(env, p.slice('/api/quote/'.length));
@@ -51,6 +53,7 @@ export default {
       if (p === '/api/upload' && request.method === 'POST') return await upload(request, env);
       if (p === '/api/checkout' && request.method === 'POST') return await checkout(request, env, url);
       if (p === '/api/stripe-webhook' && request.method === 'POST') return await webhook(request, env, url);
+      if (p === '/api/track' && request.method === 'POST') return await trackApi(request, env, url);
       if (p.startsWith('/api/file/') && request.method === 'GET') return await download(env, url);
       if (p === '/api/request' || p.startsWith('/api/request/')) return await requestApi(request, env, ctx, url, siteUrl(env, url));
       if (p.startsWith('/api/')) return json({ error: 'Not found.' }, 404);
@@ -183,11 +186,12 @@ async function checkout(request, env, url) {
   if (flatFallback) way.flatFallback = true;
 
   const site = siteUrl(env, url);
-  const ref = crypto.randomUUID();
+  const ref = crypto.randomUUID(), number = orderNumber(ref);
   const f = new URLSearchParams();
   f.append('mode', 'payment');
   f.append('client_reference_id', ref);
-  f.append('success_url', `${site}/order-thanks.html?session_id={CHECKOUT_SESSION_ID}`);
+  f.append('success_url', `${site}/order-thanks.html?session_id={CHECKOUT_SESSION_ID}#${ref}`);   // the part after # opens the order's status (worker/track.js)
+  f.append('payment_intent_data[description]', `Order ${number}. Check its status at ${site.replace(/^https?:\/\//, '')}/track`);
   f.append('cancel_url', `${site}/custom-cut.html#cart`);
   f.append('billing_address_collection', 'auto');
   f.append('phone_number_collection[enabled]', 'true');
@@ -263,7 +267,7 @@ async function checkout(request, env, url) {
     return json({ error: 'Checkout could not start. Please try again, or send the order as a quote request.' }, 502);
   }
   // Keep the full, re-priced order so the payment webhook can email it with the drawings.
-  if (env.FILES) await env.FILES.put(`orders/pending/${ref}.json`, JSON.stringify({ ref, number: orderNumber(ref), session: out.id, created: new Date().toISOString(), delivery: way, lead: cart.lead, subtotal: cart.subtotal, drawings: cart.drawings, drawingFee: cart.drawingFee, setupFee: cart.setupFee, minimumCharge: cart.minimumCharge, minimumKind: cart.minimumKind, weightLb: cart.weightLb, lines: cart.lines.map((l) => ({ text: l.text, item: l.item, unit: l.unit, total: l.total, discount: l.discount, plan: l.plan })) }));
+  if (env.FILES) await env.FILES.put(`orders/pending/${ref}.json`, JSON.stringify({ ref, number, session: out.id, created: new Date().toISOString(), delivery: way, lead: cart.lead, subtotal: cart.subtotal, drawings: cart.drawings, drawingFee: cart.drawingFee, setupFee: cart.setupFee, minimumCharge: cart.minimumCharge, minimumKind: cart.minimumKind, weightLb: cart.weightLb, lines: cart.lines.map((l) => ({ text: l.text, item: l.item, unit: l.unit, total: l.total, discount: l.discount, plan: l.plan })) }));
   return json({ url: out.url });
 }
 
@@ -380,6 +384,7 @@ async function orderEmail(order, s, env, site) {
   const text = [
     `New paid order ${order.number || ''}: ${money(s.amount_total / 100)}`,
     `Order page: ${site}/admin/order/${order.ref}`,
+    `Customer's status page: ${trackLink(site, order)}`,
     '',
     `Customer: ${c.name || ''}`, `Email: ${c.email || ''}`, `Phone: ${c.phone || ''}`,
     order.delivery.id === 'pickup' ? 'PICKUP at the shop' : `SHIP by ${order.delivery.live ? order.delivery.live.label : 'UPS'} (customer paid ${money(order.delivery.amount)})`,

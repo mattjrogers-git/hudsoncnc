@@ -72,8 +72,10 @@
     </div>
     <div class="side">
       <p class="lede">Stripe has emailed your receipt. We check every file before it's cut. If a drawing needs fixing, we'll email you first: you can send a new file, or we can redraw it for a quoted fee. Most orders are cut 7–10 days after you order, and shipped orders take 2–5 more days by UPS. We'll let you know when yours is ready for pickup or has shipped.</p>
+      <p id="ot" hidden>Your order number is <b class="mono" id="ot-n"></b>. Keep it to check on your order, or save the link below.</p>
+      <p id="ot-b" hidden><a class="btn" id="ot-a" href="track">Track your order <span class="arr">→</span></a></p>
       <p>Questions? Call <b class="mono">845-384-2994</b> or email <a href="mailto:hudsonvalleycnc@gmail.com">hudsonvalleycnc@gmail.com</a>.</p>
-      <p><a class="btn" href="custom-cut">Order more parts <span class="arr">→</span></a></p>
+      <p><a class="btn light" href="custom-cut">Order more parts <span class="arr">→</span></a></p>
     </div>
   </div>
 </section>
@@ -83,7 +85,7 @@
   <div class="top">
     <div><img src="badge.svg" alt="Hudson Valley CNC badge" width="84" height="84"><p>Industrial CNC routing, laser cutting, and fabrication on Crispell Lane, under the Shawangunk Ridge. A division of Clean Air Woodworks.</p></div>
     <div><p class="fh">Capabilities</p><ul><li><a href="services#routing">CNC routing</a></li><li><a href="laser">Laser</a></li><li><a href="services#signs">Signs</a></li><li><a href="panels">Wall panels</a></li><li><a href="services#displays">Production runs</a></li><li><a href="woodworking">Furniture</a></li><li><a href="cut-to-size">Parts cut to size</a></li><li><a href="designed-with-ai">Designed with AI</a></li><li><a href="rush-cnc-cutting">Rush jobs</a></li><li><a href="custom-cut">Instant price tool</a></li></ul></div>
-    <div><p class="fh">Company</p><ul><li><a href="projects">Work</a></li><li><a href="./#industries">Industries</a></li><li><a href="woodworking">Clean Air Woodworks</a></li><li><a href="about">About and history</a></li><li><a href="faq">FAQ</a></li><li><a href="contact">Start a project</a></li></ul></div>
+    <div><p class="fh">Company</p><ul><li><a href="projects">Work</a></li><li><a href="./#industries">Industries</a></li><li><a href="woodworking">Clean Air Woodworks</a></li><li><a href="about">About and history</a></li><li><a href="faq">FAQ</a></li><li><a href="track">Track your order</a></li><li><a href="contact">Start a project</a></li></ul></div>
     <div><p class="fh">Visit</p><ul><li>30 Crispell Lane</li><li>New Paltz, NY 12561</li><li class="mono">845-384-2994</li><li>hudsonvalleycnc@gmail.com</li><li>Visits by appointment</li></ul></div>
   </div>
   <div class="fine"><span>© Hudson Valley CNC, a division of Clean Air Woodworks (Clean Air Yurts and Woodworks LLC)</span><span><a href="privacy">Privacy</a> · <a href="terms">Terms</a></span><span>New Paltz, New York</span></div>
@@ -94,7 +96,18 @@
 
 <script src="site.js"></script>
 
-<script>try { localStorage.removeItem('hvcnc-cart-v2'); } catch (e) {}</script>
+<script>try { localStorage.removeItem('hvcnc-cart-v2'); } catch (e) {}
+// The order's id comes back from Stripe after the #. Its number is the date and the first four characters.
+(async () => {
+  const ref = location.hash.slice(1);
+  if (!/^[a-f0-9-]{36}$/.test(ref)) return;
+  const $ = (id) => document.getElementById(id);
+  $('ot-a').href = 'track#' + ref; $('ot-b').hidden = false;
+  try {
+    const r = await fetch('/api/track', { method: 'POST', body: JSON.stringify({ order: ref }) }), d = await r.json();
+    if (d.number) { $('ot-n').textContent = d.number; $('ot').hidden = false; }
+  } catch (e) {}
+})();</script>
 <script data-goatcounter="https://hudsonvalleycnc.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
 </body>
 </html>

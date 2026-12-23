@@ -30,10 +30,10 @@ export function labelKey(env, url, o) {
   return /(^|\.)hudsoncnc\.com$/i.test(url.hostname) ? real : test;
 }
 
-async function easypost(env, key, method, path, body) {
+export async function easypost(env, key, method, path, body, wait) {
   const base = (env.EASYPOST_API || 'https://api.easypost.com').replace(/\/$/, '');
   try {
-    const res = await fetch(base + path, { method, headers: { authorization: 'Basic ' + btoa(`${key}:`), 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+    const res = await fetch(base + path, { method, headers: { authorization: 'Basic ' + btoa(`${key}:`), 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, signal: wait ? AbortSignal.timeout(wait) : undefined });
     const data = await res.json().catch(() => null);
     if (res.ok && data) return { ok: true, data };
     const e = data && data.error;

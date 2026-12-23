@@ -28,6 +28,7 @@ import { usePricing } from './settings.js';
 import { labelCard, labelPost, printPage, manyBoxes, labelsOf } from './labels.js';
 import { itemGeometry, layout, toDxf, partSvg, layoutSvg, sheetFor, LAYERS, zonesUsed, ZONES, offcutArea, recutSheet, stockCuts } from './nest.js';
 import { toLbrn2 } from './lbrn2.js';
+import { trackLink } from './track.js';
 import { requestsAdmin } from './requests-admin.js';
 import { loadInventory, saveInventory, available, keeper, offcutMin, makeOffcut, setStatus, blankSizes, KEEP_WHOLE, pieceRects, laserFit } from './offcuts.js';
 
@@ -205,15 +206,17 @@ async function orderPage(env, o, site, msg = '', labelHtml = '') {
   const mail = (subject, body) => `mailto:${encodeURIComponent(c.email || '')}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
   const sig = '\n\nThanks,\nHudson Valley CNC\n30 Crispell Lane, New Paltz, NY';
   const sent = labelsOf(o);
+  const link = trackLink(site, o), follow = `\n\nCheck your order any time: ${link}`;
   const templates = [
-    ['Ready for pickup', mail(`Your order ${o.number} is ready for pickup`, `Hi ${first},\n\nYour parts are cut and ready for pickup at 30 Crispell Lane, New Paltz. Let us know when you'd like to come by.${sig}`)],
-    ['Shipped', mail(`Your order ${o.number} has shipped`, `Hi ${first},\n\nYour parts are on the way by ${sent[0] ? sent[0].carrier : 'UPS'}${manyBoxes(o) ? ` in ${manyBoxes(o).length} boxes` : ''}. Tracking: ${o.tracking || '(add tracking number)'}${sent.filter((l) => l.trackUrl).map((l) => `\n${l.trackUrl}`).join('')}${sig}`)],
+    ['Order received', mail(`We have your order ${o.number}`, `Hi ${first},\n\nThank you for your order. Your order number is ${o.number}.${follow}${sig}`)],
+    ['Ready for pickup', mail(`Your order ${o.number} is ready for pickup`, `Hi ${first},\n\nYour parts are cut and ready for pickup at 30 Crispell Lane, New Paltz. Let us know when you'd like to come by.${follow}${sig}`)],
+    ['Shipped', mail(`Your order ${o.number} has shipped`, `Hi ${first},\n\nYour parts are on the way by ${sent[0] ? sent[0].carrier : 'UPS'}${manyBoxes(o) ? ` in ${manyBoxes(o).length} boxes` : ''}. Tracking: ${o.tracking || '(add tracking number)'}\n\nFollow it here: ${link}${sig}`)],
     ['File needs fixing', mail(`A question about your drawing for ${o.number}`, `Hi ${first},\n\nWe checked your drawing before cutting and found something that needs fixing:\n\n(describe the problem)\n\nYou can reply with a fixed file, or we can redraw it for you for $__. If you'd rather not go ahead, we'll cancel the order and refund it in full.${sig}`)],
-    ['Material ordered', mail(`Your order ${o.number}: material on order`, `Hi ${first},\n\nWe've ordered the material for your parts. We'll cut them as soon as it arrives, usually within 2–3 weeks of your order, and email you when they're ready.${sig}`)],
+    ['Material ordered', mail(`Your order ${o.number}: material on order`, `Hi ${first},\n\nWe've ordered the material for your parts. We'll cut them as soon as it arrives, usually within 2–3 weeks of your order, and email you when they're ready.${follow}${sig}`)],
   ];
   return shell(o.number, `${msg ? `<div class="card" style="background:#e3f5e8;border-color:#bfe3c9">${esc(msg)}</div>` : ''}
     <div class="row" style="justify-content:space-between"><div><h1>${esc(o.number)}</h1><p class="sub">Paid ${esc((o.created || '').slice(0, 10))} (${ago(o.created)}) · ${pill(o.status)} ${leadOf(o)}</p></div>
-      <div class="row noprint"><button class="light" onclick="print()">Print job sheet</button></div></div>
+      <div class="row noprint"><a class="btn light" href="${esc(link)}" target="_blank">Customer's status page</a><button class="light" data-link="${esc(link)}" onclick="navigator.clipboard.writeText(this.dataset.link).then(()=>{this.textContent='Copied'})">Copy its link</button><button class="light" onclick="print()">Print job sheet</button></div></div>
     <div class="grid">
       <div class="card"><h2 style="margin-top:0">Customer</h2><dl class="kv"><dt>Name</dt><dd>${esc(c.name || '')}</dd><dt>Email</dt><dd><a href="mailto:${esc(c.email || '')}">${esc(c.email || '')}</a></dd><dt>Phone</dt><dd>${esc(c.phone || '')}</dd>${o.notes ? `<dt>Order notes</dt><dd><b>${esc(o.notes)}</b></dd>` : ''}</dl></div>
       <div class="card"><h2 style="margin-top:0">${shipping(o) ? 'Shipping' : 'Pickup'}</h2><dl class="kv">
