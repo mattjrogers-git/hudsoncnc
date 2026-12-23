@@ -108,7 +108,6 @@
 .cc-ship { margin: 16px 0 0; display: flex; gap: 10px; align-items: flex-start; font-size: .9rem; line-height: 1.45; color: var(--ink-2); }
 .cc-ship svg { width: 22px; height: 22px; flex: none; color: var(--accent); margin-top: 1px; }
 .cc-ship b { color: var(--ink); font-weight: 600; }
-.cc-ship .code { font-family: var(--f-mono); letter-spacing: .04em; }
 .cc-err { grid-column: 1 / -1; margin: 0; color: #ffb4a6; font-size: .88rem; }
 .cc-err:empty { display: none; }
 
@@ -145,9 +144,6 @@
 .sumrows { display: grid; gap: 8px; border-top: 1px solid var(--rule-2); padding-top: 16px; }
 .sumrows div { display: flex; justify-content: space-between; gap: 12px; font-size: .95rem; }
 .sumrows div[hidden], .cart-sum .fine[hidden] { display: none; }
-.welcome { margin: 12px 0 0; padding: 10px 12px; border: 1px dashed var(--rule); border-radius: 10px; font-size: .85rem; line-height: 1.45; color: var(--ink-2); }
-.welcome b { font-family: var(--f-mono); color: var(--ink); letter-spacing: .04em; }
-.welcome:empty { display: none; }
 .sumrows div span:last-child { font-family: var(--f-mono); }
 .sumrows .tot { font-weight: 600; font-size: 1.15rem; border-top: 1px solid var(--rule); padding-top: 10px; margin-top: 4px; }
 .cart-sum .btn { width: 100%; }
@@ -285,7 +281,7 @@
 .cart-list .meta { font-size: .875rem; }
 .cart-list .acts button { font-size: .9375rem; min-height: 40px; padding: 0 4px; }
 .ways small, .ship-zip small { font-size: .875rem; }
-.welcome, .cart-sum .fine { font-size: .9375rem; }
+.cart-sum .fine { font-size: .9375rem; }
 .cc-how li i { font-size: .8125rem; letter-spacing: .1em; }
 .cc-how li span { font-size: .9375rem; }
 .cc-tabs small { font-size: .875rem; }
@@ -364,7 +360,7 @@
       <button class="btn" type="submit" form="cc-form" id="add">Add to order <span class="arr">→</span></button>
       <p class="cc-err" id="p-err"></p>
     </div>
-    <p class="cc-ship"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7z"/><circle cx="7" cy="17.5" r="1.6"/><circle cx="17" cy="17.5" r="1.6"/></svg><span>Ships anywhere in the US by UPS or USPS, priced to your ZIP code. Free pickup in New Paltz. <b>10% off your first order</b> with code <b class="code">WELCOME10</b>.</span></p>
+    <p class="cc-ship"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7z"/><circle cx="7" cy="17.5" r="1.6"/><circle cx="17" cy="17.5" r="1.6"/></svg><span>Ships anywhere in the US by UPS or USPS, priced to your ZIP code. Free pickup in New Paltz.</span></p>
   </div>
 
   <form class="cc-form mode-file" id="cc-form" novalidate>
@@ -538,7 +534,6 @@
         <div class="tot"><span>Total before tax</span><span id="s-tot">$0.00</span></div>
       </div>
       <button class="btn" type="button" id="checkout" disabled>Check out securely <span class="arr">→</span></button>
-      <p class="welcome" id="s-welcome"></p>
       <p class="fine" id="s-draw-note" hidden></p>
       <p class="fine" id="s-min-note" hidden></p>
       <p class="cc-err" id="c-err" style="color:#b4321f"></p>

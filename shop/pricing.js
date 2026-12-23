@@ -51,9 +51,6 @@ export const SHOP = {
   breaks: [[100, 0.30], [50, 0.15], [25, 0.10], [10, 0.05]],  // [quantity of one part, discount]
   maxQty: 500,
   batch: 'We cut online orders once a week, grouped by material.',
-  // First-order discount (Matt asked 2026-12-06). The promotion code itself lives in Stripe (Product catalog > Coupons);
-  // this only shows it on the page. Keep the two in step.
-  welcome: { code: 'WELCOME10', percent: 10, min: 0 },   // no minimum (Matt, 2026-12-09); the Stripe code has none either
 };
 
 // Lead times, shown on the page and at checkout.

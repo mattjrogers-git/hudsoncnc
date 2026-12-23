@@ -197,7 +197,6 @@ async function checkout(request, env, url) {
   // test site (only turn that on once New York is also registered in the sandbox's tax settings).
   const tax = (isLive(env, url) ? env.STRIPE_AUTOMATIC_TAX_LIVE : env.STRIPE_AUTOMATIC_TAX) === 'true';
   if (tax) f.append('automatic_tax[enabled]', 'true');
-  f.append('allow_promotion_codes', 'true');   // the first-order code (SHOP.welcome) and any others made in Stripe
   cart.lines.forEach((l, i) => {
     const k = `line_items[${i}]`;
     f.append(`${k}[quantity]`, String(l.item.qty));

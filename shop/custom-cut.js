@@ -552,11 +552,6 @@ function renderCart() {
   $('s-setup').textContent = money(c.setupFee);
   $('s-draw-note').hidden = !c.drawingFee;
   $('s-draw-note').textContent = c.drawingFee ? `Parts built here with holes include a one-time ${money(SHOP.drawingFee)} drawing setup per design: we lay out and check the cut file before cutting. Plain shapes and your own SVG or DXF skip it.` : '';
-  // First-order code: say how much more it takes to use it, or that it applies.
-  { const w = SHOP.welcome, total = c.partsTotal + c.drawingFee + c.setupFee + c.minimumCharge;
-    $('s-welcome').innerHTML = !w ? '' : !c.lines.length || total >= (w.min || 0)
-      ? `First order? Enter <b>${w.code}</b> at checkout for ${w.percent}% off${w.min ? ` orders of ${money(w.min)} or more` : ''}.`
-      : `First order? Add ${money(w.min - total)} more and enter <b>${w.code}</b> at checkout for ${w.percent}% off.`; }
   $('s-min-row').hidden = !c.minimumCharge;
   $('s-min').textContent = money(c.minimumCharge);
   $('s-min-lab').textContent = c.minimumKind === 'sign' ? 'Sign order minimum' : 'Small-order minimum';
