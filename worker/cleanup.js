@@ -21,7 +21,8 @@ async function listAll(env, prefix) {
   return out;
 }
 
-// The drawings these orders use. Throws when an order is missing its parts or can't be read.
+// The drawings these orders use: order.lines[].item.fileId, as checkout saves them (worker/index.js). Throws when an
+// order is missing its parts, a part cut from a drawing doesn't say which, or the order can't be read.
 async function drawingsIn(env, keys, gone) {
   const ids = new Set();
   for (let i = 0; i < keys.length; i += 6) {
@@ -29,8 +30,12 @@ async function drawingsIn(env, keys, gone) {
       const o = await env.FILES.get(key);
       if (!o) { if (gone) return gone.push(key); throw new Error(`${key} disappeared`); }
       const order = JSON.parse(await o.text());
-      if (!order || !Array.isArray(order.items)) throw new Error(`${key} has no parts list`);
-      for (const it of order.items) if (it && it.fileId) ids.add(it.fileId);
+      if (!order || !Array.isArray(order.lines) || !order.lines.length) throw new Error(`${key} has no parts list`);
+      for (const l of order.lines) {
+        const it = l && l.item;
+        if (!it || (it.kind === 'file' && !it.fileId)) throw new Error(`${key} has a part that can't be read`);
+        if (it.fileId) ids.add(it.fileId);
+      }
     }));
   }
   return ids;

@@ -13,7 +13,7 @@ function store(files, pageSize = 3) {
     async delete(keys) { for (const k of [].concat(keys)) m.delete(k); },
   } };
 }
-const order = (...ids) => JSON.stringify({ items: ids.map((fileId) => ({ kind: 'file', fileId })).concat({ kind: 'shape' }) });
+const order = (...ids) => JSON.stringify({ lines: ids.map((fileId) => ({ text: 'x', item: { kind: 'file', fileId } })).concat({ text: 'x', item: { kind: 'shape' } }) });   // as checkout saves it
 const base = {
   'uploads/paid-old': [400, 'x'], 'uploads/paid-old-2': [200, 'x'], 'uploads/orphan-old': [90, 'x'], 'uploads/orphan-edge': [KEEP_DAYS, 'x'], 'uploads/orphan-new': [KEEP_DAYS - 1, 'x'],
   'uploads/pending-new-uses-old': [120, 'x'], 'uploads/pending-old-only': [120, 'x'], 'uploads/a1': [100, 'x'], 'uploads/a2': [100, 'x'], 'uploads/a3': [100, 'x'],
@@ -30,7 +30,7 @@ const base = {
   check(r.quotes === 1 && r.unpaid === 1 && r.drawings === 6, `counts: ${JSON.stringify(r)}`);
   const again = await cleanup(s, NOW); check(!again.quotes && !again.unpaid && !again.drawings, 'a second run deletes nothing');
 }
-for (const [what, body] of [['garbled', '{oops'], ['no parts list', '{}'], ['null', 'null']]) {
+for (const [what, body] of [['garbled', '{oops'], ['no parts list', '{}'], ['an empty parts list', '{"lines":[]}'], ['the old test layout', '{"items":[{"fileId":"a1"}]}'], ['a drawing part with no drawing', '{"lines":[{"item":{"kind":"file"}}]}'], ['null', 'null']]) {
   const s = store({ ...base, 'orders/paid/9.json': [5, body] }), n = [...s.m.keys()].filter((k) => k.startsWith('uploads/')).length, r = await cleanup(s, NOW);
   check(r.error && [...s.m.keys()].filter((k) => k.startsWith('uploads/')).length === n, `a paid order that is ${what}: no drawing is deleted`);
 }
