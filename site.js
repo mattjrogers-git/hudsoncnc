@@ -182,7 +182,8 @@
   };
   Carver.prototype.ridgeTransform = function () {
     var w = this.w, h = this.h, s = (w * 0.78) / 120;
-    return { s: s, x: (w - 120 * s) / 2, y: h * 0.66 - 40 * s };
+    // the shorter phone sheet carries the artwork higher, so the lettering clears the New sheet button
+    return { s: s, x: (w - 120 * s) / 2, y: h * (h / w < 0.7 ? 0.56 : 0.66) - 40 * s };
   };
   Carver.prototype.layout = function () {
     var m = this.Lc.pocket, w = this.w, h = this.h;
@@ -257,7 +258,7 @@
     var n = T.chip === 'smoke' ? Math.min(4, 1 + dist * 0.12) : T.chip === 'big' ? Math.min(16, 2 + dist * 0.5) : T.chip === 'fine' ? Math.min(6, 1 + dist * 0.2) : Math.min(10, 1 + dist * 0.35);
     this.spray(x, y, n, T.chip);
     this.last = { x: x, y: y }; this.dirty = true;
-    if (this.readout) this.readout.textContent = 'X ' + (x / this.w * 40).toFixed(3) + '  Y ' + ((1 - y / this.h) * 32).toFixed(3) + '  Z ' + T.z + ' · ' + T.name + ' · ' + T.feed;
+    if (this.readout) this.readout.textContent = 'X ' + (x / this.w * 40).toFixed(3) + '  Y ' + ((1 - y / this.h) * 40 * this.h / this.w).toFixed(3) + '  Z ' + T.z + ' · ' + T.name + ' · ' + T.feed;
   };
   Carver.prototype.spray = function (x, y, n, kind) {
     if (reduce) return;
@@ -396,6 +397,9 @@
     }, quiet || reduce ? 0 : 650);
   }
   rackBtns.forEach(function (b) { b.addEventListener('click', function () { setTool(b.dataset.tool); }); });
+  // phones show fewer tools, so a saved tool that is hidden there falls back to the ½″ mill
+  var savedBtn = rackBtns.filter(function (b) { return b.dataset.tool === toolId; })[0];
+  if (savedBtn && getComputedStyle(savedBtn).display === 'none') toolId = 'e50';
   setTool(toolId, true);
 
   /* ---------- scroll-linked: drifting photo strips and process rails ---------- */

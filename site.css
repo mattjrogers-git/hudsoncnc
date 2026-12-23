@@ -397,7 +397,14 @@ section.sec { padding-block: clamp(72px, 10vw, 140px); }
 .rack button[aria-pressed="true"] { background: var(--ink); border-color: var(--ink); color: #fff; }
 .rack button[aria-pressed="true"] i { color: #7fa3ff; }
 .rack button[data-tool="laser"][aria-pressed="true"] i { color: #ff7a52; }
-@media (max-width: 560px) { .rack { grid-template-columns: repeat(3, minmax(0, 1fr)); } .rack button { min-height: 84px; } }
+/* phones: three tools, a shorter sheet, and no caption, so the carving panel takes less of the screen */
+@media (max-width: 760px) {
+  .rack { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .rack button { min-height: 84px; }
+  .rack button[data-tool="e125"], .rack button[data-tool="e25"], .rack button[data-tool="bowl"] { display: none; }
+  .hero .sheet { aspect-ratio: 5 / 3; }
+  .hero .sheet-cap { display: none; }
+}
 .sheet .tag i { transition: background .2s, box-shadow .2s; }
 .sheet .tag.chg i { background: #e0a21b; box-shadow: 0 0 0 4px rgba(224,162,27,.2); }
 .sheet .tag.laser i { background: #ff4a24; box-shadow: 0 0 0 4px rgba(255,74,36,.2); }
