@@ -471,28 +471,6 @@
     fromHash(); addEventListener('hashchange', fromHash);
   }
 
-  /* ---------- quote form: Jotform iframe sizes itself to the form (Jotform posts "setHeight:NNN:formID") ---------- */
-  var jf = document.querySelector('iframe[id^="JotFormIFrame-"]');
-  if (jf) {
-    // a panel's "Request this design" link arrives as ?design=HV-W01: show it, and pass it to the form's design code and project type fields
-    var dcode = ''; try { dcode = (new URLSearchParams(location.search).get('design') || '').toUpperCase(); } catch (err) {}
-    if (/^HV-[WFCTGPXAS]\d{2}$/.test(dcode)) {
-      var dtype = { X: 'Flexible panels', A: 'Acoustic panels', S: 'Decorative screens' }[dcode.charAt(3)] || 'Wall / 3D panels';
-      // q7_textbox5 is the form's "Catalog design code" field and q6_dropdown4 its "Project type" dropdown (Jotform unique names)
-      jf.src = jf.src.split('?')[0] + '?q7_textbox5=' + dcode + '&q6_dropdown4=' + encodeURIComponent(dtype);
-      var dnote = document.querySelector('[data-design-note]');
-      if (dnote) { dnote.querySelector('b').textContent = dcode; dnote.hidden = false; }
-    }
-    addEventListener('message', function (e) {
-      var host = ''; try { host = new URL(e.origin).hostname; } catch (err) { return; }
-      if (!/(^|\.)jotform\.com$/.test(host) || typeof e.data !== 'string') return;
-      var m = e.data.split(':');
-      if (m[2] && jf.id.indexOf(m[2]) < 0) return;
-      if (m[0] === 'setHeight') { var h = parseInt(m[1], 10); if (h > 200) jf.style.height = (h + 24) + 'px'; }
-      else if (m[0] === 'scrollIntoView') { jf.scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'start' }); }
-    });
-  }
-
   /* ---------- lightbox for galleries ---------- */
   var groups = document.querySelectorAll('[data-lightbox]');
   if (groups.length && window.HTMLDialogElement) {

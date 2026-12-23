@@ -8,6 +8,7 @@
 //   GET  /api/file/:id        a signed download link for an uploaded drawing (used in the order email)
 //   GET  /api/pricing         prices changed on the admin page, for the quote page (worker/settings.js)
 //   GET  /api/quote/:id       the parts of a quote saved by the connector, for the quote page (worker/quotes.js)
+//   /api/request...           project requests from the contact page, with their files (worker/requests.js)
 //   POST /mcp                 the pricing connector for Claude and ChatGPT, when the MCP variable is "on" (worker/mcp.js)
 //   /admin/...                the shop's private order pages and weekly batch files (worker/admin.js)
 //
@@ -24,21 +25,24 @@ import { getQuote } from './quotes.js';
 import { preflight, checkShapes, UPLOAD_LIMITS } from './drawing-guard.js';
 import { mcp, mcpOn } from './mcp.js';
 import { cleanup } from './cleanup.js';
+import { mime } from './mail.js';
+import { requestApi, retryEmails } from './requests.js';
 
 const MAX_UPLOAD = 5 * 1024 * 1024;
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 const money = (n) => '$' + n.toFixed(2);
 
 export default {
-  // Once a day (wrangler.jsonc, triggers): the 90-day cleanup the privacy page promises.
-  async scheduled(event, env) { await cleanup(env); },
-  async fetch(request, env) {
+  // wrangler.jsonc, triggers. Every 10 minutes: request emails that didn't go out. Once a day: the 90-day cleanup the
+  // privacy page promises.
+  async scheduled(event, env) { if (event.cron === '*/10 * * * *') await retryEmails(env); else await cleanup(env); },
+  async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const p = url.pathname;
     try {
       // Prices changed on the admin page apply to everything below (quote page, checkout, and the batch pages).
       if (p.startsWith('/api/') || p === '/admin' || p.startsWith('/admin/') || (p === '/mcp' && mcpOn(env))) await usePricing(env).catch((e) => console.log('pricing settings', e && e.message));
-      const limiter = request.method !== 'POST' ? null : p === '/mcp' ? env.MCP_LIMIT : ['/api/upload', '/api/ship-rate', '/api/checkout'].includes(p) ? env.ORDER_LIMIT : null;
+      const limiter = request.method !== 'POST' ? null : p === '/mcp' ? env.MCP_LIMIT : ['/api/upload', '/api/ship-rate', '/api/checkout'].includes(p) ? env.ORDER_LIMIT : ['/api/request', '/api/request/upload'].includes(p) ? env.REQUEST_LIMIT : null;
       if (await tooFast(limiter, request)) return json({ error: 'Too many requests. Wait a minute and try again.' }, 429);
       if (p === '/mcp') return await mcp(request, env, siteUrl(env, url));
       if (p.startsWith('/api/quote/') && request.method === 'GET') return await getQuote(env, p.slice('/api/quote/'.length));
@@ -48,6 +52,7 @@ export default {
       if (p === '/api/checkout' && request.method === 'POST') return await checkout(request, env, url);
       if (p === '/api/stripe-webhook' && request.method === 'POST') return await webhook(request, env, url);
       if (p.startsWith('/api/file/') && request.method === 'GET') return await download(env, url);
+      if (p === '/api/request' || p.startsWith('/api/request/')) return await requestApi(request, env, ctx, url, siteUrl(env, url));
       if (p.startsWith('/api/')) return json({ error: 'Not found.' }, 404);
       if (p === '/admin' || p.startsWith('/admin/')) return await admin(request, env, url);
     } catch (e) {
@@ -398,29 +403,6 @@ async function orderEmail(order, s, env, site) {
     s.payment_intent ? `Stripe: https://dashboard.stripe.com/payments/${s.payment_intent}` : null,
   ].filter((x) => x !== null).join('\n');
   return mime(env.ORDER_FROM, env.ORDER_TO, `Order ${order.number ? order.number + ' ' : ''}${money(s.amount_total / 100)}: ${order.lines.length} part${order.lines.length > 1 ? 's' : ''}, ${c.name || 'online customer'}`, text, files, c.email);
-}
-
-function b64(buf) {
-  const bytes = new Uint8Array(buf); let s = '';
-  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(s).replace(/.{76}/g, '$&\r\n');
-}
-function mime(from, to, subject, text, files, replyTo) {
-  const b = 'hvcnc' + crypto.randomUUID().replace(/-/g, '');
-  const enc = (s) => '=?UTF-8?B?' + btoa(unescape(encodeURIComponent(s))) + '?=';
-  const head = [
-    `From: Hudson Valley CNC orders <${from}>`, `To: ${to}`, `Subject: ${enc(subject)}`,
-    replyTo ? `Reply-To: ${replyTo}` : '', `Date: ${new Date().toUTCString()}`,
-    `Message-ID: <${crypto.randomUUID()}@${from.split('@')[1]}>`, 'MIME-Version: 1.0',
-    `Content-Type: multipart/mixed; boundary="${b}"`,
-  ].filter(Boolean).join('\r\n');
-  let body = `--${b}\r\nContent-Type: text/plain; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64(new TextEncoder().encode(text))}\r\n`;
-  let size = 0;
-  for (const f of files) {
-    size += f.data.byteLength; if (size > 15 * 1024 * 1024) break;
-    body += `--${b}\r\nContent-Type: ${f.type}; name="${f.name}"\r\nContent-Disposition: attachment; filename="${f.name}"\r\nContent-Transfer-Encoding: base64\r\n\r\n${b64(f.data)}\r\n`;
-  }
-  return `${head}\r\n\r\n${body}--${b}--\r\n`;
 }
 
 // ---------- signed downloads ----------

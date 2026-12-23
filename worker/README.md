@@ -21,6 +21,8 @@ The page works on GitHub Pages today, but without payment: at checkout it offers
 | `worker/mcp.js` | The pricing connector for Claude and ChatGPT, at `/mcp` (see Pricing connector below). `worker/drawing-guard.js` checks drawings sent to it, `worker/quotes.js` keeps its quotes, and `worker/uploads.js` stores drawings for it and `/api/upload`. |
 | `worker/shiprate.js` | Live shipping prices from EasyPost, to the customer's ZIP (see step 3 below). |
 | `worker/labels.js` | Buying, printing, and voiding EasyPost labels from an order's page (see step 3 below). |
+| `worker/requests.js`, `worker/requests-admin.js`, `request.js` | The project request form on the contact page, its file uploads and email, and the Requests pages in the admin (see Project requests below). |
+| `worker/mail.js` | Builds the emails sent to the shop. |
 | `wrangler.jsonc` | Cloudflare settings: the storage bucket, email, and non-secret settings. |
 
 The server recalculates every price from `shop/pricing.js` and re-measures every uploaded drawing from the stored file, so nothing typed or changed in the browser can lower a price.
@@ -98,6 +100,17 @@ Sign in at `https://hudsoncnc.com/admin` with `ADMIN_PASSWORD`.
 - **Laser or router**: `laser: true` on a thickness lets customers pick the laser. `LASER` holds the laser bed (1000 × 800 mm), its edge margin and part spacing for the weekly batch, the largest laser part (38 7/8″ × 31″, which fits inside the margin), and the kerf. `ROUTER` holds the router's sheet size and minimum corner radius shown on the page.
 - **Shipping**: `SHIPPING.ups` in `shop/pricing.js`. Set `enabled: false` to offer only pickup. There is no local delivery online; it is quoted with project work. The four box sizes and their flat prices are estimates; compare them with real labels and adjust.
 - **Materials**: copy an entry in `MATERIALS`. Use `lead: 'order'` for materials bought for each job (2–3 weeks) and `laser: false` for anything that must never go on the laser (PVC, ColorCore).
+
+## Project requests (the contact page form)
+
+Matt, 2026-12-23: this replaces the Jotform "Request a Quote" form (262724476586066), with the same questions. Jotform stays linked under the form as a backup for now. Customers get an on-page "sent" notice and no email.
+
+- **Where they go:** each request is saved in R2 (`requests/all/<ref>.json`, files under `requests/files/<ref>/`), then emailed to `ORDER_TO` with Reply-To set to the customer. Files up to 15 MB in all are attached; every file has a link that works for 90 days. All of them are at `/admin/requests`, with a status, notes, and delete.
+- **If the email fails:** the request is still saved, and a timer sends it again every 10 minutes with links only.
+- **Files:** up to 200 MB each, 20 files, 500 MB in all (`LIMITS`), sent in 10 MB pieces so Cloudflare's 100 MB request limit doesn't apply. Files added to a form that is never sent are deleted after 2 days by the daily cleanup. Sent requests are kept until deleted in the admin.
+- **Spam:** a hidden field and a 3-second minimum catch simple bots; those are saved as "Possible spam" and not emailed. Cloudflare Turnstile is built in but off. To turn it on, make a widget for hudsoncnc.com in the Cloudflare dashboard (Turnstile), put its site key in `TURNSTILE_SITE_KEY` in `wrangler.jsonc`, and add its secret key as the `TURNSTILE_SECRET` secret. A request that doesn't pass is still emailed, marked "May be spam".
+- **Previews:** `REQUEST_PRACTICE` lets the form be tried on a pull request preview. Nothing is saved or sent.
+- **Testing:** with `npx wrangler dev` running, `node tools/test-requests.mjs http://localhost:8787 <ADMIN_PASSWORD>`.
 
 ## Pricing a drawing outside the browser (emailed drawings, quotes)
 

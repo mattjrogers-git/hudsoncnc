@@ -43,8 +43,44 @@
 .q-path b { font-size: 1.05rem; }
 .q-path span:last-child { color: var(--ink-2); font-size: .9rem; }
 .q-path:target { border-color: var(--accent); background: var(--accent-2); box-shadow: 0 0 0 1px var(--accent); }
-.q-frame { border: 1px solid var(--rule-2); border-radius: 20px; overflow: hidden; background: #fff; }
-.q-frame iframe { display: block; width: 100%; height: 1400px; border: 0; scroll-margin-top: calc(var(--head-h) + 16px); }
+.rform { border: 1px solid var(--rule-2); border-radius: 20px; background: #fff; padding: clamp(18px, 3vw, 34px); display: grid; gap: 22px; }
+.rform[hidden], .rdone[hidden] { display: none; }
+.rform i { color: #b3261e; font-style: normal; }
+.rnote, .rhint { color: var(--ink-2); font-size: 1rem; }
+.rgrid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px 18px; }
+.rf { display: grid; gap: 8px; align-content: start; min-width: 0; }
+.rf.wide { grid-column: 1 / -1; }
+.rf > label:first-child, .rf .lab { font-weight: 600; font-size: 1rem; line-height: 1.3; }
+.rf input:not([type=file]), .rf select, .rf textarea { width: 100%; min-width: 0; min-height: 50px; padding: 12px 14px; border: 1px solid #8b949a; border-radius: 12px; font: 400 1.0625rem/1.4 var(--f-sans); background: #fff; color: var(--ink); -webkit-appearance: none; appearance: none; }
+.rf select { padding-right: 42px; background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='9' fill='none' stroke='%23545c63' stroke-width='2'%3E%3Cpath d='M1 1l6 6 6-6'/%3E%3C/svg%3E") no-repeat right 16px center; }
+.rf textarea { resize: vertical; min-height: 150px; }
+.rf :is(input, select, textarea):focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-2); }
+.rf [aria-invalid=true] { border-color: #b3261e !important; }
+.err { color: #b3261e; font-size: 1rem; }
+.err.big { padding: 14px 18px; border-radius: 14px; background: #fdeceb; }
+.err.big a { font-weight: 600; }
+.rdrop { position: relative; display: grid; justify-items: center; gap: 4px; padding: 26px 16px; border: 1.5px dashed #8b949a; border-radius: 14px; background: var(--paper); cursor: pointer; text-align: center; }
+.rdrop b { color: var(--accent); font-size: 1.0625rem; }
+.rdrop:hover, .rdrop.over, .rdrop:focus-within { border-color: var(--accent); background: var(--accent-2); }
+.rdrop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+@media (hover: none) { .rdrop .fine { display: none; } }
+.rfiles { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.rfiles li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 12px; align-items: center; padding: 10px 6px 12px 14px; border: 1px solid var(--rule-2); border-radius: 12px; }
+.rfiles .n { overflow-wrap: anywhere; font-weight: 600; font-size: 1rem; line-height: 1.35; }
+.rfiles .s { grid-column: 1; color: var(--ink-2); font-size: 1rem; }
+.rfiles li.bad .s { color: #b3261e; }
+.rfiles .x { grid-column: 2; grid-row: 1 / span 2; display: flex; }
+.rfiles button { min-height: 44px; padding: 0 10px; border: 0; background: none; font: 600 1rem/1 var(--f-sans); color: var(--ink); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.rfiles progress { grid-column: 1 / -1; width: calc(100% - 8px); height: 6px; margin-top: 6px; accent-color: var(--accent); }
+.rtrap { position: absolute; left: -9999px; }
+.rsend { display: flex; flex-wrap: wrap; gap: 14px 20px; align-items: center; }
+.rsend .btn[aria-disabled=true] { opacity: .65; cursor: default; }
+.rsend p { color: var(--ink-2); font-size: 1rem; }
+.rdone { border: 1px solid #9fd3ae; border-radius: 20px; background: #eef9f1; padding: clamp(24px, 4vw, 44px); display: grid; gap: 14px; justify-items: start; scroll-margin-top: calc(var(--head-h) + 20px); outline: none; }
+.rdone .tick { display: grid; place-items: center; width: 56px; height: 56px; border-radius: 50%; background: #1f7a3d; color: #fff; }
+.rdone ul { margin: 0; padding-left: 20px; overflow-wrap: anywhere; }
+.rdone ul:empty { display: none; }
+@media (max-width: 600px) { .rgrid { grid-template-columns: minmax(0, 1fr); } .rsend .btn { width: 100%; } }
 .q-alt { color: var(--ink-2); font-size: .9rem; }
 .q-design { padding: 14px 18px; border-radius: 14px; background: var(--accent-2); color: var(--ink); font-size: .92rem; }
 .q-design b { font-family: var(--f-mono); font-weight: 600; }
@@ -127,8 +163,42 @@
       <div class="q-path" id="pro"><span class="k">Ready to quote</span><b>I have drawings or files</b><span>Attach DXF, DWG, SVG, AI, PDF, STL, or OBJ files right in the form.</span></div>
     </div>
     <p class="q-design" data-design-note hidden>Asking about panel design <b>HV-W01</b>. Make sure the code is in the "Catalog design code" field so we know which one. <a href="panels">Back to the catalog</a></p>
-    <div class="q-frame"><iframe id="JotFormIFrame-262724476586066" src="https://form.jotform.com/262724476586066" title="Request a quote form" allow="geolocation; microphone; camera; fullscreen" scrolling="no"></iframe></div>
-    <p class="q-alt">Form not loading? <a href="https://form.jotform.com/262724476586066" target="_blank" rel="noopener">Open it in a new tab</a>, or email the details to <a href="mailto:hudsonvalleycnc@gmail.com">hudsonvalleycnc@gmail.com</a>.</p>
+    <form class="rform" id="request-form" novalidate hidden>
+      <p class="rnote">Fields marked <i>*</i> are needed.</p>
+      <div class="rgrid">
+        <div class="rf"><label for="rq-first">First name<i aria-hidden="true"> *</i></label><input id="rq-first" name="first" type="text" required autocomplete="given-name" maxlength="60" aria-describedby="rq-first-e"><p class="err" id="rq-first-e" hidden></p></div>
+        <div class="rf"><label for="rq-last">Last name<i aria-hidden="true"> *</i></label><input id="rq-last" name="last" type="text" required autocomplete="family-name" maxlength="60" aria-describedby="rq-last-e"><p class="err" id="rq-last-e" hidden></p></div>
+        <div class="rf"><label for="rq-email">Email<i aria-hidden="true"> *</i></label><input id="rq-email" name="email" type="email" required autocomplete="email" inputmode="email" maxlength="200" aria-describedby="rq-email-e"><p class="err" id="rq-email-e" hidden></p></div>
+        <div class="rf"><label for="rq-phone">Phone</label><input id="rq-phone" name="phone" type="tel" autocomplete="tel" maxlength="40" aria-describedby="rq-phone-e"><p class="err" id="rq-phone-e" hidden></p></div>
+        <div class="rf wide"><label for="rq-company">Company / organization</label><input id="rq-company" name="company" type="text" autocomplete="organization" maxlength="160" aria-describedby="rq-company-e"><p class="err" id="rq-company-e" hidden></p></div>
+        <div class="rf"><label for="rq-project">Project type<i aria-hidden="true"> *</i></label><select id="rq-project" name="project" required aria-describedby="rq-project-e"><option value="">Please select</option><option>Wall / 3D panels</option><option>Acoustic panels</option><option>Flexible panels</option><option>Decorative screens</option><option>Signage / 3D letters</option><option>Architectural details</option><option>Contractor / construction</option><option>Artist / art fabrication</option><option>Displays / fixtures</option><option>Production run</option><option>Other</option></select><p class="err" id="rq-project-e" hidden></p></div>
+        <div class="rf"><label for="rq-design">Catalog design code (e.g. HV-W01)</label><input id="rq-design" name="design" type="text" autocomplete="off" autocapitalize="characters" maxlength="40" aria-describedby="rq-design-e"><p class="err" id="rq-design-e" hidden></p></div>
+        <div class="rf"><label for="rq-material">Material</label><input id="rq-material" name="material" type="text" maxlength="300" aria-describedby="rq-material-e"><p class="err" id="rq-material-e" hidden></p></div>
+        <div class="rf"><label for="rq-quantity">Quantity</label><input id="rq-quantity" name="quantity" type="text" maxlength="200" aria-describedby="rq-quantity-e"><p class="err" id="rq-quantity-e" hidden></p></div>
+        <div class="rf"><label for="rq-size">Approximate size</label><input id="rq-size" name="size" type="text" maxlength="300" aria-describedby="rq-size-e"><p class="err" id="rq-size-e" hidden></p></div>
+        <div class="rf"><label for="rq-needed">Needed by</label><input id="rq-needed" name="needed" type="date" aria-describedby="rq-needed-e"><p class="err" id="rq-needed-e" hidden></p></div>
+        <div class="rf wide"><label for="rq-description">Project description<i aria-hidden="true"> *</i></label><textarea id="rq-description" name="description" required rows="6" maxlength="10000" aria-describedby="rq-description-e"></textarea><p class="err" id="rq-description-e" hidden></p></div>
+        <div class="rf wide"><span class="lab" id="rq-files-l">Upload drawings or photos</span>
+          <label class="rdrop" id="rq-drop"><input type="file" id="rq-files" multiple aria-labelledby="rq-files-l rq-files-b"><b id="rq-files-b">Choose files</b><span class="fine">or drag and drop them here</span></label>
+          <p class="rhint">DXF, DWG, SVG, AI, PDF, STL, OBJ, STEP, SKP, JPG, PNG, HEIC, ZIP and more. Up to 200 MB each.</p>
+          <ul class="rfiles" id="rq-list"></ul><p class="err" id="rq-files-e" role="alert" hidden></p></div>
+        <div class="rf wide"><label for="rq-heard">How did you hear about us?</label><input id="rq-heard" name="heard" type="text" maxlength="300" aria-describedby="rq-heard-e"><p class="err" id="rq-heard-e" hidden></p></div>
+      </div>
+      <div class="rtrap" aria-hidden="true"><label>Leave this empty<input type="text" name="leave_blank" tabindex="-1" autocomplete="off"></label></div>
+      <div id="rq-check"></div>
+      <div class="rsend"><button class="btn q-btn" id="rq-send" type="submit"><span>Send my request</span></button><p id="rq-status" role="status"></p></div>
+      <p class="err big" id="rq-error" role="alert" hidden></p>
+    </form>
+    <div class="rdone" id="request-done" tabindex="-1" hidden>
+      <span class="tick" aria-hidden="true"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>
+      <h2>Your request was sent.</h2>
+      <p id="rq-done-text"></p>
+      <ul id="rq-done-files"></ul>
+      <p class="mono" id="rq-done-number"></p>
+      <button class="btn light" type="button" id="rq-again">Send another request</button>
+    </div>
+    <noscript><p class="q-design">This form needs JavaScript. You can use <a href="https://form.jotform.com/262724476586066">our backup form</a> or email us instead.</p></noscript>
+    <p class="q-alt">Trouble with the form? Use <a href="https://form.jotform.com/262724476586066" target="_blank" rel="noopener">our backup form</a>, or email the details to <a href="mailto:hudsonvalleycnc@gmail.com">hudsonvalleycnc@gmail.com</a>.</p>
   </div>
 
   <aside class="q-side">
@@ -171,7 +241,7 @@
 
 <script src="site.js"></script>
 
-
+<script src="request.js"></script>
 <script data-goatcounter="https://hudsonvalleycnc.goatcounter.com/count" async src="https://gc.zgo.at/count.js"></script>
 </body>
 </html>

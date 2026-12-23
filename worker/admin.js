@@ -16,6 +16,7 @@
 //   /admin/prices/add       add a material or a thickness; /admin/prices/remove?key=... deletes a material or removes a thickness you added
 //   /admin/prices/rename?mat=...  rename a material; /admin/prices/restore (POST) brings a deleted material back
 //   /admin/stock            full sheets on the shelf per material and thickness, what open orders need, and what's free
+//   /admin/requests         project requests from the contact page; /admin/request/<ref> is one (worker/requests-admin.js)
 //   /admin/file/<id>        an uploaded drawing, as the customer sent it
 //
 // Sign-in is one password (the ADMIN_PASSWORD secret), kept in a signed cookie for 30 days.
@@ -27,6 +28,7 @@ import { usePricing } from './settings.js';
 import { labelCard, labelPost, printPage, manyBoxes, labelsOf } from './labels.js';
 import { itemGeometry, layout, toDxf, partSvg, layoutSvg, sheetFor, LAYERS, zonesUsed, ZONES, offcutArea, recutSheet, stockCuts } from './nest.js';
 import { toLbrn2 } from './lbrn2.js';
+import { requestsAdmin } from './requests-admin.js';
 import { loadInventory, saveInventory, available, keeper, offcutMin, makeOffcut, setStatus, blankSizes, KEEP_WHOLE, pieceRects, laserFit } from './offcuts.js';
 
 const COOKIE = 'hv_admin';
@@ -133,7 +135,7 @@ textarea{min-height:70px}label{display:grid;gap:4px;font-size:13px;color:#545c63
 
 function shell(title, body, on = '') {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} · HVCNC orders</title><style>${CSS}</style></head><body>
-<header><b>Hudson Valley CNC · Orders</b><a href="/admin" class="${on === 'orders' ? 'on' : ''}">Open orders</a><a href="/admin?all=1" class="${on === 'all' ? 'on' : ''}">All orders</a><a href="/admin/batch" class="${on === 'batch' ? 'on' : ''}">Weekly batch</a><a href="/admin/offcuts" class="${on === 'offcuts' ? 'on' : ''}">Offcuts</a><a href="/admin/stock" class="${on === 'stock' ? 'on' : ''}">Stock</a><a href="/admin/prices" class="${on === 'prices' ? 'on' : ''}">Prices</a><a href="/admin/logout">Sign out</a></header>
+<header><b>Hudson Valley CNC · Orders</b><a href="/admin" class="${on === 'orders' ? 'on' : ''}">Open orders</a><a href="/admin?all=1" class="${on === 'all' ? 'on' : ''}">All orders</a><a href="/admin/requests" class="${on === 'requests' ? 'on' : ''}">Requests</a><a href="/admin/batch" class="${on === 'batch' ? 'on' : ''}">Weekly batch</a><a href="/admin/offcuts" class="${on === 'offcuts' ? 'on' : ''}">Offcuts</a><a href="/admin/stock" class="${on === 'stock' ? 'on' : ''}">Stock</a><a href="/admin/prices" class="${on === 'prices' ? 'on' : ''}">Prices</a><a href="/admin/logout">Sign out</a></header>
 <main>${body}</main></body></html>`;
 }
 function loginPage(msg = '', next = '/admin') {
@@ -1028,6 +1030,11 @@ export async function admin(request, env, url) {
   if (p === '/admin/offcuts/labels') return offcutLabels(env, (url.searchParams.get('ids') || '').split(',').filter(Boolean).slice(0, 60));
   if (p === '/admin/offcuts/dxf') return offcutDxf(env, url.searchParams.get('id') || '');
   if (p === '/admin/offcuts.json') return new Response(JSON.stringify(await loadInventory(env), null, 1), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+  if (p.startsWith('/admin/request')) {
+    const res = await requestsAdmin(request, env, url, p);
+    if (res instanceof Response) return res;
+    if (res) return res.to ? redirect(res.to) : html(shell(res.title, res.html, 'requests'), res.status || 200);
+  }
   if (p.startsWith('/admin/file/')) return adminFile(env, p.slice('/admin/file/'.length));
   const m = p.match(/^\/admin\/order\/([a-f0-9-]{36})(\/label(?:\/print)?)?$/);
   if (m) {

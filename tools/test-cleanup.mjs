@@ -40,4 +40,9 @@ for (const [what, body] of [['garbled', '{oops'], ['no parts list', '{}'], ['nul
   await cleanup(s, NOW); check(s.m.has('uploads/race'), 'an order paid during the run keeps its drawing');
 }
 { const s = store(base); s.FILES.list = async () => { throw new Error('R2 is down'); }; const r = await cleanup(s, NOW); check(r.error === 'R2 is down' && s.m.has('uploads/orphan-old') && s.m.has(LAST), 'storage trouble deletes nothing and is recorded'); }
+{ // project request files
+  const s = store({ 'requests/all/r1.json': [300, '{}'], 'requests/files/r1/a': [300, 'x'], 'requests/files/r2/b': [3, 'x'], 'requests/files/r3/c': [1, 'x'], 'requests/unsent/r1': [3, 'x'] }), r = await cleanup(s, NOW);
+  check(s.m.has('requests/files/r1/a') && s.m.has('requests/all/r1.json') && s.m.has('requests/unsent/r1'), 'a sent request and its files are kept');
+  check(!s.m.has('requests/files/r2/b') && s.m.has('requests/files/r3/c') && r.requestFiles === 1, 'files of a request never sent go after 2 days');
+}
 console.log(bad ? `${bad} FAILED` : 'all passed'); process.exit(bad ? 1 : 0);

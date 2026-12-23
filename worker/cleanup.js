@@ -3,6 +3,7 @@
 //   quotes/          saved quotes from the connector (their links stop working after 30 days anyway)
 //   orders/pending/  orders that were started and never paid
 //   uploads/         drawings that no paid order and no newer unpaid order uses
+// Files added to a project request that was never sent go after 2 days (worker/requests.js). Sent requests are never touched.
 // Paid orders and their drawings are never touched. Nothing is guessed: if any order can't be read, no drawing is deleted
 // that day. What it did is kept in cleanup/last.json and shown at the bottom of /admin.
 export const KEEP_DAYS = 89;   // so everything is gone within 90 days
@@ -40,6 +41,17 @@ async function removeAll(env, keys) {
   return keys.length;
 }
 
+// Files that went up for a project request that was never sent.
+async function cleanRequests(env, now) {
+  const old = (await listAll(env, 'requests/files/')).filter((o) => +new Date(o.uploaded) <= now - 2 * 86400000), sent = new Map(), gone = [];
+  for (const { key } of old) {
+    const ref = key.split('/')[2];
+    if (!sent.has(ref)) sent.set(ref, !!(await env.FILES.get(`requests/all/${ref}.json`)));
+    if (!sent.get(ref)) gone.push(key);
+  }
+  return removeAll(env, gone);
+}
+
 export async function cleanup(env, now = Date.now()) {
   if (!env.FILES) return null;
   const cutoff = now - KEEP_DAYS * 86400000;
@@ -58,6 +70,7 @@ export async function cleanup(env, now = Date.now()) {
       done.drawings = await removeAll(env, drawings.filter((key) => !used.has(key.slice('uploads/'.length))));
     }
   } catch (e) { done.error = String((e && e.message) || e).slice(0, 300); }
+  try { done.requestFiles = await cleanRequests(env, now); } catch (e) { done.error = done.error || String((e && e.message) || e).slice(0, 300); }
   console.log('cleanup', JSON.stringify(done));
   await env.FILES.put(LAST, JSON.stringify(done), { httpMetadata: { contentType: 'application/json' } });
   return done;
