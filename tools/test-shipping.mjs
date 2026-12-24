@@ -1,0 +1,39 @@
+// Checks the boxes an order ships in, and the wraps cut from a cardboard sheet for bigger parts (shop/pricing.js, pickBoxes):
+// node tools/test-shipping.mjs
+import { priceCart, pickRates, shipLimit, SHIPPING, SHOP, MATERIALS } from '../shop/pricing.js';
+let bad = 0;
+const check = (ok, what, more) => { if (!ok) bad++; console.log(ok ? 'ok  ' : 'FAIL', what, ok ? '' : JSON.stringify(more)); };
+const part = (width, height, qty = 1, material = 'mdf', thickness = '0.75') => ({ kind: 'shape', shape: 'rect', holes: 'none', width, height, qty, material, thickness, process: 'router' });
+const ship = (...items) => { const c = priceCart(items); return c.errors.length ? c.errors : (c.shipping.find((s) => s.id === 'ups') || {}).boxes || null; };
+const size = (b) => b && `${b.l}x${b.w}x${b.h}`;
+// UPS's limits for no additional handling fee, checked on the outside of a package.
+const noFee = (b) => b.l <= 48 && b.w <= 30 && b.l + 2 * (b.w + b.h) <= 105 && b.l * b.w * b.h <= 10368 && b.packedLb <= 50;
+
+let b = ship(part(34, 22.7)); check(b.length === 1 && b[0].name === 'Large box' && !b[0].cut, 'up to 36 x 24 still goes in the large box', b);
+b = ship(part(46, 24)); check(b.length === 1 && b[0].cut && size(b[0]) === '48x26x2' && b[0].packing === 10, '46 x 24 goes in a wrap, 48 x 26 x 2 outside, $10 packing', b);
+b = ship(part(24, 46)); check(size(b[0]) === '48x26x2', 'the same part drawn the other way up', b);
+b = ship(part(40, 12)); check(size(b[0]) === '42x14x2', 'a smaller part gets a smaller wrap', b);
+b = ship(part(46, 24, 1, 'mdf', '0.25')); check(size(b[0]) === '48x26x2', 'a thin part is priced 2 inches deep', b);
+b = ship(part(36, 28)); check(size(b[0]) === '38x30x2', '36 x 28 fits', b);
+check(ship(part(47, 24)) === null && ship(part(40, 28)) === null && ship(part(96, 12)) === null, 'anything bigger is pickup only');
+b = ship(part(46, 24, 4)); check(b.length >= 3 && b.every((x) => x.cut && noFee(x)) && b[0].contents.length, 'four heavy ones go in several wraps', b);
+b = ship(part(46, 20), part(5, 5, 10)); check(b.length === 1 && b[0].cut, 'small parts ride along with a big one', b);
+SHIPPING.ups.wrap.on = false; check(ship(part(46, 24)) === null && shipLimit() === '36″ × 24″', 'turned off: pickup only over 36 x 24'); SHIPPING.ups.wrap.on = true;
+check(shipLimit() === '46″ × 24″', 'the limit shown to customers', shipLimit());
+const q = pickRates([[{ carrier: 'UPSDAP', service: 'Ground', rate: '31.20', currency: 'USD' }]], ship(part(46, 24))); check(q.amount === 41.2, 'live price plus $10', q);
+
+// Thousands of made-up orders: a wrap never goes over a limit that costs extra, and always holds its parts' size and weight.
+let r = 7; const rnd = () => (r = (r * 48271) % 2147483647) / 2147483647;
+const stock = [['mdf', '0.75'], ['mdf', '0.25'], ['baltic-birch', '0.709'], ['baltic-birch', '0.472'], ['acrylic-clear', '0.236']].filter(([m, t]) => MATERIALS[m] && MATERIALS[m].thicknesses[t]);
+let wraps = 0, orders = 0; const wrong = [];
+for (let i = 0; i < 4000; i++) {
+  const items = Array.from({ length: 1 + Math.floor(rnd() * 3) }, () => { const [m, t] = stock[Math.floor(rnd() * stock.length)]; return part(Math.round((2 + rnd() * 45) * 8) / 8, Math.round((2 + rnd() * 28) * 8) / 8, 1 + Math.floor(rnd() * 5), m, t); });
+  const c = priceCart(items), way = c.shipping.find((s) => s.id === 'ups'); if (!way || c.errors.length) continue; orders++;
+  for (const x of way.boxes) if (x.cut) { wraps++; if (!noFee(x)) wrong.push([items, x]); }
+  const held = way.boxes.reduce((t, x) => t + x.packedLb, 0); if (held < c.weightLb) wrong.push([items, 'weight', held, c.weightLb]);
+  if (way.boxes.length > SHIPPING.ups.maxBoxes) wrong.push([items, 'boxes']);
+  if (way.boxes.length === 1 && way.boxes[0].cut) { const x = way.boxes[0]; for (const p of items) if (Math.max(p.width, p.height) + 1.5 > x.l + 1e-6 || Math.min(p.width, p.height) + 1.5 > x.w + 1e-6) wrong.push([p, x]); }
+}
+check(wraps > 500 && !wrong.length, `${orders} made-up orders, ${wraps} wraps, none over a UPS limit`, wrong.slice(0, 2));
+check(JSON.stringify(SHOP.breaks) === '[[100,0.25],[50,0.2],[25,0.15],[10,0.1]]', 'discounts are 10, 15, 20, and 25%', SHOP.breaks);
+console.log(bad ? `${bad} FAILED` : 'all passed'); process.exit(bad ? 1 : 0);

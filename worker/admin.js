@@ -22,6 +22,7 @@
 //   /admin/file/<id>        an uploaded drawing, as the customer sent it
 //
 // Sign-in is one password (the ADMIN_PASSWORD secret), kept in a signed cookie for 30 days.
+import { readyCheck } from '../shop/ready.js';
 import { actualThickness, MATERIALS, SHOP, LASER, ROUTER_BITS, describe, fmtFrac, fmtBit, vDepth, shown, stockSize } from '../shop/pricing.js';
 import { pricesPage, savePrices, addPage, saveAdd, removePage, saveRemove, saveRestore, renamePage, saveRename } from './prices.js';
 import { lastCleanup } from './cleanup.js';
@@ -187,6 +188,9 @@ function opsSummary(it) {
   return `<table style="margin-top:8px"><tr><th>Features</th><th>Size</th><th>Do</th></tr>${rows}</table>`;
 }
 
+// For parts packed in a wrap cut to fit (SHIPPING.ups.wrap).
+const WRAP = '<div class="muted">Cut a cardboard sheet to fit. Keep the outside to 48″ long, 30″ wide, 105″ length plus girth, and 50 lb, or UPS adds a handling fee.</div>';
+
 async function orderPage(env, o, site, msg = '', labelHtml = '', mailHtml = '') {
   const c = customer(o);
   const parts = await Promise.all(o.lines.map(async (l, i) => {
@@ -202,6 +206,7 @@ async function orderPage(env, o, site, msg = '', labelHtml = '', mailHtml = '') 
       <dt>Machine</dt><dd>${it.process === 'laser' ? 'Laser' : `Router${pl ? `: ${fmtBit(pl.bit)} bit, ${pl.passes} passes${pl.secondBit ? `, then ${fmtBit(pl.secondBit)} for tight corners` : ''}${pl.tabs ? ', tabs' : ''}` : ''}`}</dd>
       <dt>Size</dt><dd class="mono">${esc(it.width)}″ × ${esc(it.height)}″${it.kind === 'file' ? ` · ${esc(it.cutLength)}″ of cutting · ${esc(it.pierces)} paths${it.insideRadius != null ? ` · tightest inside corner ${esc(it.insideRadius)}″` : ''}` : ''}</dd>
       <dt>Edges</dt><dd>${esc(it.edge)}</dd><dt>Price</dt><dd class="mono">${esc(it.qty)} × ${money(l.unit)} = ${money(l.total)}</dd>
+      ${readyCheck(it) ? `<dt>Measure</dt><dd><b>${esc(readyCheck(it))}</b></dd>` : ''}
       ${it.note ? `<dt>Customer note</dt><dd><b>${esc(it.note)}</b></dd>` : ''}
       ${it.kind === 'file' && it.fileId ? `<dt>Drawing</dt><dd><a href="/admin/file/${esc(it.fileId)}">Download ${esc(it.fileName)}</a> (units: ${esc(it.units)})</dd>` : ''}</dl>
       ${opsSummary(it)}</div></div>`;
@@ -224,7 +229,7 @@ async function orderPage(env, o, site, msg = '', labelHtml = '', mailHtml = '') 
     <div class="grid">
       <div class="card"><h2 style="margin-top:0">Customer</h2><dl class="kv"><dt>Name</dt><dd>${esc(c.name || '')}</dd><dt>Email</dt><dd><a href="mailto:${esc(c.email || '')}">${esc(c.email || '')}</a></dd><dt>Phone</dt><dd>${esc(c.phone || '')}</dd>${o.notes ? `<dt>Order notes</dt><dd><b>${esc(o.notes)}</b></dd>` : ''}<dt>Came from</dt><dd>${esc(sourceDetail(o.source))}${o.found ? `<br>They say: ${esc(FOUND[o.found] || o.found)}` : ''}</dd></dl></div>
       <div class="card"><h2 style="margin-top:0">${shipping(o) ? 'Shipping' : 'Pickup'}</h2><dl class="kv">
-        ${shipping(o) ? `${manyBoxes(o) ? `<dt>Boxes</dt><dd>${manyBoxes(o).map((b, i) => `<b>${i + 1}.</b> ${esc(b.name)} (${b.l}″ × ${b.w}″ × ${b.h}″), about ${Math.ceil(b.packedLb)} lb packed<div class="muted">${esc((b.contents || []).join(', '))}</div>`).join('')}</dd>` : `<dt>Box</dt><dd>${o.delivery.box ? `${esc(o.delivery.box.name)} (${o.delivery.box.l}″ × ${o.delivery.box.w}″${o.delivery.box.h ? ` × ${o.delivery.box.h}″` : ''})` : esc(o.delivery.label)}</dd><dt>Weight</dt><dd>About ${Math.max(1, Math.ceil((o.delivery.box && o.delivery.box.packedLb) || o.weightLb || 0))} lb${o.delivery.box && o.delivery.box.packedLb ? ' packed' : ''}</dd>`}<dt>Paid service</dt><dd>${o.delivery.live ? `${esc(o.delivery.live.label)}. EasyPost priced it at ${money(o.delivery.live.rate)} to ZIP ${esc(o.delivery.live.zip)}, plus ${money(o.delivery.live.packing)} packing.` : 'Flat box price'}${o.delivery.flatFallback ? '<br><b>Check the label price: EasyPost didn’t answer at checkout, so this was charged at the flat box price.</b>' : ''}${o.zipFlag ? `<br><b>Check the label price: priced to ZIP ${esc(o.zipFlag.quoted)}, but the address is ZIP ${esc(o.zipFlag.address)}.</b>` : ''}</dd><dt>Paid for shipping</dt><dd>${money(o.delivery.amount)}</dd><dt>Address</dt><dd style="white-space:pre-line">${esc(addr)}</dd><dt>Tracking</dt><dd>${esc(o.tracking || '–')}</dd>`
+        ${shipping(o) ? `${manyBoxes(o) ? `<dt>Boxes</dt><dd>${manyBoxes(o).map((b, i) => `<b>${i + 1}.</b> ${esc(b.name)} (${b.l}″ × ${b.w}″ × ${b.h}″), about ${Math.ceil(b.packedLb)} lb packed<div class="muted">${esc((b.contents || []).join(', '))}</div>`).join('')}${manyBoxes(o).some((b) => b.cut) ? WRAP : ''}</dd>` : `<dt>Box</dt><dd>${o.delivery.box ? `${esc(o.delivery.box.name)} (${o.delivery.box.l}″ × ${o.delivery.box.w}″${o.delivery.box.h ? ` × ${o.delivery.box.h}″` : ''})${o.delivery.box.cut ? WRAP : ''}` : esc(o.delivery.label)}</dd><dt>Weight</dt><dd>About ${Math.max(1, Math.ceil((o.delivery.box && o.delivery.box.packedLb) || o.weightLb || 0))} lb${o.delivery.box && o.delivery.box.packedLb ? ' packed' : ''}</dd>`}<dt>Paid service</dt><dd>${o.delivery.live ? `${esc(o.delivery.live.label)}. EasyPost priced it at ${money(o.delivery.live.rate)} to ZIP ${esc(o.delivery.live.zip)}, plus ${money(o.delivery.live.packing)} packing.` : 'Flat box price'}${o.delivery.flatFallback ? '<br><b>Check the label price: EasyPost didn’t answer at checkout, so this was charged at the flat box price.</b>' : ''}${o.zipFlag ? `<br><b>Check the label price: priced to ZIP ${esc(o.zipFlag.quoted)}, but the address is ZIP ${esc(o.zipFlag.address)}.</b>` : ''}</dd><dt>Paid for shipping</dt><dd>${money(o.delivery.amount)}</dd><dt>Address</dt><dd style="white-space:pre-line">${esc(addr)}</dd><dt>Tracking</dt><dd>${esc(o.tracking || '–')}</dd>`
         : '<dt>Where</dt><dd>30 Crispell Lane, New Paltz</dd>'}
         <dt>Promised</dt><dd>${esc(o.lead ? o.lead.text : '')}</dd></dl></div>
       <div class="card"><h2 style="margin-top:0">Money</h2><dl class="kv"><dt>Parts</dt><dd class="mono">${money(o.subtotal)}</dd><dt>Paid in total</dt><dd class="mono">${money(o.paid ? o.paid.amount : 0)}</dd>${o.paid && o.paid.payment_intent ? `<dt>Stripe</dt><dd><a href="https://dashboard.stripe.com/payments/${esc(o.paid.payment_intent)}">Payment and refunds</a></dd>` : ''}</dl></div>

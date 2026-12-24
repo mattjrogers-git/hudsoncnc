@@ -48,7 +48,7 @@ export const SHOP = {
   secondTool: 8.0,           // per part: bit change and setup, spread over the quantity
   secondToolTime: 0.3,       // the cut takes 30% longer
   minPiece: 1.5,             // no single piece costs less than this
-  breaks: [[100, 0.35], [50, 0.25], [25, 0.15], [10, 0.10]],  // [quantity of one part, discount]. 10% at 10 is Matt's (2026-12-23); the others were raised with it
+  breaks: [[100, 0.25], [50, 0.20], [25, 0.15], [10, 0.10]],  // [quantity of one part, discount]. 10% to 25% (Matt, 2026-12-23)
   maxQty: 500,
   batch: 'We cut online orders once a week, grouped by material.',
 };
@@ -456,7 +456,8 @@ function holesFit(it) {
   return true;
 }
 
-// Pickup is always offered. Shipping is offered only when enabled and when every part fits flat in one of the boxes below.
+// Pickup is always offered. Shipping is offered only when enabled and when every part fits flat in one of the boxes below, or in a
+// wrap cut to fit from a flat cardboard sheet (Matt, 2026-12-23).
 // The smallest box that fits is used; an order too heavy or too deep for one box goes in several (Matt, 2026-12-22), each up
 // to maxLb packed, at most maxBoxes. A file priced as one layout ships as its separate parts. No local delivery online.
 export const SHIPPING = {
@@ -477,6 +478,11 @@ export const SHIPPING = {
       { name: 'Medium box', l: 24, w: 24, h: 4, tareLb: 2, packing: 6, price: 26, maxLb: 40 },
       { name: 'Large box', l: 36, w: 24, h: 4, tareLb: 3, packing: 10, price: 42, maxLb: 46 },
     ],
+    // Parts too big for those boxes: a wrap cut from a cardboard sheet, so its size follows the parts and no boxes are stocked.
+    //   fits:      the most it holds, [length, width, depth] of the parts. Each stays inside UPS's limits for no handling fee once it's
+    //              wrapped: 48" long, 30" wide, 105" length plus girth, 50 lb. Carriers round each side up to a whole inch.
+    //   pad, padH: cardboard and padding on each side, and on the top and the bottom; minH: thin parts are priced as this deep, for a stiff sheet on each side
+    wrap: { on: true, name: 'Large flat box', fits: [[46.5, 24.5, 1.5], [46.5, 22.5, 3.5], [36.5, 28.5, 2.5]], pad: 0.75, padH: 0.25, minH: 2, tareLb: 5, packing: 10, price: 52, maxLb: 44 },
     days: [2, 5],            // transit days for flat rates, added to the lead time ("then 2–5 days to ship")
   },
   // Live label prices (Matt, 2026-12-15): the cart asks for the customer's ZIP, and the server (worker/shiprate.js) asks
@@ -871,7 +877,19 @@ function packInto(box, pieces, max) {
   }
   return bins;
 }
-// The boxes an order ships in, or null when it can't ship. One box when it fits (pickBox), else several.
+// Every size parts can go in: the boxes, then the wraps that are cut to fit.
+const boxSizes = () => { const { boxes, wrap } = SHIPPING.ups; return wrap && wrap.on ? [...boxes, ...wrap.fits.map(([l, w, h]) => ({ ...wrap, l, w, h, cut: true }))] : boxes; };
+// What a box measures outside. A wrap is as big as what's in it plus its padding, in whole inches.
+function outside(b, bin) {
+  if (!b.cut) return b;
+  const up = (n) => Math.ceil(n - 1e-6);
+  const [l, w] = [Math.max(...bin.layers.flatMap((y) => y.rows.map((r) => r.x))), Math.max(...bin.layers.map((y) => y.used))].map((n) => up(n + 2 * b.pad)).sort((x, y) => y - x);
+  return { ...b, l, w, h: Math.max(b.minH, up(bin.z + 2 * b.padH)) };
+}
+// The biggest part that ships, for copy like "Parts over 46″ × 24″ are pickup only".
+export const shipLimit = () => { const { boxes, wrap } = SHIPPING.ups, [l, w] = wrap && wrap.on ? wrap.fits[0] : [boxes[boxes.length - 1].l, boxes[boxes.length - 1].w]; return `${Math.floor(l)}″ × ${Math.floor(w)}″`; };
+
+// The boxes an order ships in, or null when it can't ship. One box when it fits (pickBox), else a wrap or several.
 export function pickBoxes(lines) {
   const one = pickBox(lines);
   if (one) return [one];
@@ -879,13 +897,15 @@ export function pickBoxes(lines) {
   if (!groups.length || groups.reduce((t, p) => t + p.lb * p.n, 0) > ups.maxLb * ups.maxBoxes || groups.reduce((t, p) => t + p.n, 0) > 3000) return null;
   const pieces = groups.flatMap((p) => Array.from({ length: p.n }, () => p)).sort((a, b) => b.w * b.h - a.w * a.h || b.t - a.t);
   let best = null;
-  for (const b of ups.boxes) {
+  const sizes = boxSizes();
+  for (const b of sizes) {
     const bins = packInto(b, pieces, ups.maxBoxes);
     if (bins && (!best || bins.length < best.bins.length)) best = { b, bins };   // boxes are listed smallest first
   }
   if (!best) return null;
   return best.bins.map((bin) => {
-    const box = ups.boxes.find((b) => packInto(b, bin.pieces, 1)) || best.b;   // the last box is often lighter: use a smaller one
+    let box = outside(best.b, bin);   // the last box is often lighter: use a smaller one
+    for (const b of sizes) { const r = packInto(b, bin.pieces, 1); if (r) { box = outside(b, r[0]); break; } }
     const has = new Map();
     for (const p of bin.pieces) { const k = `${fmtIn(p.w)} × ${fmtIn(p.h)} × ${fmtIn(p.t)}`; has.set(k, (has.get(k) || 0) + 1); }
     return { ...box, packedLb: round2(bin.lb + (box.tareLb || 0)), amount: round2(box.price + ups.perLb * Math.ceil(bin.lb)), contents: [...has].map(([k, n]) => `${n} of ${k}`) };
@@ -983,7 +1003,7 @@ export function priceCart(rawItems) {
   ];
   // box is the first box, boxes all of them (each with its contents when there are several).
   const picked = SHIPPING.ups.enabled ? pickBoxes(lines) : null;
-  const boxes = picked && picked.map((b) => ({ name: b.name, l: b.l, w: b.w, h: b.h, packedLb: b.packedLb, packing: b.packing, ...(picked.length > 1 ? { contents: b.contents } : {}) }));
+  const boxes = picked && picked.map((b) => ({ name: b.name, l: b.l, w: b.w, h: b.h, packedLb: b.packedLb, packing: b.packing, ...(b.cut ? { cut: true } : {}), ...(picked.length > 1 ? { contents: b.contents } : {}) }));
   if (boxes) shipping.push({ id: 'ups', label: `${SHIPPING.ups.label} (${boxWords(boxes)})`, amount: round2(picked.reduce((t, b) => t + b.amount, 0)), box: boxes[0], boxes, days: [lead.days[0] + SHIPPING.ups.days[0], lead.days[1] + SHIPPING.ups.days[1]] });
   return { lines, errors, subtotal, weightLb: round2(weight), lead, shipping, upsEnabled: SHIPPING.ups.enabled, partsTotal, drawings, drawingFee, setupFee, minimumCharge, minimumKind, signTotal, belowMinimum: false };
 }
@@ -1080,6 +1100,11 @@ export function pricingFields() {
     add(g6, `SHIPPING/ups/boxes/${i}/h`, `${b.name}: depth (inches)`, 'num', 'matt', 'For live prices.');
     add(g6, `SHIPPING/ups/boxes/${i}/tareLb`, `${b.name}: box and packing weight (lb)`, 'num', 'matt', 'Added to the parts’ weight for live prices.');
   });
+  add(g6, 'SHIPPING/ups/wrap/on', 'Bigger parts: wrap cut from a cardboard sheet', 'bool', 'matt', 'For parts up to about 46″ × 24″ (or 36″ × 28″). Off = pickup only over 36″ × 24″.');
+  add(g6, 'SHIPPING/ups/wrap/packing', 'Large flat box: packing on top of the live label price', 'money', 'matt');
+  add(g6, 'SHIPPING/ups/wrap/price', 'Large flat box: flat rate', 'money', 'claude', 'Used when live prices are off or EasyPost doesn’t answer.');
+  add(g6, 'SHIPPING/ups/wrap/tareLb', 'Large flat box: weight of the cardboard (lb)', 'num', 'claude', 'Added to the parts for live prices.');
+  add(g6, 'SHIPPING/ups/wrap/maxLb', 'Large flat box: up to (lb of parts)', 'num', 'claude', 'With the cardboard, stay at 49 lb or less.');
   // Materials: one block each.
   for (const [mk, m] of Object.entries(MATERIALS)) {
     const g = `mat:${mk}`;

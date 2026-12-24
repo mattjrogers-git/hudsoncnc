@@ -1,6 +1,6 @@
 // Custom Cut page: reads an uploaded drawing (or builds a simple shape), draws it to scale,
 // prices it live from pricing.js, and keeps the order in this browser until checkout.
-import { SHOP, SHIPPING, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, LASER_BACK, laserPaused, startMachine, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, actualThickness, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, maxPocket, fetchSettings, needsDrawing, needsSetup, maxBreak, activeSale, SIGN, blankDims, blankUsable, blankSqFt, blankFor, shown as offered, shownThicknesses, stockState, thicknessOut, STOCK } from './pricing.js';
+import { SHOP, SHIPPING, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, LASER_BACK, laserPaused, startMachine, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, actualThickness, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, maxPocket, fetchSettings, needsDrawing, needsSetup, maxBreak, shipLimit, activeSale, SIGN, blankDims, blankUsable, blankSqFt, blankFor, shown as offered, shownThicknesses, stockState, thicknessOut, STOCK } from './pricing.js';
 // Reads "3/16", "1 1/2", "2", or "0.25" as inches.
 function inches(v) {
   const t = String(v || '').trim().replace(/["″]|in(ch(es)?)?$/i, '').trim();
@@ -553,7 +553,7 @@ function renderCart() {
   const ups = c.shipping.find((s) => s.id === 'ups');
   const zipOk = /^\d{5}$/.test(zip);
   if (LIVE && ups) {
-    const key = `${ups.boxes.map((b) => `${b.name} ${b.packedLb}`).join(',')}|${zip}`;
+    const key = `${ups.boxes.map((b) => `${b.name} ${b.l}x${b.w}x${b.h} ${b.packedLb}`).join(',')}|${zip}`;
     if (zipOk && shipQ.key !== key) askRate(key);
     if (shipQ.key === key && shipQ.status === 'ok') Object.assign(ups, shipQ.way);
     else if (!(shipQ.key === key && shipQ.status === 'fail')) ups.pending = true;
@@ -567,7 +567,7 @@ function renderCart() {
   const ways = c.shipping.slice();
   if (c.upsEnabled && c.lines.length && !ups) ways.push({ id: 'ups', label: 'Shipping', off: true });
   const price = (s) => (s.off ? '–' : s.pending ? (zipOk ? '…' : 'ZIP?') : s.amount ? money(s.amount) : 'Free');
-  $('ways').innerHTML = ways.map((s) => `<label class="${s.off ? 'off' : ''}"><input type="radio" name="way" value="${s.id}"${s.id === wayNow ? ' checked' : ''}${s.off ? ' disabled' : ''}><b>${esc(s.label)}</b><em>${price(s)}</em><small>${s.off ? `Parts over 36″ × 24″, or orders too heavy for ${SHIPPING.ups.maxBoxes} boxes, are pickup only, or ask us for a freight quote.` : note[s.id] || ''}</small></label>`).join('');
+  $('ways').innerHTML = ways.map((s) => `<label class="${s.off ? 'off' : ''}"><input type="radio" name="way" value="${s.id}"${s.id === wayNow ? ' checked' : ''}${s.off ? ' disabled' : ''}><b>${esc(s.label)}</b><em>${price(s)}</em><small>${s.off ? `Parts over ${shipLimit()}, or orders too heavy for ${SHIPPING.ups.maxBoxes} boxes, are pickup only, or ask us for a freight quote.` : note[s.id] || ''}</small></label>`).join('');
   const w = c.shipping.find((s) => s.id === wayNow);
   // The ZIP box shows under the choices while shipping is picked.
   $('ship-zip').hidden = !(LIVE && ups && wayNow === 'ups');
