@@ -138,6 +138,7 @@ textarea{min-height:70px}label{display:grid;gap:4px;font-size:13px;color:#545c63
 .legend span{display:inline-flex;align-items:center;gap:6px;margin-right:14px;font-size:13px}.legend i{width:18px;height:0;border-top:2px solid}
 .kv{display:grid;grid-template-columns:140px 1fr;gap:4px 12px}.kv dt{color:#6b737a}.kv dd{margin:0}
 .cutdown{margin:12px 0 0;padding:12px 14px;background:#fff7e0;border:1px solid #f0dca8;border-radius:10px}.cutdown ul{margin:6px 0 0;padding-left:20px}.cutdown li{margin:4px 0}
+.waiting{margin:14px 0 0;padding:18px 20px;background:#ffe08a;border:3px solid #c47a00;border-radius:12px;color:#0f1316;font-size:17px}.waiting h3{margin:0 0 6px;font-size:22px;line-height:1.25}.waiting p{margin:8px 0 0}.waiting ul{margin:0;padding-left:22px}.waiting button{font-size:17px;padding:13px 22px}
 @media print{header,form,.noprint{display:none!important}body{background:#fff}.card{border:0;padding:0}}`;
 
 function shell(title, body, on = '') {
@@ -600,8 +601,9 @@ async function batchPage(env) {
         <p class="sub" style="margin:4px 0 0">${pieces} piece${pieces > 1 ? 's' : ''} from ${orders} order${orders > 1 ? 's' : ''} · ${sheetSummary(lay, sh.laser)}${ordered ? ' · <b>ordered-in material: check it has arrived</b>' : ''}</p></div>
         <div class="row">${lay.sheets.length > 1 ? lay.sheets.map((_, i) => `<a class="btn"${go} href="/admin/batch/dxf?g=${k}&amp;sheet=${i + 1}">Sheet ${i + 1} DXF</a>${lb(i)}`).join('') + `<a class="btn light"${go} href="/admin/batch/dxf?g=${k}">All sheets</a>` : `<a class="btn"${go} href="/admin/batch/dxf?g=${k}&amp;sheet=1">Download DXF</a>${lb(0, true)}`}
         <a class="btn light" href="/admin/batch/finish?g=${k}">Mark all cut…</a></div></div>
-      ${g.lock ? `<div class="row muted" style="margin-top:8px">Layout locked ${esc(g.lock.at.slice(0, 16).replace('T', ' '))} UTC, when its DXF was downloaded.${waiting.length ? ` ${waiting.reduce((t, e) => t + e.qty, 0)} piece${waiting.reduce((t, e) => t + e.qty, 0) > 1 ? 's' : ''} paid for since then (${esc(waiting.map((e) => e.label).join(', '))}) wait for the next batch.` : ''}
-        <form method="post" action="/admin/batch/unlock" onsubmit="return confirm('Lay this group out again with every open part? Only do this before cutting it.${rounds.length ? ' Its recuts are dropped too.' : ''}')"><input type="hidden" name="g" value="${esc(g.key)}"><button class="light">Start over</button></form></div>` : ''}
+      ${waiting.length ? waitingCard(g, waiting, rounds.length) : ''}
+      ${g.lock ? `<div class="row muted" style="margin-top:8px">Layout locked ${esc(g.lock.at.slice(0, 16).replace('T', ' '))} UTC, when its DXF was downloaded.
+        ${waiting.length && !rounds.length ? '' : `<form method="post" action="/admin/batch/unlock" onsubmit="return confirm('Lay this group out again with every open part? Only do this before cutting it.${rounds.length ? ' Its recuts are dropped too.' : ''}')"><input type="hidden" name="g" value="${esc(g.key)}"><button class="light">Start over</button></form>`}</div>` : ''}
       ${rounds.length ? `<div style="margin-top:8px">${rounds.map((r, i) => recutLine(g, r, i)).join('')}</div>` : ''}
       ${sh.laser ? cutDownList(lay, sh) : ''}
       ${missing.length ? `<p style="color:#8a2b1d">Drawings missing for ${esc(missing.join(', '))}.</p>` : ''}
@@ -611,6 +613,18 @@ async function batchPage(env) {
   }));
   return shell('Weekly batch', `<h1>Weekly batch</h1><p class="sub">Every paid part not yet cut, grouped by material, thickness, and machine. Orders on hold are left out.</p>
     ${signs}${groups.length ? legend + blocks.join('') : signs ? '' : '<div class="card">Nothing waiting to be cut.</div>'}`, 'batch');
+}
+// Orders paid for after a group was locked, big enough to see from across the shop (Matt, 2026-12-24). The button lays the
+// group out again with them in it, the same as Start over; a group with recuts is already being cut, so it has no button.
+function waitingCard(g, waiting, cutting) {
+  const byOrder = new Map();
+  for (const e of waiting) byOrder.set(e.o.ref, [...(byOrder.get(e.o.ref) || []), e]);
+  const n = byOrder.size, them = n > 1 ? 'them' : 'it';
+  return `<div class="waiting"><h3>${n} paid order${n > 1 ? 's are' : ' is'} not in this batch</h3>
+        <ul>${[...byOrder.values()].map((es) => `<li><b>${esc(customer(es[0].o).name || 'No name')}</b>, <a href="/admin/order/${es[0].o.ref}">${esc(es[0].o.number)}</a>: ${es.map((e) => `${esc(e.label)}${e.qty > 1 ? ` ×${e.qty}` : ''}`).join(', ')}, paid ${ago(es[0].o.created)}</li>`).join('')}</ul>
+        ${cutting ? `<p>This group has recuts, so it’s already being cut. Press <b>Mark all cut</b> when it’s done, and ${n > 1 ? 'these orders become' : 'this order becomes'} the next batch.</p>`
+    : `<p><b>Not cut yet?</b> Add ${them}, then download the new cut file. The layout changes, so don’t use the old one.<br><b>Already cut?</b> Press <b>Mark all cut</b>, and ${n > 1 ? 'these orders become' : 'this order becomes'} the next batch.</p>
+        <form method="post" action="/admin/batch/unlock" style="margin-top:14px" onsubmit="return confirm('Lay this group out again with ${n > 1 ? `these ${n} orders` : 'this order'} in it? Only do this before cutting it.')"><input type="hidden" name="g" value="${esc(g.key)}"><button>Add to this batch</button></form>`}</div>`;
 }
 // One recut, as a line: when, why, which parts, its DXF, and what didn't fit.
 function recutLine(g, r, i) {

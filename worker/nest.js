@@ -480,12 +480,15 @@ export function partSvg(g, size = 220) {
 // for the "Anything to recut?" page. Recut copies are drawn on a green tint; a recut sheet's done parts in gray.
 export function layoutSvg(lay, width = 900, height = 620, opts = {}) {
   const s = Math.min(width / lay.W, height / lay.H), gap = 24;
-  const total = lay.sheets.reduce((t, sh) => t + (sh.W || lay.W) * s + gap, 0) - gap + 2;
+  // Each sheet's column is at least as wide as its title, so a narrow offcut's title isn't covered by the next sheet.
+  const title = (sh, si) => `Sheet ${si + 1} of ${lay.sheets.length}${sh.offcut ? ` · offcut ${esc(sh.offcut)}${sh.fit && sh.fit.cut ? ', cut down' : ''}` : ''}${sh.from ? ` · blank ${sh.from.blank} of full sheet ${sh.from.sheet}` : ''}${lay.zones ? ` · zones 1–${zonesUsed(sh)}` : ''}`;
+  const colW = (sh, si) => Math.max((sh.W || lay.W) * s, title(sh, si).length * 7.3);
+  const total = lay.sheets.reduce((t, sh, si) => t + colW(sh, si) + gap, 0) - gap + 2;
   let out = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${total.toFixed(0)} ${(lay.H * s + 24).toFixed(0)}" width="100%" style="max-width:${total.toFixed(0)}px">`;
   let ox = 1;
   lay.sheets.forEach((sh, si) => {
     const W = sh.W || lay.W, H = sh.H || lay.H, oy = 22 + (lay.H - H) * s;
-    out += `<text x="${ox - 1}" y="${oy - 7}" font-family="monospace" font-size="12" fill="#545c63">Sheet ${si + 1} of ${lay.sheets.length}${sh.offcut ? ` · offcut ${esc(sh.offcut)}${sh.fit && sh.fit.cut ? ', cut down' : ''}` : ''}${sh.from ? ` · blank ${sh.from.blank} of full sheet ${sh.from.sheet}` : ''}${lay.zones ? ` · zones 1–${zonesUsed(sh)}` : ''}</text>`;
+    out += `<text x="${ox - 1}" y="${oy - 7}" font-family="monospace" font-size="12" fill="#545c63">${title(sh, si)}</text>`;
     const sx = (x) => (ox + x * s).toFixed(1), sy = (y) => (oy + (H - y) * s).toFixed(1);
     const polyD = (pts) => 'M' + pts.map(([x, y]) => `${sx(x)},${sy(y)}`).join('L') + 'Z';
     if (sh.outline) out += `<rect x="${ox}" y="${oy}" width="${W * s}" height="${H * s}" fill="none" stroke="#e2c98a" stroke-dasharray="3 3"/><path d="${polyD(sh.outline)}" fill="#fff7e0" stroke="#c08a12"/>`;
@@ -493,7 +496,8 @@ export function layoutSvg(lay, width = 900, height = 620, opts = {}) {
     if (sh.remnant) {
       const r = sh.remnant;
       out += `<path d="${polyD(r.outline)}" fill="rgba(120,128,134,.18)" stroke="#545c63" stroke-width="1.2" stroke-dasharray="4 2"/>`;
-      out += `<text x="${sx(r.label.x)}" y="${sy(r.label.y)}" text-anchor="middle" font-family="monospace" font-size="11" fill="#545c63">keep the rest whole</text><text x="${sx(r.label.x)}" y="${(+sy(r.label.y) + 14).toFixed(1)}" text-anchor="middle" font-family="monospace" font-size="10" fill="#545c63">${(r.area / 144).toFixed(1)} sq ft, shaped</text>`;
+      const lx = Math.max(ox + 66, +sx(r.label.x)).toFixed(1);   // on a narrow piece the words start at its left edge
+      out += `<text x="${lx}" y="${sy(r.label.y)}" text-anchor="middle" font-family="monospace" font-size="11" fill="#545c63">keep the rest whole</text><text x="${lx}" y="${(+sy(r.label.y) + 14).toFixed(1)}" text-anchor="middle" font-family="monospace" font-size="10" fill="#545c63">${(r.area / 144).toFixed(1)} sq ft, shaped</text>`;
     }
     for (const k of sh.keep || []) {
       out += `<rect x="${sx(k.x)}" y="${sy(k.y + k.h)}" width="${(k.w * s).toFixed(1)}" height="${(k.h * s).toFixed(1)}" fill="rgba(120,128,134,.18)" stroke="#9aa1a6" stroke-dasharray="2 2"/>`;
@@ -521,7 +525,7 @@ export function layoutSvg(lay, width = 900, height = 620, opts = {}) {
       out += `<text x="${(ox + (c.x + c.w / 2) * s).toFixed(1)}" y="${(oy + (H - c.y - c.h / 2) * s + fs / 3).toFixed(1)}" text-anchor="middle" font-family="monospace" font-size="${fs.toFixed(1)}" fill="#0f1316">${esc(c.part.label)}${c.recut ? ' R' : ''}</text>`;
       if (opts.pick) out += '</g>';
     });
-    ox += W * s + gap;
+    ox += colW(sh, si) + gap;
   });
   return out + '</svg>';
 }
