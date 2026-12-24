@@ -108,6 +108,14 @@ Customers type their order number at `hudsoncnc.com/track`, or open their privat
 - **Where customers get the link:** the page after paying, the automatic emails (below), and the ready-written emails on the order page. The shop's order email and the order page have it too (**Copy its link**).
 - **Testing:** `node tools/test-track.mjs`.
 
+## Terms and conditions
+
+Matt, 2026-12-24. Customers tick a box in the cart to agree to `src/pages/terms.html` before they can pay. `POST /api/checkout` refuses an order without it. The version and time are kept on the order (`terms`), on the Stripe payment's checkout session (`metadata[terms]`), in the shop's order email, and on the order page, and the customer's order email links the terms.
+
+- **Changing the terms:** edit `src/pages/terms.html`, set its effective date, set the same date in `shop/terms.js`, and rebuild. Git history keeps the old wording, so an order's version can always be looked up.
+- **Keep** the boxed sections, the capitals, and the type size. New York courts won't look at consumer contract print under 8 point, and warranty disclaimers have to be conspicuous.
+- **Testing:** `node --import ./tools/no-cloudflare.mjs tools/test-terms.mjs`.
+
 ## Emails to customers
 
 `worker/customer-mail.js` sends these by itself, from `orders@hudsoncnc.com` with replies going to `hudsonvalleycnc@gmail.com` (Matt, 2026-12-23):

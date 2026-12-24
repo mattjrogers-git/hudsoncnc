@@ -189,6 +189,11 @@
 .sumrows div span:last-child { font-family: var(--f-mono); }
 .sumrows .tot { font-weight: 600; font-size: 1.15rem; border-top: 1px solid var(--rule); padding-top: 10px; margin-top: 4px; }
 .cart-sum .btn { width: 100%; }
+.agree { display: flex; gap: 12px; align-items: flex-start; font-size: 1rem; line-height: 1.45; color: var(--ink); cursor: pointer; }
+.agree input { width: 22px; height: 22px; margin: 1px 0 0; flex: none; accent-color: var(--accent); }
+.agree a { color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.agree-err { margin: 8px 0 0; color: #b4321f; font-size: .95rem; }
+.agree-err:empty { display: none; }
 .cart-sum .fine { color: var(--ink-3); font-size: .8rem; line-height: 1.45; }
 .fallback { display: grid; gap: 12px; padding: 16px; border-radius: 14px; background: var(--accent-2); font-size: .92rem; }
 .fallback[hidden] { display: none; }
@@ -621,6 +626,8 @@
         <div><span id="s-way-lab">Pickup</span><span id="s-way">$0.00</span></div>
         <div class="tot"><span>Total before tax</span><span id="s-tot">$0.00</span></div>
       </div>
+      <div class="agree-row"><label class="agree"><input type="checkbox" id="agree" aria-describedby="agree-err"><span>I agree to the <a href="terms" target="_blank" rel="noopener">terms and conditions</a>.</span></label>
+        <p class="agree-err" id="agree-err" role="alert"></p></div>
       <button class="btn" type="button" id="checkout" disabled>Check out securely <span class="arr">→</span></button>
       <div class="right"><b>Right, or we make it right</b><p>If we make a mistake or your parts arrive damaged, send photos within 14 days and we’ll remake them or refund you. You can cancel for a full refund any time before we cut. <a href="terms">Terms</a></p></div>
       <p class="fine" id="s-draw-note" hidden></p>

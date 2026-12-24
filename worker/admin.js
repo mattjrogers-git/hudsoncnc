@@ -35,6 +35,7 @@ import { mailCustomer, mailOnStatus, mailCard, mailPost } from './customer-mail.
 import { requestsAdmin } from './requests-admin.js';
 import { quotesPage, sourcesPage } from './sales-admin.js';
 import { sourceDetail, FOUND } from './source.js';
+import { termsDay } from '../shop/terms.js';
 import { loadInventory, saveInventory, available, keeper, offcutMin, makeOffcut, setStatus, blankSizes, KEEP_WHOLE, pieceRects, laserFit } from './offcuts.js';
 
 const COOKIE = 'hv_admin';
@@ -231,7 +232,7 @@ async function orderPage(env, o, site, msg = '', labelHtml = '', mailHtml = '') 
         ${shipping(o) ? `${manyBoxes(o) ? `<dt>Boxes</dt><dd>${manyBoxes(o).map((b, i) => `<b>${i + 1}.</b> ${esc(b.name)} (${b.l}″ × ${b.w}″ × ${b.h}″), about ${Math.ceil(b.packedLb)} lb packed<div class="muted">${esc((b.contents || []).join(', '))}</div>`).join('')}${packNote(manyBoxes(o).find((b) => b.over) || manyBoxes(o).find((b) => b.cut) || {})}</dd>` : `<dt>Box</dt><dd>${o.delivery.box ? `${esc(o.delivery.box.name)} (${o.delivery.box.l}″ × ${o.delivery.box.w}″${o.delivery.box.h ? ` × ${o.delivery.box.h}″` : ''})${packNote(o.delivery.box)}` : esc(o.delivery.label)}</dd><dt>Weight</dt><dd>About ${Math.max(1, Math.ceil((o.delivery.box && o.delivery.box.packedLb) || o.weightLb || 0))} lb${o.delivery.box && o.delivery.box.packedLb ? ' packed' : ''}</dd>`}<dt>Paid service</dt><dd>${o.delivery.live ? `${esc(o.delivery.live.label)}. EasyPost priced it at ${money(o.delivery.live.rate)} to ZIP ${esc(o.delivery.live.zip)}, plus ${money(o.delivery.live.packing)} packing.` : 'Flat box price'}${o.delivery.flatFallback ? '<br><b>Check the label price: EasyPost didn’t answer at checkout, so this was charged at the flat box price.</b>' : ''}${o.zipFlag ? `<br><b>Check the label price: priced to ZIP ${esc(o.zipFlag.quoted)}, but the address is ZIP ${esc(o.zipFlag.address)}.</b>` : ''}</dd><dt>Paid for shipping</dt><dd>${money(o.delivery.amount)}</dd><dt>Address</dt><dd style="white-space:pre-line">${esc(addr)}</dd><dt>Tracking</dt><dd>${esc(o.tracking || '–')}</dd>`
         : '<dt>Where</dt><dd>30 Crispell Lane, New Paltz</dd>'}
         <dt>Promised</dt><dd>${esc(o.lead ? o.lead.text : '')}</dd></dl></div>
-      <div class="card"><h2 style="margin-top:0">Money</h2><dl class="kv"><dt>Parts</dt><dd class="mono">${money(o.subtotal)}</dd><dt>Paid in total</dt><dd class="mono">${money(o.paid ? o.paid.amount : 0)}</dd>${o.paid && o.paid.payment_intent ? `<dt>Stripe</dt><dd><a href="https://dashboard.stripe.com/payments/${esc(o.paid.payment_intent)}">Payment and refunds</a></dd>` : ''}</dl></div>
+      <div class="card"><h2 style="margin-top:0">Money</h2><dl class="kv"><dt>Parts</dt><dd class="mono">${money(o.subtotal)}</dd><dt>Paid in total</dt><dd class="mono">${money(o.paid ? o.paid.amount : 0)}</dd>${o.paid && o.paid.payment_intent ? `<dt>Stripe</dt><dd><a href="https://dashboard.stripe.com/payments/${esc(o.paid.payment_intent)}">Payment and refunds</a></dd>` : ''}${o.terms ? `<dt>Terms</dt><dd>Agreed to the ${esc(termsDay(o.terms.version))} terms, ${esc(String(o.terms.agreed || '').slice(0, 16).replace('T', ' '))} UTC</dd>` : ''}</dl></div>
     </div>
     ${labelHtml}
     <h2>Parts</h2>${parts.join('')}

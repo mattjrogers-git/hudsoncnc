@@ -11,6 +11,7 @@ function inches(v) {
 import { parseDrawing, measure, splitParts, piecesOf, partOps, withCarve, previewPath, previewParts, UNIT_CHOICES, autoUnitsLabel } from './drawing.js';
 import { parseRequest } from './describe.js';
 import { READY } from './ready.js';
+import { TERMS } from './terms.js';
 
 // Prices changed on the shop's admin page (sheet costs, sales, and the rest). The server checks out with the same
 // numbers. If they can't be loaded, the page prices from the defaults in pricing.js and checkout still re-prices.
@@ -784,11 +785,13 @@ function showFallback(c) {
 $('checkout').addEventListener('click', async () => {
   const c = renderCart();
   const btn = $('checkout');
+  // Nobody pays without agreeing to the terms; the server checks it again.
+  if (!$('agree').checked) { $('agree-err').textContent = 'Please tick this box to agree to the terms before you check out.'; $('agree').focus(); return; }
   step('checkout opened');
   btn.disabled = true; btn.firstChild.textContent = 'Opening checkout… ';
   $('c-err').textContent = '';
   try {
-    const res = await fetch('api/checkout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items: cart.map(({ preview, ...x }) => x), delivery: wayUsed, zip, source: cameFrom() }) });
+    const res = await fetch('api/checkout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items: cart.map(({ preview, ...x }) => x), delivery: wayUsed, zip, source: cameFrom(), terms: TERMS.version }) });
     const out = await res.json().catch(() => ({}));
     if (res.ok && out.url) { location.href = out.url; return; }
     if (res.status === 400 && out.error) $('c-err').textContent = out.error;
@@ -796,6 +799,8 @@ $('checkout').addEventListener('click', async () => {
   } catch { showFallback(c); }
   btn.disabled = false; btn.firstChild.textContent = 'Check out securely ';
 });
+
+$('agree').addEventListener('change', () => { $('agree-err').textContent = ''; });
 
 // ---------- email me this price (worker/quote-mail.js) ----------
 function quoteSent(on, text = '') { const f = $('qm'); if (!f) return; f.classList.toggle('sent', on); $('qm-ok').textContent = text; if (!on) $('qm-err').textContent = ''; }

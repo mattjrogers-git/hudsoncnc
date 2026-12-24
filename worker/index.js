@@ -34,6 +34,7 @@ import { trackApi, trackLink } from './track.js';
 import { mailCustomer, retryCustomerMail, followUps } from './customer-mail.js';
 import { emailQuote } from './quote-mail.js';
 import { cleanSource, sourceDetail, FOUND } from './source.js';
+import { TERMS, termsDay } from '../shop/terms.js';
 
 const MAX_UPLOAD = 5 * 1024 * 1024;
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
@@ -201,6 +202,9 @@ async function checkout(request, env, url) {
   if (!stripeKey(env, url)) return json({ error: 'not_configured' }, 503);
   let body;
   try { body = await request.json(); } catch { return json({ error: 'Bad request.' }, 400); }
+  // The cart sends the version of the terms its box was ticked for (shop/terms.js). It's kept with the order.
+  if (!body || body.terms !== TERMS.version) return json({ error: 'Please agree to our terms and conditions before you check out. If you don’t see a box for that, refresh the page. Your order is saved.' }, 400);
+  const terms = { version: TERMS.version, agreed: new Date().toISOString() };
   let items;
   try { items = await remeasure(body && body.items, env); } catch (e) { return orderProblem(e); }
   const cart = priceCart(items);
@@ -282,6 +286,7 @@ async function checkout(request, env, url) {
     f.append(`${k}[price_data][product_data][name]`, cart.minimumKind === 'sign' ? `Sign order minimum (ColorCore and ColorBoard orders under ${money(SIGN.minimum)})` : `Small-order minimum (orders under ${money(SHOP.orderMinimum)} in parts)`);
   }
   f.append('metadata[order_ref]', ref);
+  f.append('metadata[terms]', `Agreed to the ${terms.version} terms at ${terms.agreed}`);
   f.append('metadata[delivery]', way.id);
   if (way.live) f.append('metadata[ship_zip]', way.live.zip);
   f.append('metadata[lead]', cart.lead === LEAD.order ? 'order' : 'stock');
@@ -308,7 +313,7 @@ async function checkout(request, env, url) {
     return json({ error: 'Checkout could not start. Please try again, or send the order as a quote request.' }, 502);
   }
   // Keep the full, re-priced order so the payment webhook can email it with the drawings.
-  if (env.FILES) await env.FILES.put(`orders/pending/${ref}.json`, JSON.stringify({ ref, number, session: out.id, created: new Date().toISOString(), delivery: way, lead: cart.lead, source: cleanSource(body.source), subtotal: cart.subtotal, drawings: cart.drawings, drawingFee: cart.drawingFee, setupFee: cart.setupFee, minimumCharge: cart.minimumCharge, minimumKind: cart.minimumKind, weightLb: cart.weightLb, lines: cart.lines.map((l) => ({ text: l.text, item: l.item, unit: l.unit, total: l.total, discount: l.discount, plan: l.plan })) }));
+  if (env.FILES) await env.FILES.put(`orders/pending/${ref}.json`, JSON.stringify({ ref, number, session: out.id, created: new Date().toISOString(), delivery: way, lead: cart.lead, source: cleanSource(body.source), terms, subtotal: cart.subtotal, drawings: cart.drawings, drawingFee: cart.drawingFee, setupFee: cart.setupFee, minimumCharge: cart.minimumCharge, minimumKind: cart.minimumKind, weightLb: cart.weightLb, lines: cart.lines.map((l) => ({ text: l.text, item: l.item, unit: l.unit, total: l.total, discount: l.discount, plan: l.plan })) }));
   return json({ url: out.url });
 }
 
@@ -450,6 +455,7 @@ async function orderEmail(order, s, env, site) {
     s.total_details && s.total_details.amount_tax ? `Tax: ${money(s.total_details.amount_tax / 100)}` : null,
     `Paid: ${money(s.amount_total / 100)}`,
     `Came from: ${sourceDetail(order.source)}${order.found ? `. They say: ${FOUND[order.found]}` : ''}`,
+    order.terms ? `Agreed to the terms of ${termsDay(order.terms.version)} at checkout.` : null,
     s.payment_intent ? `Stripe: https://dashboard.stripe.com/payments/${s.payment_intent}` : null,
   ].filter((x) => x !== null).join('\n');
   return mime(env.ORDER_FROM, env.ORDER_TO, `Order ${order.number ? order.number + ' ' : ''}${money(s.amount_total / 100)}: ${order.lines.length} part${order.lines.length > 1 ? 's' : ''}, ${c.name || 'online customer'}`, text, files, c.email);

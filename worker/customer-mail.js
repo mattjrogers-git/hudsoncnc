@@ -131,7 +131,8 @@ export function compose(o, kind, site) {
   const m = {
     received: { subject: `We have your order ${o.number}`, head: 'We have your order', go: track,
       intro: ['Thank you for your order. We check every file before it’s cut, and we’ll email you if anything needs a second look.'],
-      facts: [...expected, ...(ship ? [] : [['Pickup', place]])], parts: true },
+      facts: [...expected, ...(ship ? [] : [['Pickup', place]])], parts: true,
+      ...(o.terms ? { more: { text: 'The terms and conditions for this order', url: `${site}/terms` } } : {}) },
     cutting: { subject: `Your order ${o.number} is in process`, head: 'Your order is in process', go: track,
       intro: ['Your order is in process: your parts are in our current cutting batch.', ship ? 'Tracking will be on your order page once it ships.' : 'Your order page will show when it’s ready for pickup.'], facts: expected },
     shipped: { subject: `Your order ${o.number} has shipped`, head: 'Your order is on its way', go: track,
