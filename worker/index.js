@@ -152,6 +152,7 @@ const orderNumber = (ref) => `HV-${new Date().toISOString().slice(2, 10).replace
 // ---------- live shipping price ----------
 // The cart sends its parts and the customer's ZIP. The answer is the live price for the box or boxes these parts go in,
 // or { ok: false } (no box fits) or { ok: false, fallback } (EasyPost didn't answer: the flat box price stands).
+// An oversize box has no flat price, so there it's just { ok: false }.
 async function shipRate(request, env) {
   let body;
   try { body = await request.json(); } catch { return json({ error: 'Bad request.' }, 400); }
@@ -162,9 +163,9 @@ async function shipRate(request, env) {
   const cart = priceCart(items);
   const ups = cart.shipping.find((s) => s.id === 'ups');
   if (!ups) return json({ ok: false });
-  if (!liveOn(env)) return json({ ok: false, fallback: true, amount: ups.amount });
+  if (!liveOn(env)) return json({ ok: false, ...(ups.liveOnly ? {} : { fallback: true, amount: ups.amount }) });
   const q = await quoteRate(env, ups.boxes, zip);
-  if (!q) return json({ ok: false, fallback: true, amount: ups.amount });
+  if (!q) return json({ ok: false, ...(ups.liveOnly ? {} : { fallback: true, amount: ups.amount }) });
   const way = withLiveRate(cart, q).shipping.find((s) => s.id === 'ups');
   return json({ ok: true, zip, box: ups.box, boxes: ups.boxes, way: { label: way.label, amount: way.amount, days: way.days, live: way.live } });
 }
@@ -180,7 +181,7 @@ async function quoteEmail(request, env, site) {
   if (!cart.lines.length) return json({ error: 'Your order is empty.' }, 400);
   const zip = cleanZip(body.zip), ups = body.delivery === 'ups' && cart.shipping.find((s) => s.id === 'ups');
   if (ups && zip && liveOn(env)) { const q = await quoteRate(env, ups.boxes, zip); if (q) withLiveRate(cart, q); }
-  const r = await emailQuote(env, { email: body.email, trap: body.leave_blank, source: cleanSource(body.source), cart, way: ups && zip ? cart.shipping.find((s) => s.id === 'ups') : null, zip,
+  const r = await emailQuote(env, { email: body.email, trap: body.leave_blank, source: cleanSource(body.source), cart, way: ups && zip && (ups.live || !ups.liveOnly) ? cart.shipping.find((s) => s.id === 'ups') : null, zip,
     items: cart.lines.map((l, i) => ({ ...l.item, ...(items[i].preview ? { preview: items[i].preview } : {}) })) }, site);
   return json(r.body, r.status);
 }
@@ -216,6 +217,7 @@ async function checkout(request, env, url) {
   }
   const way = cart.shipping.find((s) => s.id === (body && body.delivery));
   if (!way) return json({ error: 'Pick pickup or shipping.' }, 400);
+  if (way.liveOnly && !way.live) return json({ error: 'We couldn’t get a UPS price for a box this big just now. Try again in a few minutes, pick up at the shop, or call 845-384-2994.' }, 503);
   if (flatFallback) way.flatFallback = true;
 
   const site = siteUrl(env, url);

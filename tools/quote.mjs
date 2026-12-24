@@ -138,5 +138,5 @@ if (cart.lines.length) {
   console.log('');
   console.log(`Parts ${money(cart.partsTotal)}${cart.drawingFee ? ` + drawing fee ${money(cart.drawingFee)}` : ''}${cart.setupFee ? ` + setup ${money(cart.setupFee)} (once per order)` : ''}${cart.minimumCharge ? ` + small-order minimum ${money(cart.minimumCharge)}` : ''} = ${money(cart.subtotal)} before tax`);
   console.log(`Lead time ${cart.lead.days.join('–')} days · weight ${cart.weightLb} lb`);
-  console.log(`Shipping: ${cart.shipping.map((s) => `${s.label} ${s.amount ? money(s.amount) : 'free'}${s.boxes ? ` [${s.boxes.map((b, i) => `box ${s.boxes.length > 1 ? `${i + 1}: ` : ''}${b.l}×${b.w}×${b.h}, ${b.packedLb} lb packed`).join('; ')}; flat price, the site quotes live UPS/USPS by ZIP]` : ''}`).join(' · ')}${cart.upsEnabled && cart.shipping.length < 2 ? ' (too big or heavy for the online boxes)' : ''}`);
+  console.log(`Shipping: ${cart.shipping.map((s) => `${s.label} ${s.liveOnly ? 'at UPS’s live price only, plus packing' : s.amount ? money(s.amount) : 'free'}${s.boxes ? ` [${s.boxes.map((b, i) => `box ${s.boxes.length > 1 ? `${i + 1}: ` : ''}${b.l}×${b.w}×${b.h}, ${b.packedLb} lb packed`).join('; ')}${s.liveOnly ? '' : '; flat price, the site quotes live UPS/USPS by ZIP'}]` : ''}`).join(' · ')}${cart.upsEnabled && cart.shipping.length < 2 ? ' (too big or heavy for the online boxes)' : ''}`);
 }

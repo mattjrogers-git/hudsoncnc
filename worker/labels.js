@@ -164,6 +164,7 @@ async function oneLabel(form, env, url, o) {
     o.labelDraft = { at: now, form: t, rates: null };
     if (!t.name || !t.street1 || !t.city || !/^[A-Z]{2}$/.test(t.state) || !/^\d{5}(-\d{4})?$/.test(t.zip)) return 'Fill in the name, street, city, 2-letter state, and ZIP.';
     if (!L || !W || !H || !lb) return 'Fill in the box size and packed weight.';
+    { const [a, b, c] = [L, W, H].map(Math.ceil).sort((x, y) => y - x); if (a + 2 * (b + c) > 165) return `That box is ${a + 2 * (b + c)}″ in length plus girth. UPS stops at 165″ and charges about $1,900 over that. Make it smaller, or send it freight.`; }
     const r = await easypost(env, key.key, 'POST', '/v2/shipments', { shipment: {
       reference: o.boxCount > 1 ? `${o.number} box ${o.boxNo + 1}/${o.boxCount}` : o.number,
       from_address: { name: 'Hudson Valley CNC', company: 'Hudson Valley CNC', street1: s.street1, city: s.city, state: s.state, zip: s.zip, country: s.country, phone: s.phone, email: s.email },
