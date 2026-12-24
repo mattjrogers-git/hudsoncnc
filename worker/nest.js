@@ -182,14 +182,15 @@ function putAlone(s, c, W, H) {
 // apart, turned by quarter turns unless their grain matters (part.grain: long side with the grain). Many layouts are
 // tried and the cheapest is kept: the fewest new sheets first, because offcuts are used up before new material, then the
 // lowest total, in square feet, of the material used (what goes on the machine less what comes back), NEST.load for each
-// sheet to load, NEST.piece for each offcut left on the rack, and NEST.corner for each corner of a leftover's edge. A big
+// sheet to load, NEST.piece for each offcut left on the rack, and NEST.corner for each corner of a leftover's edge. A shaped
+// leftover counts for the average of its area and its biggest rectangle, so a clean edge beats deep notches. A big
 // leftover is worth more by the foot than a small one (NEST.big), so one sheet is filled before the next is started, and
 // small offcuts are used up before big ones are broken into.
 // parts and opts are as for layout() (gap isn't used). It gives the same answer every time for the same parts and offcuts.
 // opts.effort: how much searching to do (NEST.effort: a second or two for a usual batch).
 // lay.plan is the layout as plain data, for a lock or the cache: [{ o: offcut id or null, alone, p: [[label, copy, turn, x, y]] }],
 // measured the way each sheet is worked. fromPlan() makes the same sheets from it.
-export const NEST = { v: 2, cell: 1 / 16, load: 1.5, piece: 2, corner: 0.04, big: 0.02, effort: 4e8 };
+export const NEST = { v: 2, cell: 1 / 16, load: 1.5, piece: 2, corner: 0.06, big: 0.02, effort: 4e8 };
 export function nest(parts, W, H, spacing, margin = 0.5, opts = {}) {
   const effort = opts.effort || NEST.effort, copies = [];
   parts.forEach((p, k) => { for (let c = 0; c < p.qty; c++) copies.push({ k, copy: c + 1 }); });
@@ -300,7 +301,7 @@ const ringArea = (p) => { const a = ringsOf(p).filter((c) => c.closed).map((c) =
 function costOf(sheets) {
   let cost = 0;
   for (const s of sheets) {
-    const back = s.remnant ? [s.remnant.area] : [...(s.keep || []).map((k) => k.w * k.h), ...(s.blanks || []).map((b) => b.size * b.size)];
+    const back = s.remnant ? [(s.remnant.area + s.remnant.clear) / 2] : [...(s.keep || []).map((k) => k.w * k.h), ...(s.blanks || []).map((b) => b.size * b.size)];
     const worth = (a) => a / 144 + NEST.big * (a / 144) ** 2;
     cost += (s.offcut ? 0 : 1000) + worth(sheetArea(s)) - back.reduce((t, x) => t + worth(x), 0) + NEST.load + NEST.piece * (back.length - (s.offcut ? 1 : 0));
     cost += NEST.corner * (s.remnant ? s.remnant.outline.length : 4 * back.length) + 1e-4 * Math.max(...s.placed.map((c) => c.y + c.h));
@@ -517,7 +518,7 @@ function remnant(s, bit, rule, ext = 0.25) {
   const r3 = (n) => Math.round(n * 1000) / 1000, best = p.best;
   return {
     outline: p.outline.map(([x, y]) => [r3(x + p.x), r3(y + p.y)]), area: p.area, trims,
-    label: { x: p.x + best.x + best.w / 2, y: p.y + best.y + best.h / 2, size: Math.min(best.w, best.h) },
+    label: { x: p.x + best.x + best.w / 2, y: p.y + best.y + best.h / 2, size: Math.min(best.w, best.h) }, clear: best.w * best.h,
     piece: { w: p.w, h: p.h, outline: p.outline, cutouts: p.cutouts },
   };
 }
