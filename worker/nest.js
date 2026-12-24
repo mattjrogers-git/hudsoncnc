@@ -1,8 +1,9 @@
 // Turns paid order items into cut files: each part's shapes sorted onto layers (outside cut, inside cut,
 // pockets by depth, engraving), every copy laid out on sheets, and written as one DXF per material.
 // VCarve and LightBurn both read the layers and colors, so toolpaths can be set per layer.
-import { parseDrawing, measureItem } from '../shop/drawing.js';
+import { parseDrawing, measureItem, splitParts } from '../shop/drawing.js';
 import { MATERIALS, vDepth, HOLE_LAYOUTS, routerPlan, fmtFrac, holeSpots, shapePoints, LASER } from '../shop/pricing.js';
+import { Table } from './pack.js';
 import { shapeGrid, gridPiece, orientPiece, cornerGone, laserFit, pieceOf } from './offcuts.js';
 
 // Layer name -> DXF color (1 red, 2 yellow, 3 green, 4 cyan, 5 blue, 6 magenta, 8 gray).
@@ -35,7 +36,7 @@ function shapeGeometry(it) {
   for (const [x, y] of holeSpots(it)) cs.push({ pts: circle(x, h - y, hr), closed: true, layer: 'CUT_INSIDE' });
   return cs;
 }
-function fileGeometry(it, text) {
+function fileGeometry(it, text, numbered = false) {
   const d = parseDrawing(text, it.fileName);
   const m = measureItem(d, it);
   if (!m) return null;
@@ -54,10 +55,25 @@ function fileGeometry(it, text) {
     else layer = role === 'island' ? 'CUT_OUTSIDE' : c.closed ? 'CUT_INSIDE' : 'ENGRAVE';
     const pts = c.pts.map(([x, y]) => [(x - b.x) * k, (b.y + b.h - y) * k]);
     if (c.closed && pts.length > 2) { const a = pts[0], z = pts[pts.length - 1]; if (Math.hypot(a[0] - z[0], a[1] - z[1]) < 1e-6) pts.pop(); }
-    cs.push({ pts, closed: c.closed, layer });
+    cs.push({ pts, closed: c.closed, layer, ...(numbered ? { i } : {}) });
   });
   return { contours: cs, w: m.width, h: m.height };
 }
+// The separate parts in one drawing (Matt, 2026-12-24: they're nested one by one, not as one block), biggest first:
+// [{ letter, n (how many are the same), contours, w, h }], or null when it's one part, or can't be taken apart safely (loose
+// lines outside every outline). it.part is one part of a file the customer ordered apart already.
+export function piecesIn(it, text) {
+  if (it.kind !== 'file' || it.rev !== 2 || Number.isInteger(it.part)) return null;
+  const d = parseDrawing(text, it.fileName), m = measureItem(d, it), sp = m && splitParts(d, it.units || 'auto');
+  if (!sp || sp.reduce((t, p) => t + p.n, 0) < 2) return null;
+  const all = fileGeometry(it, text, true).contours;
+  return sp.map((p) => {
+    const own = new Set(p.from), cs = all.filter((c) => own.has(c.i)), pts = cs.flatMap((c) => c.pts);
+    const x0 = Math.min(...pts.map((q) => q[0])), y0 = Math.min(...pts.map((q) => q[1]));
+    return { n: p.n, w: Math.max(...pts.map((q) => q[0])) - x0, h: Math.max(...pts.map((q) => q[1])) - y0, contours: cs.map(({ i, ...c }) => ({ ...c, pts: c.pts.map(([x, y]) => [x - x0, y - y0]) })) };
+  }).sort((a, b) => b.w * b.h - a.w * a.h).map((p, i) => ({ letter: letterOf(i), ...p }));
+}
+export const letterOf = (i) => (i >= 26 ? String.fromCharCode(96 + Math.floor(i / 26)) : '') + String.fromCharCode(97 + (i % 26));
 // Geometry for one order item. getText(fileId) returns the stored drawing (or null).
 export async function itemGeometry(it, getText) {
   if (it.kind === 'file') {
@@ -115,14 +131,9 @@ export function layout(parts, W, H, spacing, margin = 0.5, fill = FILL, opts = {
   const inset = Math.max(0, margin - spacing / 2);
   const sheets = [], warnings = [];
   const addSheet = (sw, sh, extra = {}) => { const s = { W: sw, H: sh, placed: [], free: [{ x: inset, y: inset, w: sw - 2 * inset, h: sh - 2 * inset }], ...extra }; sheets.push(s); return s; };
-  const stock = (opts.offcuts || []).filter((o) => o.xIn > 2 * margin && o.yIn > 2 * margin).slice().sort((a, b) => offcutArea(a) - offcutArea(b));
-  for (const o of stock) {
-    const f = opts.fit ? opts.fit(o) : null;
-    const cut = f ? f.cutouts : Array.isArray(o.cutouts) ? o.cutouts : [];
-    const s = f ? addSheet(f.W, f.H, { offcut: o.id, grainX: f.grainX, cutouts: cut, outline: cut.length ? f.outline : null, fit: f })
-      : addSheet(Math.min(o.xIn, o.yIn), Math.max(o.xIn, o.yIn), { offcut: o.id, grainX: o.grain === 'x', cutouts: cut, outline: cut.length ? o.outline : null });
+  for (const b of offcutSheets(margin, opts)) {
+    const s = addSheet(b.W, b.H, b);
     // A cut edge is held off like the sheet edge: parts sit `margin` from it.
-    if (opts.offcutTop ?? OFFCUT_FROM_TOP) { s.top = true; flipSheet(s); }
     for (const [x, y, w, h] of s.cutouts) split(s, { x: x - inset, y: y - inset, w: w + 2 * inset, h: h + 2 * inset });
   }
   const best = (s, c) => bestSpot(s, c, fill);
@@ -132,11 +143,8 @@ export function layout(parts, W, H, spacing, margin = 0.5, fill = FILL, opts = {
     if (!pick) { s = addSheet(W, H, opts.fresh); pick = best(s, c); }
     if (!pick) {
       // Too big to fit with a margin: if it fits the bare sheet, it gets a sheet of its own at the origin.
-      const rot = !(c.part.w <= W + 1e-9 && c.part.h <= H + 1e-9);
-      const w = rot ? c.part.h : c.part.w, h = rot ? c.part.w : c.part.h;
-      s.alone = true; s.free = [];
-      s.placed.push({ part: c.part, copy: c.copy, rot, w, h, sp: c.sp, x: Math.max(0, (W - w) / 2), y: Math.max(0, (H - h) / 2) });
-      const msg = w <= W + 1e-9 && h <= H + 1e-9 ? `${c.part.label} (${round(c.part.w)}" x ${round(c.part.h)}") leaves no margin on a ${W}" x ${H}" sheet: it gets a sheet to itself. Trim it from the full sheet.` : `${c.part.label} (${round(c.part.w)}" x ${round(c.part.h)}") is bigger than a ${W}" x ${H}" sheet. Cut it from bigger stock or quote it separately.`;
+      s.free = [];
+      const msg = putAlone(s, c, W, H);
       if (!warnings.includes(msg)) warnings.push(msg);
       continue;
     }
@@ -149,6 +157,129 @@ export function layout(parts, W, H, spacing, margin = 0.5, fill = FILL, opts = {
   for (const s of used) if (s.top) flipSheet(s);
   return { sheets: used, W, H, spacing, warnings };
 }
+// The offcuts to nest on, smallest first, as empty sheets laid the way they're worked (upside down when filled from the top).
+function offcutSheets(margin, opts) {
+  return (opts.offcuts || []).filter((o) => o.xIn > 2 * margin && o.yIn > 2 * margin).slice().sort((a, b) => offcutArea(a) - offcutArea(b)).map((o) => {
+    const f = opts.fit ? opts.fit(o) : null;
+    const cut = f ? f.cutouts : Array.isArray(o.cutouts) ? o.cutouts : [];
+    const s = f ? { W: f.W, H: f.H, offcut: o.id, grainX: f.grainX, cutouts: cut, outline: cut.length ? f.outline : null, fit: f }
+      : { W: Math.min(o.xIn, o.yIn), H: Math.max(o.xIn, o.yIn), offcut: o.id, grainX: o.grain === 'x', cutouts: cut, outline: cut.length ? o.outline : null };
+    if (opts.offcutTop ?? OFFCUT_FROM_TOP) { s.top = true; flipSheet(s); }
+    return s;
+  });
+}
+// A part too big to nest: on a bare sheet by itself. Returns what to tell the shop.
+function putAlone(s, c, W, H) {
+  const rot = !(c.part.w <= W + 1e-9 && c.part.h <= H + 1e-9);
+  const w = rot ? c.part.h : c.part.w, h = rot ? c.part.w : c.part.h;
+  s.alone = true;
+  s.placed.push({ part: c.part, copy: c.copy, rot, turn: rot ? 1 : 0, w, h, sp: c.sp, x: Math.max(0, (W - w) / 2), y: Math.max(0, (H - h) / 2) });
+  return w <= W + 1e-9 && h <= H + 1e-9 ? `${c.part.label} (${round(c.part.w)}" x ${round(c.part.h)}") leaves no margin on a ${W}" x ${H}" sheet: it gets a sheet to itself. Trim it from the full sheet.` : `${c.part.label} (${round(c.part.w)}" x ${round(c.part.h)}") is bigger than a ${W}" x ${H}" sheet. Cut it from bigger stock or quote it separately.`;
+}
+
+// ---------- nesting by shape (Matt, 2026-12-24) ----------
+// What VCarve's nesting does, so the shop doesn't have to nest again: parts fit together by their true outlines, `spacing`
+// apart, turned by quarter turns unless their grain matters (part.grain: long side with the grain). Many layouts are
+// tried and the cheapest is kept: the fewest new sheets first, because offcuts are used up before new material, then the
+// lowest of the material used (what goes on the machine less what comes back) plus NEST.load for each sheet to load,
+// NEST.piece for each offcut left on the rack, and NEST.corner for each corner of a leftover's edge, all in square feet.
+// parts and opts are as for layout() (gap isn't used). It gives the same answer every time for the same parts and offcuts.
+// opts.effort: how much searching to do (NEST.effort: a second or two for a usual batch).
+// lay.plan is the layout as plain data, for a lock or the cache: [{ o: offcut id or null, alone, p: [[label, copy, turn, x, y]] }],
+// measured the way each sheet is worked. fromPlan() makes the same sheets from it.
+export const NEST = { v: 2, cell: 1 / 16, load: 1.5, piece: 0.75, corner: 0.04, effort: 3e8 };
+export function nest(parts, W, H, spacing, margin = 0.5, opts = {}) {
+  const effort = opts.effort || NEST.effort, copies = [];
+  parts.forEach((p, k) => { for (let c = 0; c < p.qty; c++) copies.push({ k, copy: c + 1 }); });
+  const turns = (p) => (s) => (!p.grain ? [0, 1, 2, 3] : (p.w > p.h) === !!s.grainX ? [0, 2] : [1, 3]);
+  const fresh = { W, H, cutouts: [], ...(opts.fresh || {}) }, offs = offcutSheets(margin, opts);
+  const fits = (p, s) => turns(p)(s).some((t) => (t % 2 ? p.h : p.w) <= s.W - 2 * margin + 1e-9 && (t % 2 ? p.w : p.h) <= s.H - 2 * margin + 1e-9);
+  const alone = copies.filter((c) => !fits(parts[c.k], fresh)), todo = copies.filter((c) => fits(parts[c.k], fresh));
+  const finish = (used) => { const inset = Math.max(0, margin - spacing / 2); for (const s of used) finishSheet(s, opts, inset, spacing); return used; };
+  const area = (p) => p.w * p.h, total = todo.reduce((t, c) => t + area(parts[c.k]), 0);
+  let best = null;
+  if (todo.length) {
+    const nf = Math.min(todo.length, Math.ceil((2.5 * total) / ((W - 2 * margin) * (H - 2 * margin))) + 1);
+    // A 1/16" grid for the usual batch. A very big one gets a coarser grid, so its tables (a bit per grid spot, for every
+    // part, turn and sheet) stay small enough for a Worker.
+    const ways = [...new Set(todo.map((c) => c.k))].reduce((t, k) => t + (parts[k].grain ? 2 : 4), 0), inches = offs.reduce((t, s) => t + s.W * s.H, 0) + nf * W * H;
+    let cell = NEST.cell;
+    while ((ways * inches) / (cell * cell) / 8 > 48e6 && cell < 0.5) cell *= 2;
+    const table = new Table(parts.map((p) => ({ rings: ringsOf(p), w: p.w, h: p.h, turns: turns(p) })), [...offs, ...Array(nf).fill(fresh)].map((s) => ({ ...s, over: !!s.top })), { margin, spacing, cell });
+    const full = Array.from({ length: nf }, (_, i) => offs.length + i);
+    const attempt = (order, use) => {
+      const r = table.run(order, [...use, ...full]);
+      if (r.left.length) return null;
+      const used = r.sheets.map((list, i) => (list.length ? { ...(offs[i] || fresh), placed: list.map((q) => ({ part: parts[q.c.k], copy: q.c.copy, turn: q.turn, rot: q.turn % 2 === 1, w: q.w, h: q.h, sp: spacing, x: r6(q.x), y: r6(q.y) })) } : null)).filter(Boolean);
+      return { order, use, used: finish(used), cost: costOf(used) };
+    };
+    const keep = (t) => { if (t && (!best || t.cost < best.cost - 1e-6)) { best = t; return true; } return false; };
+    // First tries: biggest first by a few measures, on every offcut (smallest first), and starting from each offcut that could hold it all.
+    const by = (f) => todo.slice().sort((a, b) => f(parts[b.k]) - f(parts[a.k]) || area(parts[b.k]) - area(parts[a.k]) || a.k - b.k || a.copy - b.copy);
+    const orders = [by(area), by((p) => Math.max(p.w, p.h)), by((p) => Math.min(p.w, p.h)), by((p) => p.w + p.h)];
+    const all = offs.map((_, i) => i), solid = todo.reduce((t, c) => t + ringArea(parts[c.k]), 0);
+    const roomy = all.filter((i) => sheetArea(offs[i]) > solid).slice(0, 8);
+    for (const o of orders) { keep(attempt(o, all)); for (const i of roomy) if (table.work < effort / 2) keep(attempt(o, [i, ...all.filter((x) => x !== i)])); }
+    // The plain rectangle layout too: exact sizes can beat the grid when parts are cut to fill a sheet.
+    if (table.work < effort) { const old = layout(parts.map((p) => ({ ...p, gap: 0, qty: fits(p, fresh) ? p.qty : 0 })), W, H, spacing, margin, undefined, opts).sheets.map((s) => (s.top ? flipSheet(s) : s)); keep({ order: orders[0], use: all, used: old, cost: costOf(old) }); }
+    // Then leave out one offcut at a time, and shuffle: swap or move parts, or turn one, and keep what's no worse.
+    const rand = seeded(todo.length * 7919 + offs.length);
+    let cur = best, stale = 0;
+    for (let i = 0; cur && table.work < effort && stale < 60 + 12 * todo.length; i++) {
+      const order = cur.order.slice(), n = order.length, a = Math.floor(rand() * n), b = Math.floor(rand() * n), roll = rand();
+      let use = cur.use;
+      if (offs.length > 1 && (roll < 0.15 || n < 2)) {
+        const on = [...new Set(cur.used.map((s) => offs.findIndex((o) => o.offcut === s.offcut)).filter((x) => x >= 0))], x = rand() < 0.6 && on.length ? on[Math.floor(rand() * on.length)] : Math.floor(rand() * offs.length);
+        use = use.includes(x) ? use.filter((y) => y !== x) : rand() < 0.5 ? [x, ...use] : [...use, x];
+      } else if (roll < 0.35) { const ways = turns(parts[order[a].k])(fresh); order[a] = { ...order[a], turn: rand() < 0.3 ? undefined : ways[Math.floor(rand() * ways.length)] }; }
+      else if (roll < 0.7) { [order[a], order[b]] = [order[b], order[a]]; if (order[a].k === order[b].k && order[a].turn === order[b].turn) { stale++; continue; } }
+      else order.splice(b, 0, order.splice(a, 1)[0]);
+      const t = attempt(order, use);
+      stale++;
+      if (t && t.cost <= cur.cost + 1e-6) { if (t.cost < cur.cost - 1e-6) stale = 0; cur = t; keep(t); }
+    }
+  }
+  const plan = (best ? best.used : []).map((s) => ({ o: s.offcut || null, p: s.placed.map((c) => [c.part.label, c.copy, c.turn ?? (c.rot ? 1 : 0), r6(c.x), r6(c.y)]) }));
+  for (const c of alone) plan.push({ o: null, alone: true, p: [[parts[c.k].label, c.copy, 0, 0, 0]] });
+  // Made from the plan, so a saved plan gives the same sheets to the last digit.
+  return fromPlan(plan, parts, W, H, spacing, margin, opts);
+}
+export function fromPlan(plan, parts, W, H, spacing, margin = 0.5, opts = {}) {
+  const offs = offcutSheets(margin, opts), byLabel = new Map(parts.map((p) => [p.label, p])), warnings = [], inset = Math.max(0, margin - spacing / 2);
+  const sheets = plan.map((x) => {
+    const s = { ...(x.o ? offs.find((o) => o.offcut === x.o) || { W, H, offcut: x.o, cutouts: [] } : { W, H, cutouts: [], ...(opts.fresh || {}) }), placed: [] };
+    for (const [label, copy, turn, px, py] of x.p) {
+      const part = byLabel.get(label);
+      if (!part) continue;
+      if (x.alone) { const msg = putAlone(s, { part, copy, sp: spacing }, W, H); if (!warnings.includes(msg)) warnings.push(msg); continue; }
+      s.placed.push({ part, copy, turn, rot: turn % 2 === 1, w: turn % 2 ? part.h : part.w, h: turn % 2 ? part.w : part.h, sp: spacing, x: px, y: py });
+    }
+    if (s.placed.length) finishSheet(s, opts, inset, spacing);
+    return s;
+  }).filter((s) => s.placed.length);
+  for (const s of sheets) if (s.top) flipSheet(s);
+  return { sheets, W, H, spacing, warnings, plan, shapes: true };
+}
+const r6 = (n) => Math.round(n * 1e6) / 1e6;
+const sheetArea = (s) => s.W * s.H - (s.cutouts || []).reduce((t, c) => t + c[2] * c[3], 0);
+// The outlines a part is nested by: its outside cuts, any loose lines, or its box when it has neither.
+function ringsOf(p) {
+  const out = p.contours.filter((c) => (c.closed ? c.layer === 'CUT_OUTSIDE' : true) && c.pts.length > 1);
+  return out.some((c) => c.closed) ? out : [{ closed: true, pts: [[0, 0], [p.w, 0], [p.w, p.h], [0, p.h]] }];
+}
+const ringArea = (p) => { const a = ringsOf(p).filter((c) => c.closed).map((c) => Math.abs(c.pts.reduce((t, q, i) => { const r = c.pts[(i + 1) % c.pts.length]; return t + q[0] * r[1] - r[0] * q[1]; }, 0)) / 2); return Math.min(p.w * p.h, a.reduce((t, x) => t + x, 0)); };
+function costOf(sheets) {
+  let cost = 0;
+  for (const s of sheets) {
+    const back = s.remnant ? [s.remnant.area] : [...(s.keep || []).map((k) => k.w * k.h), ...(s.blanks || []).map((b) => b.size * b.size)];
+    cost += (s.offcut ? 0 : 1000) + (sheetArea(s) - back.reduce((t, x) => t + x, 0)) / 144 + NEST.load + NEST.piece * (back.length - (s.offcut ? 1 : 0));
+    cost += NEST.corner * (s.remnant ? s.remnant.outline.length : 4 * back.length) + 1e-4 * Math.max(...s.placed.map((c) => c.y + c.h));
+  }
+  return cost;
+}
+// A repeatable run of numbers from 0 to 1, so the same batch always gets the same layout.
+function seeded(a) { return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+
 // Turn a sheet's layout upside down (y -> H - y), in place but with new arrays and objects, so nothing it shared is
 // changed. Doing it twice gives back what it was. Parts aren't mirrored: only where their boxes sit.
 export function flipSheet(s) {
@@ -379,8 +510,9 @@ function split(s, r) {
     && (j < i || b.w * b.h > a.w * a.h + 1e-9)));
 }
 export function place(pt, c) {
-  // rotate 90° (x, y) -> (h - y, x) inside the part's box, then move to its spot on the sheet
-  const [px, py] = c.rot ? [c.part.h - pt[1], pt[0]] : pt;
+  // c.turn quarter turns counterclockwise inside the part's box (c.rot: one), then to its spot on the sheet
+  const { w, h } = c.part, [x, y] = pt, t = c.turn ?? (c.rot ? 1 : 0);
+  const [px, py] = t === 1 ? [h - y, x] : t === 2 ? [w - x, h - y] : t === 3 ? [y, w - x] : pt;
   return [c.x + px, c.y + py];
 }
 
@@ -443,7 +575,8 @@ export function toDxf(lay, title, notes = [], sheet = 0) {
     }
     for (const c of s.placed) {
       for (const k of c.part.contours) poly(k.pts.map((p) => { const [x, y] = place(p, c); return [ox + x, y]; }), k.closed, k.layer);
-      text('LABELS', ox + c.x + c.w / 2, c.y + c.h / 2, Math.max(0.12, Math.min(0.4, Math.min(c.w, c.h) / 6)), c.part.label);
+      const [lx, ly] = c.turn === undefined ? [c.x + c.w / 2, c.y + c.h / 2] : labelSpot(c);
+      text('LABELS', ox + lx, ly, Math.max(0.12, Math.min(0.4, Math.min(c.w, c.h) / 6)), c.part.label);
     }
     ox += W + 6;
   });
@@ -478,6 +611,19 @@ export function partSvg(g, size = 220) {
 // All sheets share one scale, so an offcut looks as small as it is. Trim cuts are dashed yellow, kept pieces hatched gray.
 // opts.pick: every part copy (and recut copy) is a tappable group, data-id "sheet:n" (n counts s.placed, then s.recut),
 // for the "Anything to recut?" page. Recut copies are drawn on a green tint; a recut sheet's done parts in gray.
+// Where a part's label goes on the sheet: the middle of its box, or for a shape with no material there (an L, a triangle)
+// the middle of its widest stretch nearby.
+export function labelSpot(c) {
+  const rings = ringsOf(c.part).filter((k) => k.closed).map((k) => k.pts.map((p) => place(p, c)));
+  let best = null;
+  for (const f of [0.5, 0.4, 0.6, 0.3, 0.7, 0.2, 0.8]) {
+    const y = c.y + c.h * f, xs = [];
+    for (const r of rings) r.forEach((p, i) => { const q = r[(i + 1) % r.length]; if ((p[1] <= y) !== (q[1] <= y)) xs.push(p[0] + ((y - p[1]) * (q[0] - p[0])) / (q[1] - p[1])); });
+    xs.sort((a, b) => a - b);
+    for (let i = 0; i + 1 < xs.length; i += 2) if (!best || xs[i + 1] - xs[i] > best.w * 1.35) best = { w: xs[i + 1] - xs[i], at: [(xs[i] + xs[i + 1]) / 2, y] };
+  }
+  return best ? best.at : [c.x + c.w / 2, c.y + c.h / 2];
+}
 export function layoutSvg(lay, width = 900, height = 620, opts = {}) {
   const s = Math.min(width / lay.W, height / lay.H), gap = 24;
   // Each sheet's column is at least as wide as its title, so a narrow offcut's title isn't covered by the next sheet.
@@ -518,11 +664,13 @@ export function layoutSvg(lay, width = 900, height = 620, opts = {}) {
       const byLayer = {};
       for (const k of c.part.contours) (byLayer[k.layer] = byLayer[k.layer] || []).push(pathD(k.pts, k.closed, tx));
       const box = `x="${sx(c.x)}" y="${sy(c.y + c.h)}" width="${(c.w * s).toFixed(1)}" height="${(c.h * s).toFixed(1)}"`;
-      if (opts.pick) out += `<g class="pk" data-id="${si}:${n}" data-label="${esc(c.part.label)}"><rect class="hit" ${box} fill="${c.recut ? 'rgba(39,174,96,.16)' : 'rgba(0,0,0,0)'}"/>`;
+      if (opts.pick) out += `<g class="pk" data-id="${si}:${n}" data-label="${esc(c.part.label)}"><path class="hit" d="${ringsOf(c.part).map((k) => pathD(k.pts, true, tx)).join('')}" fill="${c.recut ? 'rgba(39,174,96,.16)' : 'rgba(0,0,0,0)'}"/>`;
       else if (c.recut) out += `<rect ${box} fill="rgba(39,174,96,.16)"/>`;
       for (const [l, ds] of Object.entries(byLayer)) out += `<path d="${ds.join('')}" ${styleFor(l)} fill-rule="evenodd" vector-effect="non-scaling-stroke"/>`;
-      const fs = Math.max(7, Math.min(12, c.h * s / 4));
-      out += `<text x="${(ox + (c.x + c.w / 2) * s).toFixed(1)}" y="${(oy + (H - c.y - c.h / 2) * s + fs / 3).toFixed(1)}" text-anchor="middle" font-family="monospace" font-size="${fs.toFixed(1)}" fill="#0f1316">${esc(c.part.label)}${c.recut ? ' R' : ''}</text>`;
+      // The label runs along a tall, narrow part, and shrinks to fit a small one.
+      const words = `${esc(c.part.label)}${c.recut ? ' R' : ''}`, up = c.h > c.w * 1.3 && c.w * s < words.length * 7.2, along = (up ? c.h : c.w) * s, over = (up ? c.w : c.h) * s;
+      const fs = Math.max(4.5, Math.min(12, over / 1.6, along / (words.length * 0.62))), at = labelSpot(c), lx = ox + at[0] * s, ly = oy + (H - at[1]) * s;
+      out += `<text x="${lx.toFixed(1)}" y="${(ly + fs / 3).toFixed(1)}" text-anchor="middle" font-family="monospace" font-size="${fs.toFixed(1)}" fill="#0f1316"${up ? ` transform="rotate(-90 ${lx.toFixed(1)} ${ly.toFixed(1)})"` : ''}>${words}</text>`;
       if (opts.pick) out += '</g>';
     });
     ox += colW(sh, si) + gap;
