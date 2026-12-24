@@ -12,4 +12,8 @@ export const READY = {
     name: 'Slat for the Shapeoko 5 Pro 4×2 and 2×2', file: 'drawings/ready/shapeoko-5-pro-slat.svg', material: 'mdf', thickness: '0.75',
     also: [], source: 'Carbide 3D’s published drawing, CS-S5-MDF-REFERENCE, sheet 2.',
   },
+  'spoilboard-example': {
+    name: 'Example spoilboard, 12 × 12 in', file: 'drawings/ready/spoilboard-example.svg', material: 'mdf', thickness: '0.75',
+    also: [], source: 'Our own sample layout for cnc-spoilboard.html, not made for any one machine, so it isn’t on ready-to-order.html.',
+  },
 };

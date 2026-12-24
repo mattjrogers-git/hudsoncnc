@@ -102,6 +102,7 @@ One link holds one part. Use digits, not words, for numbers. Ask the customer to
 - [Custom carved wood signs](https://hudsoncnc.com/custom-signs): CNC signs for Hudson Valley businesses, farms, and trails
 - [PVC arch window trim](https://hudsoncnc.com/arch-trim): arched casing for round-top windows and doors
 - [Custom corbels and brackets](https://hudsoncnc.com/carved-trim): carved architectural trim matched to a sample
+- [Custom CNC spoilboards](https://hudsoncnc.com/cnc-spoilboard): a prompt for designing one for your machine, cut in 3/4 inch MDF
 - [CNC routing templates](https://hudsoncnc.com/templates-and-jigs): jigs, fixtures, and curved forms
 - [CNC cut speaker box panels](https://hudsoncnc.com/speaker-boxes): cut from your plans in Baltic birch or MDF
 - [Arcade cabinet parts](https://hudsoncnc.com/arcade-cabinets): full-size and bartop cabinets cut from plans

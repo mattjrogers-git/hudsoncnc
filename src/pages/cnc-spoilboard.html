@@ -1,0 +1,159 @@
+<!--title: Custom CNC Spoilboards: Design One With AI, We Cut It | Hudson Valley CNC-->
+<!--desc: Design a CNC spoilboard for your machine with Claude or ChatGPT. Copy the prompt, fill in your sizes, and get an instant price. We cut it in 3/4″ MDF and ship it.-->
+<!--current: shop-->
+
+<!--style-->
+.sb-ex { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(22px, 3.4vw, 48px); align-items: center; padding: clamp(20px, 3vw, 36px); border: 1px solid var(--rule-2); border-radius: 22px; background: #fff; }
+.sb-pic { display: grid; place-items: center; padding: 26px; border-radius: 16px; background: var(--paper); }
+.sb-pic img { width: 100%; height: auto; max-height: 420px; object-fit: contain; }
+.sb-ex .txt { display: grid; gap: 16px; align-content: start; }
+.sb-ex p { margin: 0; color: var(--ink-2); }
+.sb-ex dl { display: grid; grid-template-columns: 8.5em minmax(0, 1fr); gap: 8px 16px; margin: 0; padding: 16px 0; border-block: 1px solid var(--rule); }
+.sb-ex dt { font-weight: 600; } .sb-ex dd { margin: 0; color: var(--ink-2); }
+.sb-p { display: flex; flex-wrap: wrap; gap: 8px 26px; align-items: baseline; }
+.sb-p strong { font: 600 1.9rem/1 var(--f-sans); letter-spacing: -.03em; }
+.sb-p span { color: var(--ink-2); } .sb-p strong, .sb-p b { color: var(--ink); }
+.sb-acts { display: flex; flex-wrap: wrap; gap: 12px; }
+.sb-steps { counter-reset: sb; list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--ink); }
+.sb-steps li { counter-increment: sb; display: grid; grid-template-columns: 56px minmax(0, 1fr); gap: 4px 16px; padding: 22px 0; border-bottom: 1px solid var(--rule-2); }
+.sb-steps li::before { content: counter(sb, decimal-leading-zero); font: 500 .95rem/1.6 var(--f-mono); color: var(--accent); grid-row: 1 / span 2; }
+.sb-steps b { font-size: 1.15rem; letter-spacing: -0.01em; }
+.sb-steps span { color: var(--ink-2); line-height: 1.6; }
+.sb-prompt { background: #fff; border: 1px solid var(--rule-2); border-radius: 18px; overflow: hidden; }
+.sb-bar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; padding: 14px 20px; border-bottom: 1px solid var(--rule-2); }
+.sb-bar b { font-weight: 600; }
+.sb-prompt pre { margin: 0; padding: 20px; white-space: pre-wrap; overflow-wrap: anywhere; font: 400 1rem/1.6 var(--f-mono); color: var(--ink); }
+.sb-prompt pre:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sb-ph { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.sb-ph > div { display: grid; place-content: center; gap: 6px; min-height: 260px; padding: 24px; text-align: center; border: 2px dashed var(--accent); border-radius: 18px; background: #fff; }
+.sb-ph b { font-size: 1.15rem; } .sb-ph span { color: var(--ink-2); }
+@media (max-width: 860px) { .sb-ex { grid-template-columns: minmax(0, 1fr); } .sb-acts .btn { width: 100%; justify-content: center; } .sb-ph { grid-template-columns: minmax(0, 1fr); } .sb-ph > div { min-height: 160px; } }
+@media (max-width: 560px) { .sb-steps li { grid-template-columns: 36px minmax(0, 1fr); gap: 4px 10px; } .sb-bar .btn { width: 100%; justify-content: center; } .sb-prompt pre { padding: 16px; } }
+@media (max-width: 420px) { .sb-ex dl { grid-template-columns: minmax(0, 1fr); gap: 2px; } .sb-ex dd { margin-bottom: 8px; } }
+<!--/style-->
+
+<!--body-->
+<section class="page-hero">
+  <div class="wrap">
+    <div class="copy">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="./">Hudson Valley CNC</a><i>/</i><a href="cut-to-size.html">Cut to size</a><i>/</i><span>CNC spoilboards</span></nav>
+      <h1>Design your spoilboard in a chat. We’ll cut it.</h1>
+    </div>
+    <div class="side">
+      <p class="lede">Copy the prompt below into Claude or ChatGPT, fill in your machine’s measurements, and it draws a spoilboard with your bolt holes and your clamp grid. Upload the file for an instant price. We cut it in 3/4″ MDF and ship it to you.</p>
+      <div class="actions"><a class="btn" href="#prompt">Copy the prompt <span class="arr">→</span></a><a class="btn light" href="custom-cut.html">I have a drawing</a></div>
+    </div>
+  </div>
+</section>
+
+<section class="sec" style="padding-top:0" id="example"><div class="wrap">
+  <article class="sb-ex rv" data-item="spoilboard-example">
+    <div class="sb-pic"><img src="drawings/ready/spoilboard-example.svg" width="305" height="305" alt="Drawing of a 12 by 12 inch spoilboard with 25 holes on a 2 inch grid and a counterbored bolt hole in each corner"></div>
+    <div class="txt">
+      <h2>What one looks like, and what it costs</h2>
+      <p>This is a sample layout, not a fit for any one machine. Yours is priced the same way, from your own drawing.</p>
+      <dl><dt>Size</dt><dd>12″ × 12″, 3/4″ (18 mm) MDF</dd><dt>Clamp grid</dt><dd>25 holes, 3/8″, every 2″, for threaded inserts</dd><dt>Bolt holes</dt><dd>4, one in each corner, counterbored so the bolt heads sit below the surface</dd></dl>
+      <p class="sb-p"><span><strong data-price data-q="1">$37.04</strong> for one</span><span><b data-price data-q="5">$34.40</b> each for 5</span></p>
+      <div class="sb-acts"><a class="btn" href="custom-cut.html?item=spoilboard-example">Open it in the price tool <span class="arr">→</span></a></div>
+      <p>Before tax and shipping, plus <span data-setup>$15.00</span> setup once per order.</p>
+    </div>
+  </article>
+</div></section>
+
+<section class="sec paper" id="prompt"><div class="wrap">
+  <div class="sec-head rv"><div><span class="eyebrow">Copy and paste</span><h2>The spoilboard prompt</h2></div><p class="lede">Fill in the brackets first. Measure your machine or use its maker’s drawing, because AI tools will guess at a bolt pattern they don’t know.</p></div>
+  <div class="sb-prompt">
+    <div class="sb-bar"><b>Prompt for Claude, ChatGPT, or another AI tool</b><button class="btn" type="button" id="sb-copy">Copy the prompt</button></div>
+    <pre id="sb-text" tabindex="0" aria-label="Spoilboard prompt to copy">Design a spoilboard for my CNC router, and give me the cut file as an SVG I can download.
+
+MY MACHINE
+- Make and model: [ ]
+- Spoilboard size: [width x length]
+- Material: 3/4 inch MDF
+- Bolt holes: [where each one goes, measured from the lower left corner]
+- Bolts: [size, and how wide and tall the heads are]
+
+CLAMP GRID
+- Spacing: [2 inches]
+- Hole size: [the drill size listed for your threaded inserts]
+- Keep the grid holes at least 1/2 inch from the bolt holes.
+
+RULES FOR THE FILE
+- Draw it at full size, with the units set to inches or millimeters.
+- Put the outline and every hole that goes all the way through in a group with the id CUT.
+- If the bolt heads need to sit below the surface, draw those recesses as circles in a group named for the depth, like POCKET_0.375in. Leave at least 1/4 inch of MDF under each one.
+- Every shape is one closed path, drawn once. No text, dimensions, or shading.
+- Keep holes at least 1/4 inch from the edge, and no smaller than 1/8 inch.
+
+If I left out a measurement, ask me for it. Don't guess my machine's bolt pattern. When the file is ready, list the board size, how many holes there are of each size, the pocket depth, and anything you assumed, so I can check it against my machine.
+
+If you have the Hudson Valley CNC connector, read its drawing rules first, then price the board in 3/4 inch MDF.</pre>
+  </div>
+</div></section>
+
+<section class="sec" id="how"><div class="wrap">
+  <div class="sec-head rv"><div><span class="eyebrow">How it works</span><h2>From chat to your machine</h2></div></div>
+  <ol class="sb-steps rv">
+    <li><b>Check the drawing against your machine.</b><span>Compare the board size, bolt holes, and hole count with your own measurements.</span></li>
+    <li><b>Upload the SVG or DXF.</b><span>The <a href="custom-cut.html">price tool</a> shows the size, which holes go through, and how deep the pockets are. With <a href="designed-with-ai.html#connector">our connector</a>, Claude can price it in the chat and give you a link to the order.</span></li>
+    <li><b>Order it.</b><span>We look the file over, cut it in the next weekly batch, 7–10 days after you order, and ship it. You can also pick it up in New Paltz.</span></li>
+  </ol>
+</div></section>
+
+<!--PHOTOS: these three boxes are placeholders. Replace them with real photos, or delete this section, before this page goes live.-->
+<section class="sec paper" id="photos"><div class="wrap">
+  <div class="sec-head rv"><div><span class="eyebrow">In the shop</span><h2>From our router to a customer’s</h2></div></div>
+  <div class="sb-ph">
+    <div><b>Photo 1 goes here</b><span>A spoilboard being cut</span></div>
+    <div><b>Photo 2 goes here</b><span>The finished board, close up on the counterbores</span></div>
+    <div><b>Photo 3 goes here</b><span>Bolted down on the customer’s machine</span></div>
+  </div>
+</div></section>
+<!--/PHOTOS-->
+
+<section class="sec" id="faq"><div class="wrap">
+  <div class="sec-head rv"><div><span class="eyebrow">Questions</span><h2>Spoilboard FAQ</h2></div></div>
+  <div class="qa rv">
+    <details open><summary>Will it fit my machine?</summary><div><p>It’s cut to your drawing, so it fits if the drawing matches your machine. We check that the file can be cut, but we don’t have your machine to check it against. Measure the bolt holes before you order.</p></div></details>
+    <details><summary>How big can it be?</summary><div><p>Up to 48″ × 96″ in one piece. The price tool shows the shipping to your ZIP code, and tells you if a board is too big to ship.</p></div></details>
+    <details><summary>Do the threaded inserts come with it?</summary><div><p>No. You get the MDF board with the holes cut. Buy the inserts first, and use the hole size their maker lists.</p></div></details>
+    <details><summary>Can I get a spare?</summary><div><p>Yes. Set the quantity in the price tool. The setup charge is once per order, so a spare costs less than ordering again later.</p></div></details>
+    <details><summary>I don’t use AI. Can I still order one?</summary><div><p>Yes. Upload an SVG or DXF from any drawing program, or <a href="contact.html">send us a sketch</a> with the measurements and we’ll quote it.</p></div></details>
+  </div>
+  <p class="rv" style="margin-top:24px">Related: <a class="link" href="designed-with-ai.html">Drawing rules for any AI design <span>→</span></a> · <a class="link" href="ready-to-order.html">Ready-to-order parts <span>→</span></a> · <a class="link" href="mdf-cutting.html">MDF cut to size <span>→</span></a></p>
+</div></section>
+
+<section class="band" id="start" data-carve="band">
+  <canvas aria-hidden="true"></canvas>
+  <span class="hint">Carve the panel</span>
+  <div class="wrap">
+    <h2>Drawing ready? Get a price.</h2>
+    <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center"><a class="btn" href="custom-cut.html">Get an instant price <span class="arr">→</span></a><span class="phone">845-384-2994</span></div>
+  </div>
+</section>
+<!--/body-->
+
+<!--scripts-->
+<script type="module">
+const text = document.getElementById('sb-text'), btn = document.getElementById('sb-copy');
+btn.addEventListener('click', async () => {
+  try { await navigator.clipboard.writeText(text.textContent); btn.textContent = 'Copied'; }
+  catch { const r = document.createRange(); r.selectNodeContents(text); const s = getSelection(); s.removeAllRanges(); s.addRange(r); btn.textContent = 'Selected: press copy'; }
+  setTimeout(() => { btn.textContent = 'Copy the prompt'; }, 2400);
+});
+// The example's price comes from the live price tool; the one in the page is only there until this runs.
+try {
+  const { SHOP, priceCart, fetchSettings } = await import('./shop/pricing.js'), { parseDrawing, measureItem, measure, withCarve } = await import('./shop/drawing.js'), { READY } = await import('./shop/ready.js');
+  if (await fetchSettings()) {
+    const card = document.querySelector('[data-item]'), r = READY[card.dataset.item], name = r.file.split('/').pop(), money = (n) => '$' + n.toFixed(2);
+    const d = parseDrawing(await (await fetch(r.file)).text(), name), ops = measure(d, 'auto', { rev: 2 }).fileOps;
+    for (const el of card.querySelectorAll('[data-price]')) {
+      const it = { kind: 'file', fileName: name, units: 'auto', rev: 2, ops, material: r.material, thickness: r.thickness, process: 'router', edge: 'cut', qty: +el.dataset.q }, m = measureItem(d, it);
+      const cart = priceCart([{ ...it, width: m.width, height: m.height, cutLength: m.cutLength, pierces: m.pierces, insideRadius: m.insideRadius, groups: withCarve(m, ops) }]);
+      if (!cart.errors.length && cart.lines[0]) el.textContent = money(cart.lines[0].unit);
+    }
+    document.querySelectorAll('[data-setup]').forEach((el) => { el.textContent = money(SHOP.fileSetup); });
+  }
+} catch { /* keep the printed prices */ }
+</script>
+<!--/scripts-->

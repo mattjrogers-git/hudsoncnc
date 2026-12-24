@@ -9,6 +9,10 @@ GRID, HOLE, COLS, ROWS = 96, 20.0, 9, 6
 # Shapeoko 5 Pro slat for the 4x2 and 2x2: Carbide 3D's published drawing, https://my.carbide3d.com/pdf/CS-S5-MDF-REFERENCE.pdf, sheet 2.
 S5 = dict(l=635.0, w=75.0, xs=(25.4, 317.5, 609.6), y=37.5, through=6.6, bore=11.0, bore_deep=10)
 
+# Example spoilboard for the starter project page (src/pages/cnc-spoilboard.html), in inches turned to mm. Our own drawing, not made for
+# any one machine: 12 x 12, 25 holes on a 2 inch grid for threaded inserts, and a counterbored bolt hole in each corner.
+SB = dict(size=12, grid=(2, 4, 6, 8, 10), hole=.375, bolt=.28, head=.5, corner=.75, deep='9.5')
+
 def svg(name, w, h, cuts, pockets):
     g = lambda i, items: f'<g id="{i}" fill="none" stroke="#000" stroke-width="1.6">' + ''.join(items) + '</g>'
     layers = [g('CUT', cuts)] + [g(f'POCKET_{d}mm', items) for d, items in pockets.items()]
@@ -22,3 +26,7 @@ w, h = COLS * GRID, ROWS * GRID
 svg('bench-dog-board', w, h, [rect(w, h)] + [circ(GRID * (c + .5), GRID * (r + .5), HOLE) for r in range(ROWS) for c in range(COLS)], {})
 svg('shapeoko-5-pro-slat', S5['l'], S5['w'], [rect(S5['l'], S5['w'])] + [circ(x, S5['y'], S5['through']) for x in S5['xs']],
     {S5['bore_deep']: [circ(x, S5['y'], S5['bore']) for x in S5['xs']]})
+mm = lambda v: round(v * 25.4, 3)
+corners = [(x, y) for y in (SB['corner'], SB['size'] - SB['corner']) for x in (SB['corner'], SB['size'] - SB['corner'])]
+svg('spoilboard-example', mm(SB['size']), mm(SB['size']), [rect(mm(SB['size']), mm(SB['size']))] + [circ(mm(x), mm(y), mm(SB['hole'])) for y in SB['grid'] for x in SB['grid']]
+    + [circ(mm(x), mm(y), mm(SB['bolt'])) for x, y in corners], {SB['deep']: [circ(mm(x), mm(y), mm(SB['head'])) for x, y in corners]})
