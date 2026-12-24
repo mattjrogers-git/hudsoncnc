@@ -123,6 +123,25 @@ export class Table {
     }
     return r;
   }
+  // Two of a shape nested as one block, one of them turned over end for end (or not): the pair with the smallest box, when
+  // it's clearly smaller than two boxes. Triangles, tapers and L shapes go down in pairs this way. Returns a shape for the
+  // table, with of: [{ k, turn, x, y, w, h }], or null.
+  pairOf(k) {
+    const a = this.pose(k, 0, false), { w, h, rings, turns } = this.shapes[k], c = this.cell;
+    let best = null;
+    for (const t of [2, 0]) {
+      const b = this.pose(k, t, false), off = this.off(a, b), see = (dx, dy) => {
+        const W = Math.max(w, dx * c + w) - Math.min(0, dx * c), H = Math.max(h, dy * c + h) - Math.min(0, dy * c), area = W * H;
+        if (!best || area < best.area - 1e-6) best = { t, dx, dy, W, H, area };
+      };
+      for (let r = 0; r < off.length; r += 3) { see(off[r + 1] - 1, off[r]); see(off[r + 2], off[r]); }
+      see(0, off[off.length - 3] + 1);
+    }
+    if (!best || best.area > 1.8 * w * h) return null;
+    const { t, dx, dy, W, H } = best, x0 = Math.max(0, -dx * c), y0 = Math.max(0, -dy * c), x1 = x0 + dx * c, y1 = y0 + dy * c;
+    const move = (rs, x, y) => rs.map((r) => ({ closed: r.closed, pts: r.pts.map((q) => [q[0] + x, q[1] + y]) }));
+    return { rings: [...move(rings, x0, y0), ...move(turned(rings, w, h, t, false), x1, y1)], w: W, h: H, turns, of: [{ k, turn: 0, x: x0, y: y0, w, h }, { k, turn: t, x: x1, y: y1, w, h }] };
+  }
   board(state, si, p) {
     let b = state[si].boards.get(p.id);
     if (b) return b;
@@ -176,7 +195,7 @@ export class Table {
   }
   // order: [{ k, ... }], the copies to lay out; tries: the sheet numbers to use, in order (the first with room takes the
   // part). Returns { sheets: per sheet [{ c, p, x, y }], left: the copies with no room }.
-  run(order, tries) {
+  run(order, tries, lean = 1) {
     const state = this.sheets.map(() => ({ boards: new Map(), placed: [] })), left = [];
     for (const c of order) {
       let hit = null;
@@ -185,13 +204,22 @@ export class Table {
           if (c.turn !== undefined && p.turn !== c.turn && this.waysOn(c.k, si).some((q) => q.turn === c.turn)) continue;
           const at = this.spot(state, si, p);
           if (!at) continue;
-          const top = at.Y * this.cell + p.h;
+          const top = at.Y * this.cell + lean * p.h;
           if (!hit || top < hit.top - 1e-6 || (top < hit.top + 1e-6 && at.X < hit.X)) hit = { ...at, top, p, si };
         }
         if (hit) break;
       }
       if (hit) state[hit.si].placed.push({ c, p: hit.p, X: hit.X, Y: hit.Y }); else left.push(c);
     }
-    return { left, sheets: state.map((s) => s.placed.map(({ c, p, X, Y }) => ({ c, turn: p.turn, w: p.w, h: p.h, x: this.margin + X * this.cell, y: this.margin + Y * this.cell }))) };
+    return { left, sheets: state.map((s, si) => s.placed.flatMap(({ c, p, X, Y }) => {
+      const x = this.margin + X * this.cell, y = this.margin + Y * this.cell, of = this.shapes[p.k].of;
+      if (!of) return [{ c, n: 0, turn: p.turn, w: p.w, h: p.h, x, y }];
+      // A pair: each part's own box, turned with the pair (and upside down with a sheet worked that way).
+      const { w: W, h: H } = this.shapes[p.k];
+      return of.map((q, n) => {
+        const odd = p.turn % 2, w = odd ? q.h : q.w, h = odd ? q.w : q.h, [bx, by] = [[q.x, q.y], [H - q.y - q.h, q.x], [W - q.x - q.w, H - q.y - q.h], [q.y, W - q.x - q.w]][p.turn];
+        return { c, n, turn: (q.turn + p.turn) % 4, w: q.turn % 2 ? h : w, h: q.turn % 2 ? w : h, x: x + bx, y: y + (this.sheets[si].over ? p.h - by - h : by) };
+      });
+    })) };
   }
 }

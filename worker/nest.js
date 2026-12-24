@@ -181,13 +181,15 @@ function putAlone(s, c, W, H) {
 // What VCarve's nesting does, so the shop doesn't have to nest again: parts fit together by their true outlines, `spacing`
 // apart, turned by quarter turns unless their grain matters (part.grain: long side with the grain). Many layouts are
 // tried and the cheapest is kept: the fewest new sheets first, because offcuts are used up before new material, then the
-// lowest of the material used (what goes on the machine less what comes back) plus NEST.load for each sheet to load,
-// NEST.piece for each offcut left on the rack, and NEST.corner for each corner of a leftover's edge, all in square feet.
+// lowest total, in square feet, of the material used (what goes on the machine less what comes back), NEST.load for each
+// sheet to load, NEST.piece for each offcut left on the rack, and NEST.corner for each corner of a leftover's edge. A big
+// leftover is worth more by the foot than a small one (NEST.big), so one sheet is filled before the next is started, and
+// small offcuts are used up before big ones are broken into.
 // parts and opts are as for layout() (gap isn't used). It gives the same answer every time for the same parts and offcuts.
 // opts.effort: how much searching to do (NEST.effort: a second or two for a usual batch).
 // lay.plan is the layout as plain data, for a lock or the cache: [{ o: offcut id or null, alone, p: [[label, copy, turn, x, y]] }],
 // measured the way each sheet is worked. fromPlan() makes the same sheets from it.
-export const NEST = { v: 2, cell: 1 / 16, load: 1.5, piece: 0.75, corner: 0.04, effort: 3e8 };
+export const NEST = { v: 2, cell: 1 / 16, load: 1.5, piece: 2, corner: 0.04, big: 0.02, effort: 4e8 };
 export function nest(parts, W, H, spacing, margin = 0.5, opts = {}) {
   const effort = opts.effort || NEST.effort, copies = [];
   parts.forEach((p, k) => { for (let c = 0; c < p.qty; c++) copies.push({ k, copy: c + 1 }); });
@@ -202,42 +204,69 @@ export function nest(parts, W, H, spacing, margin = 0.5, opts = {}) {
     const nf = Math.min(todo.length, Math.ceil((2.5 * total) / ((W - 2 * margin) * (H - 2 * margin))) + 1);
     // A 1/16" grid for the usual batch. A very big one gets a coarser grid, so its tables (a bit per grid spot, for every
     // part, turn and sheet) stay small enough for a Worker.
-    const ways = [...new Set(todo.map((c) => c.k))].reduce((t, k) => t + (parts[k].grain ? 2 : 4), 0), inches = offs.reduce((t, s) => t + s.W * s.H, 0) + nf * W * H;
+    const ways = [...new Set(todo.map((c) => c.k))].reduce((t, k) => t + (parts[k].grain ? 2 : 4) * (parts[k].qty > 1 ? 2 : 1), 0), inches = offs.reduce((t, s) => t + s.W * s.H, 0) + nf * W * H;
     let cell = NEST.cell;
     while ((ways * inches) / (cell * cell) / 8 > 48e6 && cell < 0.5) cell *= 2;
     const table = new Table(parts.map((p) => ({ rings: ringsOf(p), w: p.w, h: p.h, turns: turns(p) })), [...offs, ...Array(nf).fill(fresh)].map((s) => ({ ...s, over: !!s.top })), { margin, spacing, cell });
     const full = Array.from({ length: nf }, (_, i) => offs.length + i);
-    const attempt = (order, use) => {
-      const r = table.run(order, [...use, ...full]);
+    const attempt = (order, use, lean = 1) => {
+      const r = table.run(order, [...use, ...full], lean);
       if (r.left.length) return null;
-      const used = r.sheets.map((list, i) => (list.length ? { ...(offs[i] || fresh), placed: list.map((q) => ({ part: parts[q.c.k], copy: q.c.copy, turn: q.turn, rot: q.turn % 2 === 1, w: q.w, h: q.h, sp: spacing, x: r6(q.x), y: r6(q.y) })) } : null)).filter(Boolean);
-      return { order, use, used: finish(used), cost: costOf(used) };
+      const used = r.sheets.map((list, i) => (list.length ? { ...(offs[i] || fresh), placed: list.map((q) => ({ part: parts[q.c.of ?? q.c.k], copy: q.n ? q.c.other : q.c.copy, turn: q.turn, rot: q.turn % 2 === 1, w: q.w, h: q.h, sp: spacing, x: r6(q.x), y: r6(q.y) })) } : null)).filter(Boolean);
+      return { order, use, lean, used: finish(used), cost: costOf(used) };
     };
     const keep = (t) => { if (t && (!best || t.cost < best.cost - 1e-6)) { best = t; return true; } return false; };
-    // First tries: biggest first by a few measures, on every offcut (smallest first), and starting from each offcut that could hold it all.
-    const by = (f) => todo.slice().sort((a, b) => f(parts[b.k]) - f(parts[a.k]) || area(parts[b.k]) - area(parts[a.k]) || a.k - b.k || a.copy - b.copy);
-    const orders = [by(area), by((p) => Math.max(p.w, p.h)), by((p) => Math.min(p.w, p.h)), by((p) => p.w + p.h)];
+    // Parts that nest well with a copy of themselves can go down two at a time: { k: the pair, of: the part, copy, other }.
+    const paired = new Map();
+    for (const k of new Set(todo.map((c) => c.k))) if (parts[k].qty > 1) { const p = table.pairOf(k); if (p) { paired.set(k, table.shapes.length); table.shapes.push(p); } }
+    const couple = (list) => {
+      const out = [], one = new Map();
+      for (const c of list) {
+        if (!paired.has(c.k)) out.push(c);
+        else if (one.has(c.k)) { const i = one.get(c.k); out[i] = { k: paired.get(c.k), of: c.k, copy: out[i].copy, other: c.copy }; one.delete(c.k); } else { one.set(c.k, out.length); out.push(c); }
+      }
+      return out;
+    };
+    // First tries: biggest first by a few measures, on every offcut (smallest first), and starting from each offcut that
+    // could hold it all; with pairs and without; by lowest top edge and by lowest spot.
+    const box = (c) => table.shapes[c.k];
+    const sorted = (list, f) => list.slice().sort((a, b) => f(box(b)) - f(box(a)) || area(box(b)) - area(box(a)) || a.k - b.k || a.copy - b.copy);
+    const by = [area, (p) => Math.max(p.w, p.h), (p) => Math.min(p.w, p.h), (p) => p.w + p.h];
+    const lists = paired.size ? [couple(todo), todo] : [todo];
     const all = offs.map((_, i) => i), solid = todo.reduce((t, c) => t + ringArea(parts[c.k]), 0);
     const roomy = all.filter((i) => sheetArea(offs[i]) > solid).slice(0, 8);
-    for (const o of orders) { keep(attempt(o, all)); for (const i of roomy) if (table.work < effort / 2) keep(attempt(o, [i, ...all.filter((x) => x !== i)])); }
+    const pool = [], enter = (t) => { if (!t) return; keep(t); pool.push(t); };
+    for (const list of lists) for (const f of by) for (const lean of [1, 0.4]) if (table.work < effort / 3 || !best) enter(attempt(sorted(list, f), all, lean));
+    for (const i of roomy) for (const list of lists) if (table.work < effort / 2) enter(attempt(sorted(list, area), [i, ...all.filter((x) => x !== i)]));
     // The plain rectangle layout too: exact sizes can beat the grid when parts are cut to fill a sheet.
-    if (table.work < effort) { const old = layout(parts.map((p) => ({ ...p, gap: 0, qty: fits(p, fresh) ? p.qty : 0 })), W, H, spacing, margin, undefined, opts).sheets.map((s) => (s.top ? flipSheet(s) : s)); keep({ order: orders[0], use: all, used: old, cost: costOf(old) }); }
-    // Then leave out one offcut at a time, and shuffle: swap or move parts, or turn one, and keep what's no worse.
-    const rand = seeded(todo.length * 7919 + offs.length);
-    let cur = best, stale = 0;
-    for (let i = 0; cur && table.work < effort && stale < 60 + 12 * todo.length; i++) {
-      const order = cur.order.slice(), n = order.length, a = Math.floor(rand() * n), b = Math.floor(rand() * n), roll = rand();
-      let use = cur.use;
-      if (offs.length > 1 && (roll < 0.15 || n < 2)) {
-        const on = [...new Set(cur.used.map((s) => offs.findIndex((o) => o.offcut === s.offcut)).filter((x) => x >= 0))], x = rand() < 0.6 && on.length ? on[Math.floor(rand() * on.length)] : Math.floor(rand() * offs.length);
-        use = use.includes(x) ? use.filter((y) => y !== x) : rand() < 0.5 ? [x, ...use] : [...use, x];
-      } else if (roll < 0.35) { const ways = turns(parts[order[a].k])(fresh); order[a] = { ...order[a], turn: rand() < 0.3 ? undefined : ways[Math.floor(rand() * ways.length)] }; }
-      else if (roll < 0.7) { [order[a], order[b]] = [order[b], order[a]]; if (order[a].k === order[b].k && order[a].turn === order[b].turn) { stale++; continue; } }
-      else order.splice(b, 0, order.splice(a, 1)[0]);
-      const t = attempt(order, use);
-      stale++;
-      if (t && t.cost <= cur.cost + 1e-6) { if (t.cost < cur.cost - 1e-6) stale = 0; cur = t; keep(t); }
-    }
+    { const old = layout(parts.map((p) => ({ ...p, gap: 0, qty: fits(p, fresh) ? p.qty : 0 })), W, H, spacing, margin, undefined, opts).sheets.map((s) => (s.top ? flipSheet(s) : s)); keep({ order: sorted(todo, area), use: all, lean: 1, used: old, cost: costOf(old) }); }
+    // Then shuffle, from the three best starts in turn: leave out or bring in an offcut, swap or move parts, turn one, pair
+    // or part two, or change the lean, and keep what's no worse.
+    pool.sort((a, b) => a.cost - b.cost);
+    const starts = pool.slice(0, 3), rand = seeded(todo.length * 7919 + offs.length), begun = table.work, share = Math.max(0, effort - begun) / (starts.length + 1);
+    if (!starts.length && best) starts.push(best);
+    const climb = (cur, until) => {
+      for (let stale = 0; table.work < until && stale < 80 + 20 * todo.length;) {
+        const order = cur.order.slice(), n = order.length, a = Math.floor(rand() * n), b = Math.floor(rand() * n), roll = rand();
+        let { use, lean } = cur;
+        stale++;
+        if (offs.length > 1 && (roll < 0.12 || n < 2)) {
+          const on = [...new Set(cur.used.map((s) => offs.findIndex((o) => o.offcut === s.offcut)).filter((x) => x >= 0))], x = rand() < 0.6 && on.length ? on[Math.floor(rand() * on.length)] : Math.floor(rand() * offs.length);
+          use = use.includes(x) ? use.filter((y) => y !== x) : rand() < 0.5 ? [x, ...use] : [...use, x];
+        } else if (roll < 0.3) { const ways = turns(parts[order[a].of ?? order[a].k])(fresh); order[a] = { ...order[a], turn: rand() < 0.3 ? undefined : ways[Math.floor(rand() * ways.length)] }; }
+        else if (roll < 0.36) lean = [1, 0.7, 0.4, 0.2][Math.floor(rand() * 4)];
+        else if (roll < 0.46 && paired.size) {
+          const c = order[a];
+          if (c.of !== undefined) order.splice(a, 1, { k: c.of, copy: c.copy }, { k: c.of, copy: c.other });
+          else { const j = paired.has(c.k) ? order.findIndex((q, i) => i !== a && q.k === c.k) : -1; if (j < 0) continue; const q = order[j]; order[a] = { k: paired.get(c.k), of: c.k, copy: c.copy, other: q.copy }; order.splice(j, 1); }
+        } else if (roll < 0.75) { if (order[a].k === order[b].k && order[a].turn === order[b].turn) continue; [order[a], order[b]] = [order[b], order[a]]; } else order.splice(b, 0, order.splice(a, 1)[0]);
+        const t = attempt(order, use, lean);
+        if (t && t.cost <= cur.cost + 1e-6) { if (t.cost < cur.cost - 1e-6) stale = 0; cur = t; keep(t); }
+      }
+      return cur;
+    };
+    const ends = starts.map((t, i) => climb(t, begun + share * (i + 1)));
+    if (ends.length) climb(ends.reduce((m, t) => (t.cost < m.cost ? t : m)), effort);
   }
   const plan = (best ? best.used : []).map((s) => ({ o: s.offcut || null, p: s.placed.map((c) => [c.part.label, c.copy, c.turn ?? (c.rot ? 1 : 0), r6(c.x), r6(c.y)]) }));
   for (const c of alone) plan.push({ o: null, alone: true, p: [[parts[c.k].label, c.copy, 0, 0, 0]] });
@@ -272,7 +301,8 @@ function costOf(sheets) {
   let cost = 0;
   for (const s of sheets) {
     const back = s.remnant ? [s.remnant.area] : [...(s.keep || []).map((k) => k.w * k.h), ...(s.blanks || []).map((b) => b.size * b.size)];
-    cost += (s.offcut ? 0 : 1000) + (sheetArea(s) - back.reduce((t, x) => t + x, 0)) / 144 + NEST.load + NEST.piece * (back.length - (s.offcut ? 1 : 0));
+    const worth = (a) => a / 144 + NEST.big * (a / 144) ** 2;
+    cost += (s.offcut ? 0 : 1000) + worth(sheetArea(s)) - back.reduce((t, x) => t + worth(x), 0) + NEST.load + NEST.piece * (back.length - (s.offcut ? 1 : 0));
     cost += NEST.corner * (s.remnant ? s.remnant.outline.length : 4 * back.length) + 1e-4 * Math.max(...s.placed.map((c) => c.y + c.h));
   }
   return cost;
