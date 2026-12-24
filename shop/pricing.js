@@ -130,7 +130,7 @@ export const MATERIALS = {
     },
   },
   'baltic-birch': {
-    name: 'Clear face Baltic birch plywood', short: 'Baltic birch', group: 'Wood', lead: 'stock',
+    name: 'Baltic birch plywood', short: 'Baltic birch', group: 'Wood', lead: 'stock',
     router: { ipm: 400, passes: [[0.5, 2], [1, 3]] },
     blurb: 'The top grade: void-free, many-ply birch with clean faces. Strong and flat, and it takes engraving and paint well.',
     edges: ['cut', 'sanded'], tones: ['#ecd7b4', '#d9bd8f'],
@@ -153,7 +153,7 @@ export const MATERIALS = {
   'baltic-birch-utility': {
     name: 'Utility Baltic birch plywood', short: 'Utility birch', group: 'Wood', lead: 'stock',
     router: { ipm: 400, passes: [[0.5, 2], [1, 3]] },
-    blurb: 'Same many-ply birch build as clear face, with small knots and patches on the faces. Sound and strong, and it costs less. Not finish sanded. Router-cut only.',
+    blurb: 'Same many-ply birch build as our regular Baltic birch, with small knots and patches on the faces. Sound and strong, and it costs less. Not finish sanded. Router-cut only.',
     edges: ['cut', 'sanded'], tones: ['#e6cfa6', '#cdb083'],
     thicknesses: {
       // Matt 2026-12-08: 30 sheets on hand, 5x5, true 12.3 mm because it isn't finish sanded. $45 a 5x5 sheet (Matt, Nov 2026).

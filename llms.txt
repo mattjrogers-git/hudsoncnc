@@ -41,7 +41,7 @@ THICKNESS (nominal size, with the actual thickness in parentheses)
 - Clear cast acrylic: 1/8″ (3 mm, 0.118″); 1/4″ (5.5 mm, 0.217″); 1/2″ (12 mm, 0.472″); 1″ (24 mm, 0.945″)
 - Black acrylic: 3/16″ (4.5 mm, 0.177″)
 - White acrylic: 1/8″ (3 mm, 0.118″)
-- Clear face Baltic birch plywood: 1/8″ (3 mm, 0.118″); 6 mm (0.236″); 1/4″ (6.35 mm, 0.25″); 3/8″ (9 mm, 0.354″); 1/2″ (12 mm, 0.472″); 3/4″ (18 mm, 0.709″); 1″ (24 mm, 0.945″)
+- Baltic birch plywood: 1/8″ (3 mm, 0.118″); 6 mm (0.236″); 1/4″ (6.35 mm, 0.25″); 3/8″ (9 mm, 0.354″); 1/2″ (12 mm, 0.472″); 3/4″ (18 mm, 0.709″); 1″ (24 mm, 0.945″)
 - Utility Baltic birch plywood: 1/2″ (12.3 mm, 0.484″)
 - ACX plywood: 3/4″ (17.9 mm, 0.703″)
 - Italian poplar plywood: 1/2″ (12 mm, 0.472″)
@@ -88,7 +88,7 @@ One link holds one part. Use digits, not words, for numbers. Ask the customer to
 
 ## Materials
 
-- [Baltic birch cut to size](https://hudsoncnc.com/baltic-birch-cut-to-size): clear face and utility grade, 3–24 mm, CNC or laser
+- [Baltic birch cut to size](https://hudsoncnc.com/baltic-birch-cut-to-size): regular and utility grade, 3–24 mm, CNC or laser
 - [CNC plywood cutting](https://hudsoncnc.com/plywood-cutting): Baltic birch, Italian poplar, ACX, and hardwood plywood compared
 - [MDF cut to size](https://hudsoncnc.com/mdf-cutting): painted parts, scenery, and templates
 - [Acrylic cut to size](https://hudsoncnc.com/acrylic-cutting): router cut now, laser cut again from February 1, 2027; clear, black, and white, polished edges

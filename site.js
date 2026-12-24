@@ -531,7 +531,7 @@
   if (spBtns.length && window.HTMLDialogElement) {
     var SPECIAL = [
       ['Plywood', [
-        ['Baltic birch', '1/8″ to 1″, in 5′ × 5′, 4′ × 8′, and 5′ × 10′ sheets. Clear face, prefinished, film-faced, and fire-rated.'],
+        ['Baltic birch', '1/8″ to 1″, in 5′ × 5′, 4′ × 8′, and 5′ × 10′ sheets. Prefinished, film-faced, and fire-rated too.'],
         ['Hardwood veneer plywood', 'Walnut, white and red oak (plain, rift, and quartered), maple, cherry, ash, sapele, teak, anigre, and birch. Veneer, MDF, or particleboard core, raw or prefinished, 1/8″ to 1″.'],
         ['Other plywood', 'Poplar, lauan, meranti, maple apple ply, FSC-certified panels, fir AC and AB, marine fir, MDO sign plywood, pressure-treated, and fire-retardant.'],
       ]],
