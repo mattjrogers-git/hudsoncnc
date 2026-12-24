@@ -202,14 +202,18 @@
 .cc-how li span { color: var(--ink-2); font-size: .92rem; }
 .cc-more { margin-top: 24px; display: flex; flex-wrap: wrap; gap: 12px 28px; align-items: center; justify-content: space-between; color: var(--ink-2); }
 
-.cc-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 6px; border-radius: 16px; background: var(--paper-2); }
-.cc-tabs label { position: relative; cursor: pointer; }
+.cc-tabs { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.cc-tabs label { position: relative; display: grid; cursor: pointer; }
 .cc-tabs input { position: absolute; opacity: 0; pointer-events: none; }
-.cc-tabs span { display: grid; gap: 4px; padding: 14px 16px; border-radius: 12px; transition: background .25s, box-shadow .25s; }
-.cc-tabs b { font-weight: 600; font-size: 1rem; }
-.cc-tabs small { color: var(--ink-2); font-size: .82rem; line-height: 1.35; }
-.cc-tabs input:checked + span { background: #fff; box-shadow: 0 1px 2px rgba(15,19,22,.08), 0 8px 24px -16px rgba(15,19,22,.3); }
-.cc-tabs input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cc-tabs span { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 14px; align-items: center; align-content: center; min-height: 72px; padding: 14px 18px; border: 2px solid var(--accent); border-radius: 16px; background: #fff; color: var(--accent); transition: background .2s, color .2s; }
+.cc-tabs svg { grid-row: 1 / 3; width: 28px; height: 28px; }
+.cc-tabs b { font-weight: 600; font-size: 1.05rem; align-self: end; }
+.cc-tabs small { align-self: start; color: var(--ink-2); font-size: .82rem; line-height: 1.35; }
+.cc-tabs label:hover span { background: var(--accent-2); }
+.cc-tabs input:checked + span { background: var(--accent); color: #fff; }
+.cc-tabs input:checked + span small { color: #fff; }
+.cc-tabs input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: 3px; }
+@media (max-width: 560px) { .cc-tabs { grid-template-columns: minmax(0, 1fr); gap: 10px; } }
 .mode-file .only-shape, .mode-shape .only-file { display: none !important; }
 .drop { position: relative; display: grid; place-items: center; gap: 10px; text-align: center; padding: clamp(28px, 4vw, 44px) 20px; border: 1.5px dashed var(--rule-2); border-radius: 18px; background: #fff; cursor: pointer; transition: border-color .25s, background .25s; }
 .drop:hover, .drop.over { border-color: var(--accent); background: var(--accent-2); }
@@ -451,8 +455,8 @@
   <form class="cc-form mode-file" id="cc-form" novalidate>
     <div class="sq" id="sq" hidden></div>
     <div class="cc-tabs" role="radiogroup" aria-label="How do you want to order?">
-      <label><input type="radio" name="mode" value="file" checked><span><b>Upload a drawing</b><small>SVG or DXF, any shape</small></span></label>
-      <label><input type="radio" name="mode" value="shape"><span><b>No drawing?</b><small>Type what you need, or pick a shape: we draw it for you</small></span></label>
+      <label><input type="radio" name="mode" value="file" checked><span id="up-btn"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 16V4m0 0l-4.5 4.5M12 4l4.5 4.5"/><path d="M4 15v3.5A1.5 1.5 0 005.5 20h13a1.5 1.5 0 001.5-1.5V15"/></svg><b>Upload a drawing</b><small>SVG or DXF, any shape</small></span></label>
+      <label><input type="radio" name="mode" value="shape"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4.5L16.5 4a2.1 2.1 0 013 3L8 18.5 4 20z"/><path d="M14.5 6l3.5 3.5"/></svg><b>No drawing?</b><small>Type what you need, or pick a shape: we draw it for you</small></span></label>
     </div>
 
     <p class="cc-ai cc-off" id="laser-off"><b>Laser cutting is paused until February 1.</b> A new laser is on its way. The CNC router is running as usual, and cuts acrylic, plywood, and MDF.</p>

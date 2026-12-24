@@ -710,6 +710,8 @@ function applyAsk() {
 }
 
 const drop = $('drop');
+// "Upload a drawing" opens the file picker when there's no drawing yet, so pressing it always does something.
+$('up-btn').addEventListener('click', () => { if (!state.file) $('file').click(); });
 // Phones and tablets: no type filter on the picker. iOS and Android grey out .dxf (and often .svg) files they
 // can't map to a type, so the filter blocks the very files we want. The name check in loadFile still rejects other files.
 // Computers with a mouse keep the filter so the picker opens on SVG and DXF files.
@@ -823,9 +825,9 @@ $('proc-tip').querySelector('[data-kerf]').textContent = LASER.kerf;
 // Numbers in the page copy come from the live prices, so the page and the cart always agree.
 document.querySelectorAll('[data-maxbreak]').forEach((el) => { el.textContent = `Up to ${maxBreak()}% off`; });
 document.querySelectorAll('[data-minimum]').forEach((el) => { el.textContent = `${money(SHOP.orderMinimum).replace('.00', '')} minimum`; });
-// Phones rarely have a DXF on them, so they start on "No drawing? Type what you need".
-const phone = matchMedia('(max-width: 700px)').matches;
-renderMaterials(); renderThicknesses(); renderStatic(); setMode(phone ? 'shape' : 'file'); update(); renderCart();
+// Every screen starts on "Upload a drawing", phones too (Matt, 2026-12-23).
+if (matchMedia('(pointer: coarse)').matches) $('drop-b').textContent = 'Tap to choose an SVG or DXF';
+renderMaterials(); renderThicknesses(); renderStatic(); setMode('file'); update(); renderCart();
 
 // ---------- hand-off from the homepage's instant price tool ----------
 // A dropped drawing arrives once in sessionStorage; a typed request arrives as ?ask=.
