@@ -1,6 +1,7 @@
 // The 90-day cleanup the privacy page promises (Matt, 2026-12-22). Runs once a day (wrangler.jsonc, triggers) and deletes,
 // from R2, what is KEEP_DAYS old or more:
-//   quotes/          saved quotes from the connector (their links stop working after 30 days anyway)
+//   quotes/          saved quotes, from the connector or emailed from the cart (their links stop working after 30 days anyway)
+//   quote-mail/      who a quote was emailed to (worker/quote-mail.js)
 //   orders/pending/  orders that were started and never paid
 //   uploads/         drawings that no paid order and no newer unpaid order uses
 // Files added to a project request that was never sent go after 2 days (worker/requests.js). Sent requests are never touched.
@@ -59,6 +60,7 @@ export async function cleanup(env, now = Date.now()) {
   const done = { at: new Date(now).toISOString(), quotes: 0, unpaid: 0, drawings: 0, error: '' };
   try {
     done.quotes = await removeAll(env, (await listAll(env, 'quotes/')).filter(old).map((o) => o.key));
+    await removeAll(env, (await listAll(env, 'quote-mail/')).filter(old).map((o) => o.key));
     done.unpaid = await removeAll(env, (await listAll(env, 'orders/pending/')).filter(old).map((o) => o.key));
     // Old drawings are listed first and orders read after, so an order placed meanwhile still counts.
     const drawings = (await listAll(env, 'uploads/')).filter(old).map((o) => o.key);

@@ -1,0 +1,99 @@
+<!--title: Ready-to-Order CNC Parts: Bench Dog Boards and Spoilboard Slats | Hudson Valley CNC-->
+<!--desc: CNC-cut parts with the drawing already done: 20 mm bench dog boards on a 96 mm grid and slats for the Shapeoko 5 Pro. See the price now, order one or a hundred.-->
+<!--current: shop-->
+
+<!--style-->
+.rd { display: grid; gap: 24px; }
+.rd-i { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(22px, 3.4vw, 48px); align-items: center; padding: clamp(20px, 3vw, 36px); border: 1px solid var(--rule-2); border-radius: 22px; background: #fff; scroll-margin-top: calc(var(--head-h) + 16px); }
+.rd-pic { display: grid; place-items: center; min-height: 280px; padding: 26px; border-radius: 16px; background: var(--paper); }
+.rd-pic img { width: 100%; height: auto; max-height: 340px; object-fit: contain; }
+.rd-i h2 { font-size: clamp(1.6rem, 2.6vw, 2.2rem); line-height: 1.12; }
+.rd-i .txt { display: grid; gap: 16px; align-content: start; }
+.rd-i p { margin: 0; color: var(--ink-2); }
+.rd-i dl { display: grid; grid-template-columns: 8.5em minmax(0, 1fr); gap: 8px 16px; margin: 0; padding: 16px 0; border-block: 1px solid var(--rule); }
+.rd-i dt { font-weight: 600; } .rd-i dd { margin: 0; color: var(--ink-2); }
+.rd-p { display: flex; flex-wrap: wrap; gap: 8px 26px; align-items: baseline; }
+.rd-p strong { font: 600 1.9rem/1 var(--f-sans); letter-spacing: -.03em; }
+.rd-p span { color: var(--ink-2); } .rd-p strong, .rd-p b { color: var(--ink); }
+.rd-acts { display: flex; flex-wrap: wrap; gap: 12px; }
+.rd-i .small { font-size: .95rem; }
+@media (max-width: 860px) { .rd-i { grid-template-columns: minmax(0, 1fr); } .rd-pic { min-height: 0; } .rd-acts .btn { width: 100%; justify-content: center; } }
+@media (max-width: 420px) { .rd-i dl { grid-template-columns: minmax(0, 1fr); gap: 2px; } .rd-i dd { margin-bottom: 8px; } }
+<!--/style-->
+
+<!--body-->
+<section class="page-hero">
+  <div class="wrap">
+    <div class="copy">
+      <nav class="crumbs" aria-label="Breadcrumb"><a href="./">Hudson Valley CNC</a><i>/</i><a href="cut-to-size.html">Cut to size</a><i>/</i><span>Ready to order</span></nav>
+      <h1>Ready to order. No drawing needed.</h1>
+    </div>
+    <div class="side">
+      <p class="lede">The drawing is done and the price is below. Pick a quantity and check out, and we cut your parts in the next weekly batch. Every size here comes from a published drawing or a common shop standard.</p>
+    </div>
+  </div>
+</section>
+
+<section class="sec" style="padding-top:0"><div class="wrap rd">
+
+  <article class="rd-i rv" id="bench-dog-board" data-item="bench-dog-board">
+    <div class="rd-pic"><img src="drawings/ready/bench-dog-board.svg" width="864" height="576" alt="Drawing of a 34 by 22 11/16 inch board with 54 round holes in 9 columns and 6 rows"></div>
+    <div class="txt">
+      <h2>Bench dog board, 20 mm holes on a 96 mm grid</h2>
+      <p>A top for a track-saw or assembly bench. The holes sit half a grid step in from every edge, so boards set side by side keep the grid going. Use one on a small bench, or four for a bench about 68″ × 45″.</p>
+      <dl><dt>Size</dt><dd>864 × 576 mm (about 34″ × 22 11/16″)</dd><dt>Holes</dt><dd>54, each 20 mm, 96 mm apart, cut through</dd><dt>Material</dt><dd>3/4″ (18 mm) MDF or clear face Baltic birch</dd></dl>
+      <p class="rd-p"><span><strong data-price>$103.13</strong> each in MDF</span><span><b data-price="baltic-birch">$145.94</b> in Baltic birch</span></p>
+      <div class="rd-acts"><a class="btn" href="custom-cut.html?item=bench-dog-board">Order in MDF <span class="arr">→</span></a><a class="btn light" href="custom-cut.html?item=bench-dog-board&amp;in=baltic-birch">Order in Baltic birch</a></div>
+    </div>
+  </article>
+
+  <article class="rd-i rv" id="shapeoko-5-pro-slat" data-item="shapeoko-5-pro-slat">
+    <div class="rd-pic"><img src="drawings/ready/shapeoko-5-pro-slat.svg" width="635" height="75" alt="Drawing of a 25 by 3 inch slat with three counterbored holes along its center"></div>
+    <div class="txt">
+      <h2>Slat for the Shapeoko 5 Pro 4×2 and 2×2</h2>
+      <p>A replacement for the machine’s MDF slats. Cut to the sizes in <a class="link" href="https://my.carbide3d.com/pdf/CS-S5-MDF-REFERENCE.pdf" rel="noopener">Carbide 3D’s drawing</a> (sheet 2), with the counterbores done.</p>
+      <dl><dt>Size</dt><dd>635 × 75 mm (25″ × 2.95″), 3/4″ (18 mm) MDF</dd><dt>Holes</dt><dd>3, each 6.6 mm through with an 11 mm counterbore 10 mm deep, centered at 25.4, 317.5, and 609.6 mm</dd><dt>How many</dt><dd>Sold one at a time. Count the slats on your machine.</dd></dl>
+      <p class="rd-p"><span><strong data-price data-q="10">$14.46</strong> each for 10</span><span><b data-price data-q="1">$19.04</b> for one</span></p>
+      <div class="rd-acts"><a class="btn" href="custom-cut.html?item=shapeoko-5-pro-slat">Order slats <span class="arr">→</span></a></div>
+      <p class="small">Not for the 4×4, which has longer slats. Shapeoko is a trademark of Carbide 3D. We aren’t connected with them, so check the sizes against your machine first.</p>
+    </div>
+  </article>
+
+  <p class="rv">Prices are before tax and shipping, plus <span data-setup>$15.00</span> setup once per order. Orders under <span data-min>$40</span> are charged <span data-min>$40</span>. Need a different size, hole pattern, or thickness? <a class="link" href="custom-cut.html">Upload your own drawing <span>→</span></a></p>
+</div></section>
+
+<section class="band" id="start" data-carve="band">
+  <canvas aria-hidden="true"></canvas>
+  <span class="hint">Carve the panel</span>
+  <div class="wrap">
+    <h2>Something we should add?</h2>
+    <div style="display:flex;flex-wrap:wrap;gap:16px;align-items:center"><a class="btn" href="contact.html">Tell us the part <span class="arr">→</span></a><span class="phone">845-384-2994</span></div>
+  </div>
+</section>
+<!--/body-->
+
+<!--scripts-->
+<script type="module">
+// The prices on this page come from the live price tool; the ones in the page are only there until this runs.
+import { SHOP, MATERIALS, priceCart, fetchSettings } from './shop/pricing.js';
+import { parseDrawing, measureItem, measure, withCarve } from './shop/drawing.js';
+import { READY } from './shop/ready.js';
+await fetchSettings();
+const money = (n) => '$' + n.toFixed(2);
+for (const card of document.querySelectorAll('[data-item]')) {
+  const r = READY[card.dataset.item];
+  try {
+    const name = r.file.split('/').pop(), d = parseDrawing(await (await fetch(r.file)).text(), name), ops = measure(d, 'auto', { rev: 2 }).fileOps;
+    for (const el of card.querySelectorAll('[data-price]')) {
+      const [material, thickness] = [[r.material, r.thickness], ...r.also].find(([m]) => m === el.dataset.price) || [r.material, r.thickness], qty = +el.dataset.q || 1;
+      if (!MATERIALS[material] || !MATERIALS[material].thicknesses[thickness]) continue;
+      const it = { kind: 'file', fileName: name, units: 'auto', rev: 2, ops, material, thickness, process: 'router', edge: 'cut', qty }, m = measureItem(d, it);
+      const cart = priceCart([{ ...it, width: m.width, height: m.height, cutLength: m.cutLength, pierces: m.pierces, insideRadius: m.insideRadius, groups: withCarve(m, ops) }]);
+      if (!cart.errors.length && cart.lines[0]) el.textContent = money(cart.lines[0].unit);
+    }
+  } catch { /* keep the printed prices */ }
+}
+document.querySelectorAll('[data-setup]').forEach((el) => { el.textContent = money(SHOP.fileSetup); });
+document.querySelectorAll('[data-min]').forEach((el) => { el.textContent = '$' + SHOP.orderMinimum; });
+</script>
+<!--/scripts-->

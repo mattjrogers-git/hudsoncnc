@@ -108,7 +108,7 @@ export function carrierLink(carrier, code) {
   if (/^9\d{19,21}$/.test(n) || (n && c.startsWith('USPS'))) return { carrier: 'USPS', url: `https://tools.usps.com/go/TrackConfirmAction?tLabels=${encodeURIComponent(n)}` };
   return { carrier: carrier || '', url: '' };
 }
-async function packagesOf(env, url, o) {
+export async function packagesOf(env, url, o) {
   const labels = labelsOf(o);
   const out = await Promise.all(labels.map(async (l) => {
     const t = await tracker(env, url, o, l);

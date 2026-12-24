@@ -10,6 +10,7 @@ function inches(v) {
 }
 import { parseDrawing, measure, splitParts, piecesOf, partOps, withCarve, previewPath, previewParts, UNIT_CHOICES, autoUnitsLabel } from './drawing.js';
 import { parseRequest } from './describe.js';
+import { READY } from './ready.js';
 
 // Prices changed on the shop's admin page (sheet costs, sales, and the rest). The server checks out with the same
 // numbers. If they can't be loaded, the page prices from the defaults in pricing.js and checkout still re-prices.
@@ -41,6 +42,11 @@ const ZIP_KEY = 'hvcnc-zip';
 let zip = '';
 try { zip = (localStorage.getItem(ZIP_KEY) || '').replace(/\D/g, '').slice(0, 5); } catch {}
 let shipQ = { key: '', status: 'idle', way: null, error: '' };
+// Where this visitor came from (site.js), sent with an order or an emailed quote.
+const cameFrom = () => { try { return JSON.parse(localStorage.getItem('hvcnc-source') || 'null'); } catch { return null; } };
+// Steps taken in the tool, counted in GoatCounter with no details, to see where people stop.
+const counted = new Set();
+function step(name) { if (counted.has(name)) return; counted.add(name); try { window.goatcounter.count({ path: `price-tool: ${name}`, title: name, event: true }); } catch { /* not loaded, or blocked */ } }
 
 // ---------- controls ----------
 const radio = (name, value, checked, inner, cls = '') => `<label class="${cls}"><input type="radio" name="${name}" value="${value}"${checked ? ' checked' : ''}>${inner}</label>`;
@@ -100,7 +106,6 @@ function renderStatic() {
   $('shapes').innerHTML = Object.entries(SHAPES).map(([k, s]) => radio('shape', k, k === state.shape, `<span>${s.label}</span>`)).join('');
   $('holes').innerHTML = Object.entries(HOLE_LAYOUTS).map(([k, h]) => `<option value="${k}">${h.label}</option>`).join('');
   $('hs-list').innerHTML = Object.values(HOLE_SIZES).map((l) => `<option value="${l.replace('″', '')}">`).join('');
-  $('breaks').innerHTML = SHOP.breaks.slice().reverse().map(([q, d]) => `<span data-q="${q}">${q}+ · ${Math.round(d * 100)}% off</span>`).join('');
 }
 function setMode(mode) {
   state.mode = mode;
@@ -258,6 +263,33 @@ function emptyBoard(msg) {
 }
 
 
+// The price of each one at every quantity step, side by side (Matt, 2026-12-23). Before there's a part to price, only the
+// discounts show. A file with several parts is priced as a set. Tapping a step sets the quantity.
+function renderBreaks(spec, q) {
+  const box = $('breaks');
+  box.hidden = !!MATERIALS[state.material].sign;
+  if (box.hidden) return;
+  const steps = [1, 5, ...SHOP.breaks.map(([n]) => n).sort((a, b) => a - b)].filter((n, i, a) => n <= SHOP.maxQty && a.indexOf(n) === i);
+  const sets = !!(spec && state.mode === 'file' && state.file && state.file.split);
+  let set = false;
+  const each = steps.map((n) => {
+    if (!spec) return null;
+    const x = normalize({ ...spec, qty: n }), ok = x.ok && !blocked(x.item), p = x.ok ? priceItem(x.item) : null, sp = sets ? splitPrice({ ...spec, qty: n }, ok, p ? p.total : 0) : null;
+    if (sp) { set = true; return sp.ok ? sp.total / n : null; }
+    return ok ? p.unit : null;
+  });
+  // Five costs the same as one for a part with no minimum charge to spread out, so that step only shows when it saves something.
+  const show = steps.filter((n, i) => n !== 5 || (each[i] !== null && money(each[i]) !== money(each[0] ?? 0)));
+  box.style.setProperty('--n', show.length);
+  const now = show.filter((n) => q >= n).pop();
+  box.innerHTML = steps.map((n, i) => {
+    if (!show.includes(n)) return '';
+    const off = (SHOP.breaks.find(([b]) => n >= b) || [0, 0])[1];
+    return `<button type="button" data-q="${n}" class="${n === now ? 'on' : ''}" aria-pressed="${n === now}"><b>${n}${i ? '+' : ''}</b>${each[i] === null ? '' : `<span>${money(each[i])}</span>`}<small>${off ? `${Math.round(off * 100)}% off` : each[i] === null ? 'full price' : 'each'}</small></button>`;
+  }).join('');
+  $('breaks-note').textContent = each.some((x) => x !== null) ? `Price for each ${set ? 'set' : 'one'}, by how many you order.` : 'Order more of one part and each one costs less.';
+}
+
 function update() {
   const m = MATERIALS[state.material], th = m.thicknesses[state.thickness];
   $('h-fld').hidden = state.shape === 'circle';
@@ -284,10 +316,9 @@ function update() {
   $('p-lead').textContent = out ? (STOCK.mode === 'block' ? 'Out of stock' : 'Out of stock · ordered in, about 2–3 weeks') : lead === 'order' ? 'Ordered in · about 2–3 weeks' : 'In stock · next weekly batch';
 
   const q = Math.max(1, Math.floor(parseFloat($('q').value)) || 1);
-  const active = SHOP.breaks.find(([b]) => q >= b);
-  document.querySelectorAll('#breaks span').forEach((s) => s.classList.toggle('on', !!active && +s.dataset.q === active[0]));
 
   const spec = readSpec();
+  renderBreaks(spec, q);
   if (!spec) {
     emptyBoard('Your drawing appears here');
     $('p-err').textContent = '';
@@ -305,7 +336,6 @@ function update() {
     $('cc-scale').textContent = `1″ = ${s.toFixed(1)} px on screen`;
   } else emptyBoard('Enter a size');
   $('plan').textContent = it.width > 0 ? planText(it, sp ? sp.list[0].p.plan : p.plan) : '';
-  $('breaks').style.display = m.sign ? 'none' : '';
   $('tight-fld').style.display = m.sign ? 'none' : '';
   $('tight-fld').hidden = !(it.width > 0) || it.process === 'laser' || (it.kind !== 'file' && it.shape !== 'star');
   $('t-size').textContent = sp ? `${sp.pieces} parts` : it.kind !== 'file' && it.shape === 'circle' ? `⌀ ${fmtIn(it.width)}` : `${fmtIn(it.width)} × ${fmtIn(it.height)}`;
@@ -472,6 +502,7 @@ async function loadFile(file) {
   if (warns.length) { $('f-warn').innerHTML = warns.map((w) => `<span>${esc(w)}</span>`).join(''); $('f-warn').hidden = false; }
   renderFeatures();
   $('drop').classList.add('has');
+  step('drawing opened');
   $('drop-b').innerHTML = `<span class="fname">${esc(file.name)}</span>`;
   $('drop-s').innerHTML = '<span class="swap">Replace</span>';
   update();
@@ -501,7 +532,7 @@ async function uploadFile(f) {
 }
 
 // ---------- cart ----------
-function save() { try { localStorage.setItem(KEY, JSON.stringify(cart)); } catch {} }
+function save() { if (cart.length) step('added to order'); quoteSent(false); try { localStorage.setItem(KEY, JSON.stringify(cart)); } catch {} }
 function renderCart() {
   const c = priceCart(cart);
   const list = $('cart-list');
@@ -560,6 +591,7 @@ function renderCart() {
   $('s-tot').textContent = money(c.subtotal + (w.pending ? 0 : w.amount));
   $('lead-fine').textContent = c.lines.length ? `${SHOP.batch} ${c.lead.text}` : SHOP.batch;
   $('checkout').disabled = !c.lines.length || c.belowMinimum || !!w.pending;
+  $('qm').hidden = !c.lines.length;
   $('c-err').textContent = '';
   $('s-min-note').hidden = !c.minimumCharge;
   $('s-min-note').textContent = c.minimumCharge ? (c.minimumKind === 'sign' ? `ColorCore and ColorBoard signs have a ${money(SIGN.minimum)} minimum per order. Add more signs at no extra cost until you reach it.` : `Orders under ${money(SHOP.orderMinimum)} in parts are charged ${money(SHOP.orderMinimum)}. Add more parts at no extra cost until you reach it.`) : '';
@@ -625,6 +657,7 @@ $('zip').addEventListener('input', () => {
 $('zip').addEventListener('blur', () => { $('zip').value = zip; });
 ['holes', 'edge', 'color', 'tight'].forEach((id) => $(id).addEventListener('change', update));
 $('blank').addEventListener('change', () => { blankAuto = false; update(); });
+$('breaks').addEventListener('click', (e) => { const b = e.target.closest('[data-q]'); if (!b) return; $('q').value = b.dataset.q; touched = true; update(); const on = $('breaks').querySelector('.on'); if (on) on.focus({ preventScroll: true }); });
 $('q-dn').addEventListener('click', () => { $('q').value = Math.max(1, (parseInt($('q').value, 10) || 1) - 1); update(); });
 $('q-up').addEventListener('click', () => { $('q').value = Math.min(SHOP.maxQty, (parseInt($('q').value, 10) || 0) + 1); update(); });
 $('cc-svg').addEventListener('click', (e) => { const h = e.target.closest('[data-g]'); if (h) selectFeature(+h.dataset.g, true); });
@@ -748,16 +781,35 @@ function showFallback(c) {
 $('checkout').addEventListener('click', async () => {
   const c = renderCart();
   const btn = $('checkout');
+  step('checkout opened');
   btn.disabled = true; btn.firstChild.textContent = 'Opening checkout… ';
   $('c-err').textContent = '';
   try {
-    const res = await fetch('api/checkout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items: cart.map(({ preview, ...x }) => x), delivery: wayUsed, zip }) });
+    const res = await fetch('api/checkout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items: cart.map(({ preview, ...x }) => x), delivery: wayUsed, zip, source: cameFrom() }) });
     const out = await res.json().catch(() => ({}));
     if (res.ok && out.url) { location.href = out.url; return; }
     if (res.status === 400 && out.error) $('c-err').textContent = out.error;
     else showFallback(c);
   } catch { showFallback(c); }
   btn.disabled = false; btn.firstChild.textContent = 'Check out securely ';
+});
+
+// ---------- email me this price (worker/quote-mail.js) ----------
+function quoteSent(on, text = '') { const f = $('qm'); if (!f) return; f.classList.toggle('sent', on); $('qm-ok').textContent = text; if (!on) $('qm-err').textContent = ''; }
+$('qm').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const btn = $('qm-go'), email = $('qm-email').value.trim(), err = $('qm-err');
+  err.textContent = '';
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) { err.textContent = 'Enter your email address.'; $('qm-email').focus(); return; }
+  btn.disabled = true; btn.textContent = 'Sending…';
+  let out = {};
+  try {
+    const res = await fetch('api/quote-email', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, leave_blank: $('qm').elements.leave_blank.value, items: cart.map(({ preview, ...x }) => x), delivery: wayUsed, zip, source: cameFrom() }) });
+    out = await res.json().catch(() => ({}));
+    if (res.ok && out.ok) { step('price emailed'); quoteSent(true, `Sent to ${email}. The link in it brings back these parts and drawings for 30 days.`); }
+    else err.textContent = out.error || 'The email didn’t go out. Your order is still saved in this browser.';
+  } catch { err.textContent = 'We couldn’t reach the server. Check your connection and try again.'; }
+  btn.disabled = false; btn.textContent = 'Email it';
 });
 
 // The "?" note opens on hover or focus; a tap toggles it on phones.
@@ -780,7 +832,16 @@ renderMaterials(); renderThicknesses(); renderStatic(); setMode(phone ? 'shape' 
   let h = null;
   try { h = JSON.parse(sessionStorage.getItem('hvcnc-quote') || 'null'); sessionStorage.removeItem('hvcnc-quote'); } catch { h = null; }
   const ask = (new URLSearchParams(location.search).get('ask') || '').trim().slice(0, 300);
-  if (h && h.kind === 'file' && typeof h.text === 'string' && typeof h.name === 'string') {
+  // ?item=<key>: a ready-to-order part (ready.js), with its drawing opened and its material picked. &in= picks another it comes in.
+  const ready = Object.hasOwn(READY, new URLSearchParams(location.search).get('item') || '') ? READY[new URLSearchParams(location.search).get('item')] : null;
+  if (ready) {
+    const [mat, th] = [[ready.material, ready.thickness], ...ready.also].find(([m]) => m === new URLSearchParams(location.search).get('in')) || [ready.material, ready.thickness];
+    if (MATERIALS[mat] && offered(MATERIALS[mat]) && MATERIALS[mat].thicknesses[th] && !MATERIALS[mat].thicknesses[th].hidden) { state.material = mat; state.thickness = th; state.process = 'router'; renderMaterials(); renderThicknesses(); }
+    setMode('file');
+    fetch(ready.file).then((r) => (r.ok ? r.text() : Promise.reject(new Error(r.status)))).then((text) => loadFile(new File([text], ready.file.split('/').pop())))
+      .catch(() => fileError('We couldn’t open that drawing. Refresh the page to try again.'));
+    requestAnimationFrame(() => $('build').scrollIntoView({ block: 'start' }));
+  } else if (h && h.kind === 'file' && typeof h.text === 'string' && typeof h.name === 'string') {
     setMode('file');
     loadFile(new File([h.text], h.name));
   } else if (ask) {
@@ -809,24 +870,26 @@ function quoteItem(raw) {
 // Takes ?quote off the address, so a refresh doesn't offer the same parts again.
 function dropQuoteParam() {
   const u = new URL(location.href);
-  u.searchParams.delete('quote');
+  u.searchParams.delete('quote'); u.searchParams.delete('utm_source');
+  if (/^#again=/.test(u.hash)) u.hash = '';
   history.replaceState(history.state, '', u.pathname + u.search + u.hash);
 }
 const count = (n) => `${n} part${n === 1 ? '' : 's'}`;
 function quoteMessage(title, text) {
   $('sq').innerHTML = `<h2>${title}</h2><p>${text}</p>`;
 }
-async function showQuote(id) {
+async function showQuote(id, past = '') {   // past: the private id of a paid order, to order its parts again
   const box = $('sq');
   box.hidden = false;
   const show = () => requestAnimationFrame(() => box.scrollIntoView({ block: 'start' }));
-  const missing = () => quoteMessage('We couldn’t find that quote', 'Check that the whole link was copied, or ask for a new price. You can also price your parts right here.');
+  const missing = () => past ? quoteMessage('We couldn’t find that order', 'Check that the whole link was copied, or call 845-384-2994 and we’ll set it up again.') : quoteMessage('We couldn’t find that quote', 'Check that the whole link was copied, or ask for a new price. You can also price your parts right here.');
   if (!QUOTE_ID.test(id)) { missing(); show(); return; }
-  quoteMessage('Your saved quote', 'Loading…');
+  const title = past ? 'Order these parts again' : 'Your saved quote';
+  quoteMessage(title, 'Loading…');
   show();
   let res, out;
   try {
-    res = await fetch(`api/quote/${id}`);
+    res = await fetch(past ? `api/again/${id}` : `api/quote/${id}`);
     out = await res.json().catch(() => null);
   } catch { res = null; }
   if (res && res.status === 410) return quoteMessage('This quote has expired', 'Saved quotes last 30 days. Ask for a new price, or price your parts right here.');
@@ -839,8 +902,8 @@ async function showQuote(id) {
   if (!items.length) return quoteMessage('This quote can’t be ordered online now', 'Its material, size, or drawing is no longer available in the price tool. Price your parts again here, or <a class="link" href="contact.html">ask us for a quote</a>.');
   const c = priceCart(items);
   const row = (label, amount, cls = '') => `<div class="${cls}"><span>${label}</span><span>${money(amount)}</span></div>`;
-  box.innerHTML = `<h2>Your saved quote</h2>
-    <p>Priced with today’s prices. Nothing is in your order until you add it.</p>
+  box.innerHTML = `<h2>${title}</h2>
+    <p>${past ? `The parts from order ${esc(out.number)}, priced` : 'Priced'} with today’s prices. Nothing is in your order until you add it.</p>
     <ul>${c.lines.map((l) => `<li>
       <span class="thumb"><svg viewBox="0 0 60 60" aria-hidden="true"></svg></span>
       <span class="what"><b>${esc(l.text)}</b><small>${l.item.qty} × ${money(l.unit)}${l.discount ? ` · ${Math.round(l.discount * 100)}% off` : ''}${l.outOfStock ? ' · out of stock, 2–3 weeks' : ''}${l.item.note ? ` · “${esc(l.item.note)}”` : ''}</small></span>
@@ -872,7 +935,10 @@ async function showQuote(id) {
     $('cart').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' });
   });
 }
+// #again=<id>: the parts of a past order, from its status page or our last email about it. After the #, so it never reaches
+// server logs or visit counts.
 {
-  const id = new URLSearchParams(location.search).get('quote');
-  if (id !== null) showQuote(id.trim());
+  const id = new URLSearchParams(location.search).get('quote'), past = location.hash.match(/^#again=([a-f0-9-]{36})$/i);
+  if (past) showQuote(past[1].toLowerCase(), past[1]);
+  else if (id !== null) showQuote(id.trim());
 }

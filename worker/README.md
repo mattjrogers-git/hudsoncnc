@@ -23,7 +23,10 @@ The page works on GitHub Pages today, but without payment: at checkout it offers
 | `worker/labels.js` | Buying, printing, and voiding EasyPost labels from an order's page (see step 3 below). |
 | `worker/track.js`, `track.js`, `src/pages/track.html` | The customer's order status page at `/track` (see Order status page below). |
 | `worker/requests.js`, `worker/requests-admin.js`, `request.js` | The project request form on the contact page, its file uploads and email, and the Requests pages in the admin (see Project requests below). |
-| `worker/customer-mail.js` | The two automatic emails to customers (see Emails to customers below). |
+| `worker/customer-mail.js` | The automatic emails to customers (see Emails to customers below). |
+| `worker/quote-mail.js` | "Email yourself this price" on the price page (see Emailed prices below). |
+| `worker/source.js`, `worker/sales-admin.js` | Where customers came from, and the Quotes and Sources pages in the admin (see Where work comes from below). |
+| `shop/ready.js`, `drawings/ready/`, `src/pages/ready-to-order.html` | Ready-to-order parts: drawings we keep, priced by the same tool (see Ready-to-order parts below). |
 | `worker/mail.js` | Builds the emails sent to the shop. |
 | `wrangler.jsonc` | Cloudflare settings: the storage bucket, email, and non-secret settings. |
 
@@ -107,16 +110,35 @@ Customers type their order number at `hudsoncnc.com/track`, or open their privat
 
 ## Emails to customers
 
-`worker/customer-mail.js` sends two emails by itself, from `orders@hudsoncnc.com` with replies going to `hudsonvalleycnc@gmail.com` (Matt, 2026-12-23):
+`worker/customer-mail.js` sends these by itself, from `orders@hudsoncnc.com` with replies going to `hudsonvalleycnc@gmail.com` (Matt, 2026-12-23):
 
 - **Order received**, when the payment comes in: order number, status link, parts, and expected dates.
 - **In process**, when a weekly batch cut file (DXF or LightBurn) with their parts is first downloaded. Once per order, even over several groups or after **Start over**. The status page then says In process.
+- **Shipped**, 30 minutes after the order turns Shipped (usually when its last label is bought), with the tracking numbers.
+- **Ready for pickup**, 30 minutes after a pickup order turns Ready for pickup.
+- **How did it turn out?**, at 10 am the morning after the order has been in the customer's hands for a day: EasyPost's delivery scan, or the day you set it to Picked up or delivered. It has the Google review link (`REVIEW`) and a link that puts the same parts back in the cart. It goes to everyone, happy or not: Google doesn't allow asking only happy customers.
 
-The order page shows what was sent, with **Send now** and **Send again**. One that fails is tried again every 10 minutes for a day. Sign blanks (ColorCore, ColorBoard) aren't in the weekly batch, so send **In process** for those from the order page. Test-mode orders are emailed to the shop.
+The 30 minutes (`WAIT_MIN`) are for undoing: if the label is voided or the status changes back first, nothing goes out, and the next Shipped or Ready queues it again.
+
+The order page shows what was sent and what is waiting, with **Send now** and **Send again**. One that fails is tried again every 10 minutes for a day. Sign blanks (ColorCore, ColorBoard) aren't in the weekly batch, so send **In process** for those from the order page. Test-mode orders are emailed to the shop.
 
 **Setup, once:** sending to customers needs the **Workers Paid** plan (3,000 emails a month included). In Cloudflare, open **Compute > Email Service > Email Sending**, press **Onboard Domain**, pick `hudsoncnc.com`, and **Done**. It adds its own DNS records and leaves Email Routing alone. Until then the emails fail quietly and the order page says why; orders and shop emails aren't affected.
 
 **Testing:** `node tools/test-customer-mail.mjs`.
+
+## Emailed prices
+
+Matt, 2026-12-23. **Email yourself this price** in the order summary saves the cart as a quote (30 days, like the connector's) and emails its link. Nothing the customer typed goes in the email, and it is capped (`CAP` in `worker/quote-mail.js`, `QUOTE_LIMIT` in `wrangler.jsonc`), so the form can't be used to send mail to strangers. `/admin/quotes` lists them with **Ordered** or **Not ordered** (matched by email address) and a ready-written follow-up. Kept 90 days. No email goes to the shop. **Testing:** `node --import ./tools/no-cloudflare.mjs tools/test-sales.mjs`.
+
+## Where work comes from
+
+Matt, 2026-12-23. `site.js` keeps the first and latest outside site, ad link (`utm_` tags, or a Google, Bing, Reddit, or ChatGPT click id), or AI tool in the visitor's browser. It is saved with an order, an emailed price, or a project request, shown on each one's page and in the shop's emails, and added up at `/admin/sources` with sales for each. The Stripe page also asks **How did you find us?** (optional). For ads, put `utm_source`, `utm_medium=cpc`, and `utm_campaign` on the link. Links in our own emails carry `utm_source=hvcnc`, which is ignored.
+
+GoatCounter also counts steps in the price tool, as events named `price-tool: drawing opened`, `added to order`, `price emailed`, and `checkout opened`.
+
+## Ready-to-order parts
+
+Matt, 2026-12-23. To add one: put its sizes in `src/generators/ready-drawings.py` and run it, add an entry in `shop/ready.js`, and add a card to `src/pages/ready-to-order.html`. List a part only when its sizes come from a published drawing, an open standard, or a design whose license allows selling it. Never use a customer's drawing. `custom-cut?item=<key>` opens one in the price tool.
 
 ## Day to day
 

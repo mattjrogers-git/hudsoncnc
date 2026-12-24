@@ -48,7 +48,7 @@ export const SHOP = {
   secondTool: 8.0,           // per part: bit change and setup, spread over the quantity
   secondToolTime: 0.3,       // the cut takes 30% longer
   minPiece: 1.5,             // no single piece costs less than this
-  breaks: [[100, 0.30], [50, 0.15], [25, 0.10], [10, 0.05]],  // [quantity of one part, discount]
+  breaks: [[100, 0.35], [50, 0.25], [25, 0.15], [10, 0.10]],  // [quantity of one part, discount]. 10% at 10 is Matt's (2026-12-23); the others were raised with it
   maxQty: 500,
   batch: 'We cut online orders once a week, grouped by material.',
 };

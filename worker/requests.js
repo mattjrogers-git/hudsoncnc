@@ -17,6 +17,7 @@
 // subject. Only one that fills in the hidden field, or is sent within 3 seconds, is saved without an email.
 import { EmailMessage } from 'cloudflare:email';
 import { mime, MAX_ATTACH } from './mail.js';
+import { cleanSource, sourceName, sourceDetail } from './source.js';
 
 const MB = 1024 * 1024;
 export const LIMITS = { file: 200 * MB, files: 20, total: 500 * MB, part: 10 * MB };
@@ -149,7 +150,7 @@ async function send(request, b, env, ctx, site) {
   const now = new Date(), day = now.toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
   const bot = !!b.leave_blank || !(+b.took >= 3000);
   const r = { schema: 'hvcnc-request/1', ref: b.ref, number: `RQ-${day.slice(2).replace(/-/g, '')}-${b.ref.slice(0, 4).toUpperCase()}`, created: now.toISOString(), status: bot ? 'spam' : 'new',
-    fields, files, unchecked: !(await human(request, b.check, env)), log: [] };
+    fields, files, source: cleanSource(b.source), unchecked: !(await human(request, b.check, env)), log: [] };
   if (!bot) await env.FILES.put(unsentKey(r.ref), r.created);
   await saveRequest(env, r);
   // The customer is told "sent" as soon as it's saved. The email follows, and the timer sends it if this doesn't finish.
@@ -187,7 +188,7 @@ async function emailRequest(env, r, site, attach) {
   const text = [
     `New project request ${r.number}`, `Request page: ${site}/admin/request/${r.ref}`, `Start the job in Claude: ${startLink(r)}`, 'Reply to this email to answer the customer.',
     r.unchecked ? '\nCHECK: this one didn’t pass the bot check, so it may be spam. Some real customers’ browsers block the check.' : null, '',
-    ...FIELDS.filter(([k]) => k !== 'description' && f[k]).map(([k, label]) => `${label}: ${shownValue(k, f)}`), '',
+    ...FIELDS.filter(([k]) => k !== 'description' && f[k]).map(([k, label]) => `${label}: ${shownValue(k, f)}`), `Came from: ${sourceDetail(r.source)}`, '',
     'Project description:', f.description, '',
     files.length ? `Files (links work for 90 days; the request page always has them):\n${files.join('\n')}` : 'No files.',
   ].filter((x) => x !== null).join('\n');
@@ -217,14 +218,14 @@ export async function getRequest(env, ref) {
 export async function saveRequest(env, r) {
   const e = (s, n) => encodeURIComponent(s.slice(0, n));
   await env.FILES.put(reqKey(r.ref), JSON.stringify(r), { httpMetadata: { contentType: 'application/json' },
-    customMetadata: { number: r.number, created: r.created, status: r.status, name: e(r.fields.name, 60), company: e(r.fields.company, 60), project: e(r.fields.project, 60), about: e(r.fields.description.replace(/\s+/g, ' '), 100), files: String(r.files.length), unchecked: r.unchecked ? '1' : '' } });
+    customMetadata: { number: r.number, created: r.created, status: r.status, name: e(r.fields.name, 60), company: e(r.fields.company, 60), project: e(r.fields.project, 60), about: e(r.fields.description.replace(/\s+/g, ' '), 100), files: String(r.files.length), from: e(sourceName(r.source), 60), unchecked: r.unchecked ? '1' : '' } });
 }
 export async function listRequests(env) {
   const out = [];
   let cursor;
   do {
     const page = await env.FILES.list({ prefix: 'requests/all/', cursor, limit: 1000, include: ['customMetadata'] });
-    for (const o of page.objects) { const m = o.customMetadata || {}, d = (k) => decodeURIComponent(m[k] || ''); out.push({ ...m, ref: o.key.slice('requests/all/'.length, -5), name: d('name'), company: d('company'), project: d('project'), about: d('about'), files: +m.files || 0 }); }
+    for (const o of page.objects) { const m = o.customMetadata || {}, d = (k) => decodeURIComponent(m[k] || ''); out.push({ ...m, ref: o.key.slice('requests/all/'.length, -5), name: d('name'), company: d('company'), project: d('project'), about: d('about'), from: d('from'), files: +m.files || 0 }); }
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
   return out.sort((a, b) => (b.created || '').localeCompare(a.created || ''));

@@ -35,6 +35,7 @@
     <ul>
       <li>the parts in your order, including file names, notes, and outlines of your drawings;</li>
       <li>your choice of pickup or shipping, and the ZIP code you type;</li>
+      <li>where you came from: the first and latest outside site, ad link, or AI tool that brought you here, with the ad’s tags;</li>
       <li>small display choices, such as the tool you picked for the cursor.</li>
     </ul>
     <p>A drawing you drop on another page is held in your browser just long enough to hand it to the price tool. Clearing your browser's site data removes all of this. Your order list is also cleared on the page you see after paying.</p>
@@ -44,6 +45,11 @@
     <h2>Drawings and prices</h2>
     <p>The price tool reads your drawing in your browser. The file is sent to us when you add it to your order, and we store it with its file name and the time. We use Cloudflare to run the site and store files and order records, and Cloudflare keeps server logs.</p>
     <p>When you choose shipping, your ZIP code and the parts in your order are sent to our server to price it. We send EasyPost your ZIP code and the box size and weight.</p>
+  </div>
+
+  <div>
+    <h2>Prices sent by email</h2>
+    <p>If you ask us to email you a price, we store your email address with the parts, drawings, and price, and Cloudflare sends the email. The shop can see it and may write to you once about it. Anyone who has the link in the email can open the quote.</p>
   </div>
 
   <!--connector-->
@@ -62,11 +68,11 @@
   <div>
     <h2>Orders and payment</h2>
     <p>You pay on a page run by Stripe. Stripe collects your payment details, name, email, phone number, billing details, shipping address, and any note for the shop. Our site never receives your card number. We send Stripe a description of each part, which can include your file name and note.</p>
-    <p>We save the order when checkout starts. After you pay, we add your name, email, phone number, address, what you paid, and Stripe's payment reference, and email the order and drawings to the shop's Gmail inbox. That email has download links that work for 90 days.</p>
+    <p>We save the order when checkout starts, with where you came from, as kept in your browser. The payment page also asks how you found us, and you can skip it. After you pay, we add your name, email, phone number, address, what you paid, and Stripe's payment reference, and email the order and drawings to the shop's Gmail inbox. That email has download links that work for 90 days.</p>
     <p>We also keep a code made from your email address (a hash), with your order count and last order, to tell when a first-order discount is used again.</p>
     <p>If we ship your order and buy the label through EasyPost, EasyPost receives your name, address, phone number, and email for the label.</p>
-    <p>We email you when your order is paid and when it goes into production. Cloudflare sends these emails for us, so it receives your email address and what the email says.</p>
-    <p>Our order status page gets package tracking from EasyPost. Anyone who enters your order number sees the order’s status and package tracking, including the towns where it was scanned, but not your name, address, parts, or price. Your private link also shows your parts and the town they’re going to, so share it only with people you want to see that.</p>
+    <p>We email you when your order is paid, when it goes into production, and when it ships or is ready for pickup. After you have it, we send one email asking how the parts turned out, with a link to leave a review. Cloudflare sends these emails for us, so it receives your email address and what the email says.</p>
+    <p>Our order status page gets package tracking from EasyPost. Anyone who enters your order number sees the order’s status and package tracking, including the towns where it was scanned, but not your name, address, parts, or price. Your private link also shows your parts and the town they’re going to, and can put the same parts and drawings in a new order, so share it only with people you want to see that.</p>
   </div>
 
   <div>
@@ -77,6 +83,8 @@
   <div>
     <h2>Visit counts and cookies</h2>
     <p>We count visits with GoatCounter. Its script sends GoatCounter details of the visit, such as the page, the site you came from, and your screen size. The page's address is sent as well, including anything after a “?”, such as words typed into the homepage price box, the ID of a saved quote, or the ID of a Stripe checkout.</p>
+    <p>On the price page we also count steps, such as a drawing being opened or checkout starting. The count says nothing about you or your drawing.</p>
+    <p>When you order, email yourself a price, or send a request, we save the site, ad, or AI tool that brought you here, to learn which ones bring in work.</p>
     <p>Our public pages do not set cookies of their own. Stripe, on the payment page, and Jotform, on the backup form, may set theirs.</p>
   </div>
 

@@ -37,7 +37,9 @@
     });
     if (d.parts) {
       const ul = el('ul', 'tk-parts'); d.parts.forEach((p) => ul.append(el('li', '', `${p.qty} × ${p.text}`)));
-      cards.push(el('div', 'tk-card', el('h3', '', 'Your parts'), ul));
+      const card = el('div', 'tk-card', el('h3', '', 'Your parts'), ul);
+      if (REF.test(location.hash.slice(1))) { const a = el('a', 'btn light', 'Order these again '); a.href = 'custom-cut#again=' + location.hash.slice(1).toLowerCase(); a.append(el('span', 'arr', '→')); a.style.marginTop = '18px'; card.append(a); }
+      cards.push(card);
     }
     out.replaceChildren(...cards); out.hidden = false; h.focus({ preventScroll: true });
   }

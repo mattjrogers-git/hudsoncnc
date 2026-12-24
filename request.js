@@ -177,6 +177,7 @@
     var body = { ref: ref, took: Date.now() - started, check: check.token, files: files.map(function (x) { return x.token; }) };
     ['first', 'last', 'email', 'phone', 'company', 'project', 'design', 'material', 'quantity', 'size', 'needed', 'description', 'heard'].forEach(function (k) { body[k] = $(k).value; });
     body.leave_blank = form.elements.leave_blank.value;
+    try { body.source = JSON.parse(localStorage.getItem('hvcnc-source') || 'null'); } catch (e) { /* not kept */ }
     sending = true; busy('Sending…');
     again(function () { return post('/api/request', body); }).then(function (r) {
       sending = false; busy('');

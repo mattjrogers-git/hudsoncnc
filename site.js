@@ -6,6 +6,29 @@
   var reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   var fine = matchMedia('(pointer: fine)').matches;
 
+  /* ---------- where this visitor came from ----------
+     The first and the latest outside site, ad link, or AI tool, kept in this browser. It is sent to the shop only with an
+     order, a saved quote, or a project request (worker/source.js). Links in our own emails and coming back from Stripe
+     don't count. */
+  (function () {
+    try {
+      var q = new URLSearchParams(location.search), host = '';
+      try { host = document.referrer ? new URL(document.referrer).hostname.toLowerCase().replace(/^www\./, '') : ''; } catch (e) {}
+      if (host === location.hostname.replace(/^www\./, '') || /(^|\.)stripe\.com$|(^|\.)hudsoncnc\.com$/.test(host)) host = '';
+      if (q.get('utm_source') === 'hvcnc') return;
+      var t = { at: new Date().toISOString().slice(0, 10), page: location.pathname.slice(0, 80) }, any = false;
+      if (host) { t.from = host.slice(0, 80); any = true; }
+      ['source', 'medium', 'campaign', 'term', 'content'].forEach(function (k) { var v = q.get('utm_' + k); if (v) { t[k] = v.slice(0, 80); any = true; } });
+      ['gclid', 'gbraid', 'wbraid', 'msclkid', 'rdt_cid', 'oppref'].forEach(function (k) { var v = q.get(k); if (v && !t.click) { t.click = k; t.id = v.slice(0, 200); any = true; } });
+      if (q.has('quote') && !t.source) { t.source = 'connector'; any = true; }   // the pricing connector's order link
+      var s = JSON.parse(localStorage.getItem('hvcnc-source') || 'null') || {};
+      if (!any && s.first) return;
+      if (!s.first) s.first = t;
+      if (any) s.last = t;
+      localStorage.setItem('hvcnc-source', JSON.stringify(s));
+    } catch (e) { /* not kept */ }
+  })();
+
   /* ---------- menu ---------- */
   var head = document.querySelector('.head'), mb = document.getElementById('menu-btn');
   if (mb) {

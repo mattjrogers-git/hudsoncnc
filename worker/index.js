@@ -8,7 +8,9 @@
 //   POST /api/track           an order's status and package tracking, for the page /track (worker/track.js)
 //   GET  /api/file/:id        a signed download link for an uploaded drawing (used in the order email)
 //   GET  /api/pricing         prices changed on the admin page, for the quote page (worker/settings.js)
-//   GET  /api/quote/:id       the parts of a quote saved by the connector, for the quote page (worker/quotes.js)
+//   GET  /api/quote/:id       the parts of a saved quote, for the quote page (worker/quotes.js)
+//   POST /api/quote-email     save the cart as a quote and email its link to the customer (worker/quote-mail.js)
+//   GET  /api/again/:ref      the parts of a paid order, to order them again from its private link
 //   /api/request...           project requests from the contact page, with their files (worker/requests.js)
 //   POST /mcp                 the pricing connector for Claude and ChatGPT, when the MCP variable is "on" (worker/mcp.js)
 //   /admin/...                the shop's private order pages and weekly batch files (worker/admin.js)
@@ -16,7 +18,7 @@
 // Setup is in worker/README.md.
 import { EmailMessage } from 'cloudflare:email';
 import { SIGN, priceCart, withLiveRate, SHOP, MATERIALS, LEAD, fmtBit } from '../shop/pricing.js';
-import { parseDrawing, measure, measureItem, splitParts, piecesOf, withCarve } from '../shop/drawing.js';
+import { parseDrawing, measure, measureItem, splitParts, piecesOf, withCarve, previewPath } from '../shop/drawing.js';
 import { admin, refreshStock } from './admin.js';
 import { usePricing, publicSettings } from './settings.js';
 import { liveOn, cleanZip, quoteRate } from './shiprate.js';
@@ -29,27 +31,31 @@ import { cleanup } from './cleanup.js';
 import { mime } from './mail.js';
 import { requestApi, retryEmails } from './requests.js';
 import { trackApi, trackLink } from './track.js';
-import { mailCustomer, retryCustomerMail } from './customer-mail.js';
+import { mailCustomer, retryCustomerMail, followUps } from './customer-mail.js';
+import { emailQuote } from './quote-mail.js';
+import { cleanSource, sourceDetail, FOUND } from './source.js';
 
 const MAX_UPLOAD = 5 * 1024 * 1024;
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
 const money = (n) => '$' + n.toFixed(2);
 
 export default {
-  // wrangler.jsonc, triggers. Every 10 minutes: request emails that didn't go out. Once a day: the 90-day cleanup the
-  // privacy page promises.
-  async scheduled(event, env) { if (event.cron === '*/10 * * * *') await Promise.allSettled([retryEmails(env), retryCustomerMail(env)]); else await cleanup(env); },
+  // wrangler.jsonc, triggers. Every 10 minutes: request and customer emails that are due. Once a day: the 90-day cleanup the
+  // privacy page promises, and "how did your parts turn out" for orders that have arrived.
+  async scheduled(event, env) { if (event.cron === '*/10 * * * *') await Promise.allSettled([retryEmails(env), retryCustomerMail(env)]); else await Promise.allSettled([cleanup(env), followUps(env)]); },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const p = url.pathname;
     try {
       // Prices changed on the admin page apply to everything below (quote page, checkout, and the batch pages).
       if (p.startsWith('/api/') || p === '/admin' || p.startsWith('/admin/') || (p === '/mcp' && mcpOn(env))) await usePricing(env).catch((e) => console.log('pricing settings', e && e.message));
-      const limiter = request.method !== 'POST' ? null : p === '/mcp' ? env.MCP_LIMIT : ['/api/upload', '/api/ship-rate', '/api/checkout'].includes(p) ? env.ORDER_LIMIT : ['/api/request', '/api/request/upload'].includes(p) ? env.REQUEST_LIMIT : p === '/api/track' ? env.TRACK_LIMIT : null;
+      const limiter = request.method !== 'POST' ? null : p === '/mcp' ? env.MCP_LIMIT : ['/api/upload', '/api/ship-rate', '/api/checkout'].includes(p) ? env.ORDER_LIMIT : ['/api/request', '/api/request/upload'].includes(p) ? env.REQUEST_LIMIT : p === '/api/track' ? env.TRACK_LIMIT : p === '/api/quote-email' ? env.QUOTE_LIMIT : null;
       if (await tooFast(limiter, request)) return json({ error: 'Too many requests. Wait a minute and try again.' }, 429);
       if (p === '/mcp') return await mcp(request, env, siteUrl(env, url));
       if (p.startsWith('/api/quote/') && request.method === 'GET') return await getQuote(env, p.slice('/api/quote/'.length));
       if (p === '/api/pricing' && request.method === 'GET') return new Response(JSON.stringify({ ...publicSettings(await usePricing(env)), liveShipping: liveOn(env) }), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+      if (p === '/api/quote-email' && request.method === 'POST') return await quoteEmail(request, env, siteUrl(env, url));
+      if (p.startsWith('/api/again/') && request.method === 'GET') return await again(env, p.slice('/api/again/'.length));
       if (p === '/api/ship-rate' && request.method === 'POST') return await shipRate(request, env);
       if (p === '/api/upload' && request.method === 'POST') return await upload(request, env);
       if (p === '/api/checkout' && request.method === 'POST') return await checkout(request, env, url);
@@ -97,7 +103,7 @@ async function upload(request, env) {
 // Re-measure uploaded drawings from the stored file, so sizes and cut lengths can't be edited in the browser.
 const MAX_ORDER = 25;
 class BadOrder extends Error {}
-async function remeasure(items, env) {
+async function remeasure(items, env, preview = false) {   // preview: each file part gets its outline, for the page to draw
   const out = [], drawings = new Map(), splits = new Map(), sizes = new Map();
   if (Array.isArray(items) && items.length > MAX_ORDER) throw new BadOrder(`An order holds up to ${MAX_ORDER} different parts. Split it into two orders.`);
   for (const given of Array.isArray(items) ? items : []) {
@@ -128,7 +134,7 @@ async function remeasure(items, env) {
       m = sizes.get(key);
       if (raw.rev === 2 && splitOf().length) raw.pieces = piecesOf(splitOf());   // priced as one layout, packed as its parts
     }
-    out.push({ ...raw, fileName: d.name, width: m.width, height: m.height, cutLength: m.cutLength, pierces: m.pierces, insideRadius: m.insideRadius, groups: withCarve(m, raw.ops), tooMany: !!m.tooMany });
+    out.push({ ...raw, fileName: d.name, width: m.width, height: m.height, cutLength: m.cutLength, pierces: m.pierces, insideRadius: m.insideRadius, groups: withCarve(m, raw.ops), tooMany: !!m.tooMany, ...(preview ? { preview: previewPath(m, 600) } : {}) });
   }
   return out;
 }
@@ -161,6 +167,32 @@ async function shipRate(request, env) {
   if (!q) return json({ ok: false, fallback: true, amount: ups.amount });
   const way = withLiveRate(cart, q).shipping.find((s) => s.id === 'ups');
   return json({ ok: true, zip, box: ups.box, boxes: ups.boxes, way: { label: way.label, amount: way.amount, days: way.days, live: way.live } });
+}
+
+// ---------- quotes by email, and ordering again ----------
+async function quoteEmail(request, env, site) {
+  let body;
+  try { body = await request.json(); } catch { return json({ error: 'Bad request.' }, 400); }
+  let items;
+  try { items = await remeasure(body && body.items, env, true); } catch (e) { return orderProblem(e); }
+  const cart = priceCart(items);
+  if (cart.errors.length) return json({ error: cart.errors.join(' ') }, 400);
+  if (!cart.lines.length) return json({ error: 'Your order is empty.' }, 400);
+  const zip = cleanZip(body.zip), ups = body.delivery === 'ups' && cart.shipping.find((s) => s.id === 'ups');
+  if (ups && zip && liveOn(env)) { const q = await quoteRate(env, ups.boxes, zip); if (q) withLiveRate(cart, q); }
+  const r = await emailQuote(env, { email: body.email, trap: body.leave_blank, source: cleanSource(body.source), cart, way: ups && zip ? cart.shipping.find((s) => s.id === 'ups') : null, zip,
+    items: cart.lines.map((l, i) => ({ ...l.item, ...(items[i].preview ? { preview: items[i].preview } : {}) })) }, site);
+  return json(r.body, r.status);
+}
+// The private link of a paid order (hudsoncnc.com/track#<ref>) can put its parts back in the cart. Parts only: no price, name,
+// or address, and the page prices them again with today's numbers.
+async function again(env, ref) {
+  const o = env.FILES && /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(ref) ? await env.FILES.get(`orders/paid/${ref}.json`) : null;
+  if (!o) return json({ error: 'We could not find that order.' }, 404);
+  const order = await o.json();
+  let items;
+  try { items = await remeasure((order.lines || []).map((l) => l.item), env, true); } catch { return json({ error: 'A drawing from that order is missing.' }, 404); }
+  return json({ number: order.number || '', created: order.created, items });
 }
 
 // ---------- checkout ----------
@@ -203,6 +235,12 @@ async function checkout(request, env, url) {
   f.append('custom_fields[0][label][custom]', 'Notes for the shop (optional)');
   f.append('custom_fields[0][type]', 'text');
   f.append('custom_fields[0][optional]', 'true');
+  f.append('custom_fields[1][key]', 'found');
+  f.append('custom_fields[1][label][type]', 'custom');
+  f.append('custom_fields[1][label][custom]', 'How did you find us? (optional)');
+  f.append('custom_fields[1][type]', 'dropdown');
+  f.append('custom_fields[1][optional]', 'true');
+  Object.entries(FOUND).forEach(([value, label], i) => { f.append(`custom_fields[1][dropdown][options][${i}][value]`, value); f.append(`custom_fields[1][dropdown][options][${i}][label]`, label); });
   // Sales tax through Stripe Tax: STRIPE_AUTOMATIC_TAX_LIVE for real orders on hudsoncnc.com, STRIPE_AUTOMATIC_TAX for the
   // test site (only turn that on once New York is also registered in the sandbox's tax settings).
   const tax = (isLive(env, url) ? env.STRIPE_AUTOMATIC_TAX_LIVE : env.STRIPE_AUTOMATIC_TAX) === 'true';
@@ -268,7 +306,7 @@ async function checkout(request, env, url) {
     return json({ error: 'Checkout could not start. Please try again, or send the order as a quote request.' }, 502);
   }
   // Keep the full, re-priced order so the payment webhook can email it with the drawings.
-  if (env.FILES) await env.FILES.put(`orders/pending/${ref}.json`, JSON.stringify({ ref, number, session: out.id, created: new Date().toISOString(), delivery: way, lead: cart.lead, subtotal: cart.subtotal, drawings: cart.drawings, drawingFee: cart.drawingFee, setupFee: cart.setupFee, minimumCharge: cart.minimumCharge, minimumKind: cart.minimumKind, weightLb: cart.weightLb, lines: cart.lines.map((l) => ({ text: l.text, item: l.item, unit: l.unit, total: l.total, discount: l.discount, plan: l.plan })) }));
+  if (env.FILES) await env.FILES.put(`orders/pending/${ref}.json`, JSON.stringify({ ref, number, session: out.id, created: new Date().toISOString(), delivery: way, lead: cart.lead, source: cleanSource(body.source), subtotal: cart.subtotal, drawings: cart.drawings, drawingFee: cart.drawingFee, setupFee: cart.setupFee, minimumCharge: cart.minimumCharge, minimumKind: cart.minimumKind, weightLb: cart.weightLb, lines: cart.lines.map((l) => ({ text: l.text, item: l.item, unit: l.unit, total: l.total, discount: l.discount, plan: l.plan })) }));
   return json({ url: out.url });
 }
 
@@ -324,6 +362,8 @@ async function webhook(request, env, url) {
     await env.FILES.put(key, JSON.stringify({ last: ref, count: ((prior && (await prior.json()).count) || 0) + 1 }));
   }
   order.discount = discount / 100;
+  const said = (s.custom_fields || []).find((f) => f.key === 'found');
+  if (said && said.dropdown && FOUND[said.dropdown.value]) order.found = said.dropdown.value;
   // Shipping was priced to the ZIP typed in the cart; flag it when the address given at checkout is somewhere else.
   const shipZip = cleanZip(shipDetails(s) && shipDetails(s).address && shipDetails(s).address.postal_code);
   if (order.delivery && order.delivery.live && shipZip && shipZip !== order.delivery.live.zip) order.zipFlag = { quoted: order.delivery.live.zip, address: shipZip };
@@ -407,6 +447,7 @@ async function orderEmail(order, s, env, site) {
     order.repeatCustomer && !order.discountFlag ? 'Returning customer.' : null,
     s.total_details && s.total_details.amount_tax ? `Tax: ${money(s.total_details.amount_tax / 100)}` : null,
     `Paid: ${money(s.amount_total / 100)}`,
+    `Came from: ${sourceDetail(order.source)}${order.found ? `. They say: ${FOUND[order.found]}` : ''}`,
     s.payment_intent ? `Stripe: https://dashboard.stripe.com/payments/${s.payment_intent}` : null,
   ].filter((x) => x !== null).join('\n');
   return mime(env.ORDER_FROM, env.ORDER_TO, `Order ${order.number ? order.number + ' ' : ''}${money(s.amount_total / 100)}: ${order.lines.length} part${order.lines.length > 1 ? 's' : ''}, ${c.name || 'online customer'}`, text, files, c.email);

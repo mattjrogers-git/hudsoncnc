@@ -2,6 +2,7 @@
 //   /admin/requests                     every open request (?all=1 for closed ones and possible spam too)
 //   /admin/request/<ref>                one request: answers, files, status, notes, delete
 //   /admin/request/<ref>/file/<id>      one of its files (?show=1 for a picture on the page)
+import { sourceDetail } from './source.js';
 import { FIELDS, shownValue, sizeText, isPicture, getRequest, saveRequest, listRequests, listFiles, deleteRequest, sendFile, startLink } from './requests.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -31,7 +32,7 @@ function requestPage(r, msg) {
     ${r.unchecked ? '<div class="card" style="background:#fff7e0;border-color:#f0dca8">This one didn’t pass the bot check, so it may be spam. Some real customers’ browsers block the check.</div>' : ''}
     <div class="row noprint" style="margin-bottom:16px"><a class="btn" href="${startLink(r)}" target="_blank" rel="noopener">Start job in Claude</a><a class="btn light" href="${esc(mail)}">Email ${esc(first)}</a>${f.phone ? `<a class="btn light" href="tel:${esc(f.phone.replace(/[^\d+]/g, ''))}">Call</a>` : ''}<button class="light" onclick="print()">Print</button></div>
     <div class="card"><h2 style="margin-top:0">Project</h2><p class="desc">${esc(f.description)}</p></div>
-    <div class="card"><h2 style="margin-top:0">Details</h2><dl class="kv">${FIELDS.filter(([k]) => k !== 'description' && f[k]).map(([k, label]) => `<dt>${esc(label)}</dt><dd>${esc(shownValue(k, f))}</dd>`).join('')}</dl></div>
+    <div class="card"><h2 style="margin-top:0">Details</h2><dl class="kv">${FIELDS.filter(([k]) => k !== 'description' && f[k]).map(([k, label]) => `<dt>${esc(label)}</dt><dd>${esc(shownValue(k, f))}</dd>`).join('')}<dt>Came from</dt><dd>${esc(sourceDetail(r.source))}</dd></dl></div>
     <div class="card"><h2 style="margin-top:0">Files</h2>${r.files.length ? `<ul class="fl">${r.files.map((x) => `<li>${isPicture(x.name) ? `<a href="${link(x)}?show=1"><img src="${link(x)}?show=1" alt="" loading="lazy"></a>` : ''}<span><b>${esc(x.name)}</b><br><span class="muted">${sizeText(x.size)}</span></span><a class="btn light" href="${link(x)}">Download</a></li>`).join('')}</ul>` : '<p class="muted" style="margin:0">No files.</p>'}</div>
     <form method="post" class="card"><h2 style="margin-top:0">Update</h2><div class="grid"><label>Status<select name="status">${Object.entries(REQUEST_STATUS).map(([k, v]) => `<option value="${k}"${k === r.status ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
       <label style="grid-column:1/-1">Shop notes (only you see these)<textarea name="shopnote">${esc(r.shopnote || '')}</textarea></label></div><div class="row" style="margin-top:12px"><button>Save</button></div></form>

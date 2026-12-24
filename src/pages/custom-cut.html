@@ -76,14 +76,41 @@
 .tight input { margin-top: 3px; width: 18px; height: 18px; flex: none; }
 .plan { font: 500 .78rem/1.45 var(--f-mono); color: var(--ink-2); background: #f3f4f2; border-radius: 10px; padding: 10px 12px; }
 .plan:empty { display: none; }
-.qty { display: inline-grid; grid-template-columns: 48px 84px 48px; border: 1px solid var(--rule-2); border-radius: 12px; overflow: hidden; background: #fff; }
+.qty { justify-self: start; display: inline-grid; grid-template-columns: 48px 84px 48px; border: 1px solid var(--rule-2); border-radius: 12px; overflow: hidden; background: #fff; }
 .qty button { border: 0; background: none; font: 500 1.2rem/1 var(--f-mono); cursor: pointer; color: var(--ink); }
 .qty button:hover { background: var(--paper); }
 .qty input { border: 0; border-inline: 1px solid var(--rule-2); border-radius: 0; text-align: center; min-height: 48px; font: 500 1rem/1 var(--f-mono); width: 100%; }
 .qty input:focus { outline: none; background: var(--accent-2); }
-.breaks { display: flex; flex-wrap: wrap; gap: 6px; }
-.breaks span { font: 500 .72rem/1 var(--f-mono); padding: 7px 9px; border-radius: 999px; border: 1px solid var(--rule-2); color: var(--ink-2); transition: background .25s, color .25s, border-color .25s; }
-.breaks span.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.breaks { display: grid; grid-template-columns: repeat(var(--n, 5), minmax(0, 1fr)); border: 1px solid var(--rule-2); border-radius: 12px; overflow: hidden; background: #fff; }
+.breaks[hidden] { display: none; }
+.breaks button { display: grid; gap: 5px; align-content: start; justify-items: center; min-width: 0; padding: 12px 4px; border: 0; border-left: 1px solid var(--rule); background: none; color: var(--ink); cursor: pointer; transition: background .2s, color .2s; }
+.breaks button:first-child { border-left: 0; }
+.breaks button:hover { background: var(--paper); }
+.breaks button:focus-visible { outline-offset: -3px; }
+.breaks b { font: 600 1rem/1 var(--f-sans); }
+.breaks span { font: 500 .95rem/1.1 var(--f-mono); letter-spacing: -.02em; }
+.breaks small { font: 400 .8rem/1.1 var(--f-sans); color: var(--ink-2); }
+.breaks button.on { background: var(--accent); color: #fff; }
+.breaks button.on small { color: #fff; }
+.breaks-note { margin: 0; color: var(--ink-2); font-size: .92rem; }
+@media (max-width: 560px) { .breaks { grid-template-columns: repeat(6, minmax(0, 1fr)); } .breaks button { grid-column: span 2; } .breaks button:nth-child(4) { border-left: 0; } .breaks button:nth-child(n+4) { border-top: 1px solid var(--rule); } .breaks button:nth-child(4):nth-last-child(2), .breaks button:nth-child(5):last-child { grid-column: span 3; } }
+.right { display: grid; gap: 6px; padding: 16px 18px; border-radius: 14px; background: var(--accent-2); }
+.right b { font-size: 1.02rem; line-height: 1.3; }
+.right p { margin: 0; color: var(--ink-2); font-size: .95rem; line-height: 1.5; }
+.right a { color: var(--ink); }
+.cc-stage .right { margin-top: 16px; }
+.qm { display: grid; gap: 8px; padding-top: 18px; border-top: 1px solid var(--rule-2); }
+.qm[hidden], .qm.sent .qm-row, .qm.sent .qm-lab, .qm:not(.sent) .qm-ok { display: none; }
+.qm-lab { font-weight: 600; font-size: 1rem; line-height: 1.35; }
+.qm-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; }
+.qm input[type=email] { min-width: 0; min-height: 48px; padding: 0 14px; border: 1px solid #8b949a; border-radius: 12px; background: #fff; color: var(--ink); font: 400 1rem/1.2 var(--f-sans); }
+.qm input[type=email]:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-2); }
+.cart-sum .qm button { width: auto; min-height: 48px; padding: 0 18px; border-radius: 12px; border: 1px solid var(--ink); background: #fff; color: var(--ink); font: 600 1rem/1 var(--f-sans); cursor: pointer; }
+.cart-sum .qm button:hover { background: var(--ink); color: #fff; }
+.qm p { margin: 0; font-size: .95rem; line-height: 1.5; color: var(--ink-2); }
+.qm .qm-err { color: #8a2b1d; } .qm .qm-err:empty { display: none; }
+.qm .qm-ok { color: var(--ink); font-weight: 500; }
+.qm .trap { position: absolute; left: -9999px; }
 
 .cc-price { position: relative; z-index: 5; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 14px 20px; align-items: center; padding: 18px 20px; border-radius: 20px; background: var(--ink); color: #fff; box-shadow: 0 24px 50px -28px rgba(15,19,22,.6); }
 .cc-price .amt { display: grid; gap: 6px; min-width: 0; }
@@ -271,7 +298,6 @@
 .tip p { font-size: .8125rem; letter-spacing: .06em; line-height: 1.4; }
 .tight { font-size: .9375rem; }
 .plan { font-size: .875rem; }
-.breaks span { font-size: .8125rem; padding: 8px 10px; }
 .cc-price .amt small { font-size: .8125rem; letter-spacing: .08em; line-height: 1.2; }
 .cc-price .amt span { font-size: .875rem; }
 .cc-price.empty .amt span { font-size: .9375rem; }
@@ -333,7 +359,7 @@
       <p class="lede">Send an SVG or DXF, pick a material, and see your price right away, with quantity breaks built in. No drawing? Type what you need, like a 6″ star or a 4″ × 12″ oval, and we draw it for you. Cut on our laser and CNC router in New Paltz, NY.</p>
       <div class="facts">
         <div><b>Parts up to 4′ × 8′</b><span>Online. Bigger parts are quoted.</span></div>
-        <div><b data-maxbreak>Up to 30% off</b><span>Quantity breaks from 10 pieces</span></div>
+        <div><b data-maxbreak>Up to 35% off</b><span>Quantity breaks from 10 pieces</span></div>
         <div><b>Cut in 7–10 days</b><span>Then 2–5 days to ship, or pick up</span></div>
         <div><b data-minimum>$40 minimum</b><span>One part is a fine order</span></div>
       </div>
@@ -436,10 +462,9 @@
 
     <fieldset class="cc-step">
       <legend><i>02</i> Quantity</legend>
-      <div style="display:flex;flex-wrap:wrap;gap:14px;align-items:center">
-        <div class="qty"><button type="button" id="q-dn" aria-label="One fewer">−</button><input id="q" inputmode="numeric" value="1" aria-label="Quantity"><button type="button" id="q-up" aria-label="One more">+</button></div>
-        <div class="breaks" id="breaks"></div>
-      </div>
+      <div class="qty"><button type="button" id="q-dn" aria-label="One fewer">−</button><input id="q" inputmode="numeric" value="1" aria-label="Quantity"><button type="button" id="q-up" aria-label="One more">+</button></div>
+      <div class="breaks" id="breaks" role="group" aria-label="Price each, by quantity"></div>
+      <p class="breaks-note" id="breaks-note"></p>
     </fieldset>
 
     <fieldset class="cc-step">
@@ -534,6 +559,7 @@
         <div class="tot"><span>Total before tax</span><span id="s-tot">$0.00</span></div>
       </div>
       <button class="btn" type="button" id="checkout" disabled>Check out securely <span class="arr">→</span></button>
+      <div class="right"><b>Right, or we make it right</b><p>If we make a mistake or your parts arrive damaged, send photos within 14 days and we’ll remake them or refund you. You can cancel for a full refund any time before we cut. <a href="terms.html">Terms</a></p></div>
       <p class="fine" id="s-draw-note" hidden></p>
       <p class="fine" id="s-min-note" hidden></p>
       <p class="cc-err" id="c-err" style="color:#b4321f"></p>
@@ -541,6 +567,13 @@
         <p><b>Online payment isn't switched on yet.</b> Email this order to the shop instead<span id="fb-attach"></span>, and we'll confirm it and send a payment link, usually within one business day.</p>
         <div class="row"><a class="btn" id="mail-order" href="#">Email this order <span class="arr">→</span></a><button class="btn light" type="button" id="copy-order">Copy order details</button></div>
       </div>
+      <form class="qm" id="qm" novalidate hidden>
+        <label class="qm-lab" for="qm-email">Not ready? Email yourself this price</label>
+        <div class="qm-row"><input type="email" id="qm-email" name="email" autocomplete="email" maxlength="200" placeholder="you@example.com" aria-describedby="qm-err"><button type="submit" id="qm-go">Email it</button></div>
+        <input class="trap" type="text" name="leave_blank" tabindex="-1" autocomplete="off" aria-hidden="true">
+        <p class="qm-err" id="qm-err" role="alert"></p>
+        <p class="qm-ok" id="qm-ok" role="status"></p>
+      </form>
       <p class="fine" id="lead-fine"></p>
       <p class="fine">Secure checkout through Stripe: card, bank, Cash App, Klarna, and Amazon Pay, plus Apple Pay or Google Pay where your browser supports them. Sales tax is added at checkout where it applies.</p>
       <p class="fine">Every file is checked before cutting. If a drawing has unconnected lines or other problems, we email you to fix it, or we redraw it for a quoted fee, before anything is cut.</p>

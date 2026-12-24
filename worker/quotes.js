@@ -1,5 +1,6 @@
-// Saved quotes: parts priced by the connector (worker/mcp.js), kept so the price page can add them to the order.
-// R2 key quotes/<uuid>.json, schema "hvcnc-quote/1": { schema, created, source: 'mcp', items: [normalized item + fileId + preview] }.
+// Saved quotes: parts priced by the connector (worker/mcp.js) or emailed from the cart (worker/quote-mail.js), kept so the
+// price page can add them to the order.
+// R2 key quotes/<uuid>.json, schema "hvcnc-quote/1": { schema, created, source: 'mcp' | 'email', items: [normalized item + fileId + preview] }.
 // A quote never changes: adding parts writes a new one under a new id. Only the parts are kept, never a price: the page and
 // checkout price them again with the current settings. No customer data.
 //
@@ -10,9 +11,9 @@ export const MAX_AGE_DAYS = 30;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 export const isQuoteId = (id) => typeof id === 'string' && UUID.test(id);
 
-export async function saveQuote(env, items) {
+export async function saveQuote(env, items, source = 'mcp') {
   const id = crypto.randomUUID();
-  const quote = { schema: SCHEMA, created: new Date().toISOString(), source: 'mcp', items };
+  const quote = { schema: SCHEMA, created: new Date().toISOString(), source, items };
   await env.FILES.put(`quotes/${id}.json`, JSON.stringify(quote), { httpMetadata: { contentType: 'application/json' } });
   return { id, quote };
 }

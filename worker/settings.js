@@ -21,6 +21,15 @@ export const KEY = 'settings/pricing.json';
 export const SCHEMA = 'hvcnc-pricing/1';
 const empty = () => ({ schema: SCHEMA, values: {}, sales: {}, meta: {}, log: [] });
 
+// Numbers Matt has since replaced in shop/pricing.js. One saved on the Prices page before the date steps aside for the new
+// number; one saved after it counts. (Matt, 2026-12-23: every quantity discount goes up. 100+ and 50+ had saved numbers.)
+const REPLACED = { 'SHOP/breaks/0/1': '2026-12-24T04:00:00Z', 'SHOP/breaks/1/1': '2026-12-24T04:00:00Z' };
+export function dropReplaced(s) {
+  const values = { ...s.values }, meta = { ...s.meta };
+  for (const [path, since] of Object.entries(REPLACED)) if (path in values && !(((meta[path] || {}).at || '') >= since)) { delete values[path]; delete meta[path]; }
+  return { ...s, values, meta };
+}
+
 // One copy per Worker instance, re-read from R2 at most every few seconds, so a saved change is live almost at once.
 let cache = null, cachedAt = 0;
 const TTL = 5000;
@@ -31,7 +40,7 @@ export async function loadSettings(env, fresh = false) {
   const o = await env.FILES.get(KEY);
   let s = null;
   try { s = o ? await o.json() : null; } catch { s = null; }
-  cache = { ...empty(), ...(s || {}) };
+  cache = dropReplaced({ ...empty(), ...(s || {}) });
   cachedAt = Date.now();
   return cache;
 }

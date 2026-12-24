@@ -16,6 +16,8 @@
 //   /admin/prices/add       add a material or a thickness; /admin/prices/remove?key=... deletes a material or removes a thickness you added
 //   /admin/prices/rename?mat=...  rename a material; /admin/prices/restore (POST) brings a deleted material back
 //   /admin/stock            full sheets on the shelf per material and thickness, what open orders need, and what's free
+//   /admin/quotes           carts customers emailed to themselves, and whether they ordered (worker/sales-admin.js)
+//   /admin/sources          where orders, quotes and requests came from, with sales for each (?days=30)
 //   /admin/requests         project requests from the contact page; /admin/request/<ref> is one (worker/requests-admin.js)
 //   /admin/file/<id>        an uploaded drawing, as the customer sent it
 //
@@ -29,8 +31,10 @@ import { labelCard, labelPost, printPage, manyBoxes, labelsOf } from './labels.j
 import { itemGeometry, layout, toDxf, partSvg, layoutSvg, sheetFor, LAYERS, zonesUsed, ZONES, offcutArea, recutSheet, stockCuts } from './nest.js';
 import { toLbrn2 } from './lbrn2.js';
 import { trackLink } from './track.js';
-import { mailCustomer, mailCard, mailPost } from './customer-mail.js';
+import { mailCustomer, mailOnStatus, mailCard, mailPost } from './customer-mail.js';
 import { requestsAdmin } from './requests-admin.js';
+import { quotesPage, sourcesPage } from './sales-admin.js';
+import { sourceDetail, FOUND } from './source.js';
 import { loadInventory, saveInventory, available, keeper, offcutMin, makeOffcut, setStatus, blankSizes, KEEP_WHOLE, pieceRects, laserFit } from './offcuts.js';
 
 const COOKIE = 'hv_admin';
@@ -137,7 +141,7 @@ textarea{min-height:70px}label{display:grid;gap:4px;font-size:13px;color:#545c63
 
 function shell(title, body, on = '') {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} · HVCNC orders</title><style>${CSS}</style></head><body>
-<header><b>Hudson Valley CNC · Orders</b><a href="/admin" class="${on === 'orders' ? 'on' : ''}">Open orders</a><a href="/admin?all=1" class="${on === 'all' ? 'on' : ''}">All orders</a><a href="/admin/requests" class="${on === 'requests' ? 'on' : ''}">Requests</a><a href="/admin/batch" class="${on === 'batch' ? 'on' : ''}">Weekly batch</a><a href="/admin/offcuts" class="${on === 'offcuts' ? 'on' : ''}">Offcuts</a><a href="/admin/stock" class="${on === 'stock' ? 'on' : ''}">Stock</a><a href="/admin/prices" class="${on === 'prices' ? 'on' : ''}">Prices</a><a href="/admin/logout">Sign out</a></header>
+<header><b>Hudson Valley CNC · Orders</b><a href="/admin" class="${on === 'orders' ? 'on' : ''}">Open orders</a><a href="/admin?all=1" class="${on === 'all' ? 'on' : ''}">All orders</a><a href="/admin/requests" class="${on === 'requests' ? 'on' : ''}">Requests</a><a href="/admin/quotes" class="${on === 'quotes' ? 'on' : ''}">Quotes</a><a href="/admin/batch" class="${on === 'batch' ? 'on' : ''}">Weekly batch</a><a href="/admin/offcuts" class="${on === 'offcuts' ? 'on' : ''}">Offcuts</a><a href="/admin/stock" class="${on === 'stock' ? 'on' : ''}">Stock</a><a href="/admin/prices" class="${on === 'prices' ? 'on' : ''}">Prices</a><a href="/admin/sources" class="${on === 'sources' ? 'on' : ''}">Sources</a><a href="/admin/logout">Sign out</a></header>
 <main>${body}</main></body></html>`;
 }
 function loginPage(msg = '', next = '/admin') {
@@ -218,7 +222,7 @@ async function orderPage(env, o, site, msg = '', labelHtml = '', mailHtml = '') 
     <div class="row" style="justify-content:space-between"><div><h1>${esc(o.number)}</h1><p class="sub">Paid ${esc((o.created || '').slice(0, 10))} (${ago(o.created)}) · ${pill(o.status)} ${leadOf(o)}</p></div>
       <div class="row noprint"><a class="btn light" href="${esc(link)}" target="_blank">Customer's status page</a><button class="light" data-link="${esc(link)}" onclick="navigator.clipboard.writeText(this.dataset.link).then(()=>{this.textContent='Copied'})">Copy its link</button><button class="light" onclick="print()">Print job sheet</button></div></div>
     <div class="grid">
-      <div class="card"><h2 style="margin-top:0">Customer</h2><dl class="kv"><dt>Name</dt><dd>${esc(c.name || '')}</dd><dt>Email</dt><dd><a href="mailto:${esc(c.email || '')}">${esc(c.email || '')}</a></dd><dt>Phone</dt><dd>${esc(c.phone || '')}</dd>${o.notes ? `<dt>Order notes</dt><dd><b>${esc(o.notes)}</b></dd>` : ''}</dl></div>
+      <div class="card"><h2 style="margin-top:0">Customer</h2><dl class="kv"><dt>Name</dt><dd>${esc(c.name || '')}</dd><dt>Email</dt><dd><a href="mailto:${esc(c.email || '')}">${esc(c.email || '')}</a></dd><dt>Phone</dt><dd>${esc(c.phone || '')}</dd>${o.notes ? `<dt>Order notes</dt><dd><b>${esc(o.notes)}</b></dd>` : ''}<dt>Came from</dt><dd>${esc(sourceDetail(o.source))}${o.found ? `<br>They say: ${esc(FOUND[o.found] || o.found)}` : ''}</dd></dl></div>
       <div class="card"><h2 style="margin-top:0">${shipping(o) ? 'Shipping' : 'Pickup'}</h2><dl class="kv">
         ${shipping(o) ? `${manyBoxes(o) ? `<dt>Boxes</dt><dd>${manyBoxes(o).map((b, i) => `<b>${i + 1}.</b> ${esc(b.name)} (${b.l}″ × ${b.w}″ × ${b.h}″), about ${Math.ceil(b.packedLb)} lb packed<div class="muted">${esc((b.contents || []).join(', '))}</div>`).join('')}</dd>` : `<dt>Box</dt><dd>${o.delivery.box ? `${esc(o.delivery.box.name)} (${o.delivery.box.l}″ × ${o.delivery.box.w}″${o.delivery.box.h ? ` × ${o.delivery.box.h}″` : ''})` : esc(o.delivery.label)}</dd><dt>Weight</dt><dd>About ${Math.max(1, Math.ceil((o.delivery.box && o.delivery.box.packedLb) || o.weightLb || 0))} lb${o.delivery.box && o.delivery.box.packedLb ? ' packed' : ''}</dd>`}<dt>Paid service</dt><dd>${o.delivery.live ? `${esc(o.delivery.live.label)}. EasyPost priced it at ${money(o.delivery.live.rate)} to ZIP ${esc(o.delivery.live.zip)}, plus ${money(o.delivery.live.packing)} packing.` : 'Flat box price'}${o.delivery.flatFallback ? '<br><b>Check the label price: EasyPost didn’t answer at checkout, so this was charged at the flat box price.</b>' : ''}${o.zipFlag ? `<br><b>Check the label price: priced to ZIP ${esc(o.zipFlag.quoted)}, but the address is ZIP ${esc(o.zipFlag.address)}.</b>` : ''}</dd><dt>Paid for shipping</dt><dd>${money(o.delivery.amount)}</dd><dt>Address</dt><dd style="white-space:pre-line">${esc(addr)}</dd><dt>Tracking</dt><dd>${esc(o.tracking || '–')}</dd>`
         : '<dt>Where</dt><dd>30 Crispell Lane, New Paltz</dd>'}
@@ -776,7 +780,7 @@ async function markGroupCut(env, g, inv) {
     }
     touched.set(e.o.ref, e.o);
   }
-  for (const o of touched.values()) { advance(o); await saveOrder(env, o); }
+  for (const o of touched.values()) { const was = o.status; advance(o); await saveOrder(env, o); await mailOnStatus(env, o, was, env.SITE_URL); }
   if (g.lock) await dropLock(env, g.key);
   await refreshStock(env);
   if (added.length) return redirect(`/admin/offcuts?added=${encodeURIComponent(added.join(','))}`);
@@ -1044,6 +1048,8 @@ export async function admin(request, env, url) {
   if (p === '/admin/offcuts/labels') return offcutLabels(env, (url.searchParams.get('ids') || '').split(',').filter(Boolean).slice(0, 60));
   if (p === '/admin/offcuts/dxf') return offcutDxf(env, url.searchParams.get('id') || '');
   if (p === '/admin/offcuts.json') return new Response(JSON.stringify(await loadInventory(env), null, 1), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+  if (p === '/admin/quotes') return html(shell('Quotes', await quotesPage(env, await listOrders(env), site), 'quotes'));
+  if (p === '/admin/sources') return html(shell('Sources', await sourcesPage(env, await listOrders(env), url), 'sources'));
   if (p.startsWith('/admin/request')) {
     const res = await requestsAdmin(request, env, url, p);
     if (res instanceof Response) return res;
@@ -1055,11 +1061,11 @@ export async function admin(request, env, url) {
     const o = await getOrder(env, m[1]);
     if (!o) return html(shell('Not found', '<div class="card">No order with that number.</div>'), 404);
     // Shipping labels from EasyPost (worker/labels.js).
-    if (m[2] === '/label' && request.method === 'POST') { const msg = await labelPost(request, env, url, o); await saveOrder(env, o); return redirect(`/admin/order/${o.ref}?msg=${encodeURIComponent(msg)}#label`); }
+    if (m[2] === '/label' && request.method === 'POST') { const was = o.status, msg = await labelPost(request, env, url, o); await saveOrder(env, o); await mailOnStatus(env, o, was, site); return redirect(`/admin/order/${o.ref}?msg=${encodeURIComponent(msg)}#label`); }
     if (m[2] === '/mail' && request.method === 'POST') return redirect(`/admin/order/${o.ref}?msg=${encodeURIComponent((await mailPost(request, env, o, site)).slice(0, 290))}`);
     if (m[2] === '/label/print') { const page = printPage(o, url.searchParams.get('box')); return page ? html(page) : redirect(`/admin/order/${o.ref}#label`); }
     if (m[2]) return html(shell('Not found', '<div class="card">Page not found.</div>'), 404);
-    if (request.method === 'POST') { await saveOrderForm(request, env, o); await refreshStock(env); return redirect(`/admin/order/${o.ref}?saved=1`); }
+    if (request.method === 'POST') { const was = o.status; await saveOrderForm(request, env, o); await mailOnStatus(env, o, was, site); await refreshStock(env); return redirect(`/admin/order/${o.ref}?saved=1`); }
     return html(await orderPage(env, o, site, url.searchParams.has('saved') ? 'Saved.' : (url.searchParams.get('msg') || '').slice(0, 300), labelCard(o, env, url), await mailCard(env, o)));
   }
   return html(shell('Not found', '<div class="card">Page not found.</div>'), 404);
