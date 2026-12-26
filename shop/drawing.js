@@ -3,7 +3,7 @@
 // Custom Cut page and the checkout server run exactly the same measurement.
 //
 // parseDrawing(text, fileName) -> { kind, contours, unitsGuess, warnings }   (coordinates in file units)
-// Layers and labels can say what a shape is for (readMark): POCKET_0.250, ENGRAVE, VCARVE_0.125, SHEET_48x96_NOCUT, or the
+// Layers and labels can say what a shape is for (readMark): POCKET_0.250, ENGRAVE, VCARVE_0.125, SHEET_48x96_NOCUT, BEVEL_15, or the
 // "6 mm deep" titles in a Claude 3D Builds SVG. measure(..., { rev: 2 }) uses them, and splitParts() finds separate parts in one file.
 // Orders saved before rev 2 (2026-12-21) have no rev, and are still measured the old way, so their features keep their order.
 // measure(drawing, units)       -> { width, height, cutLength, pierces, insideRadius, scale, units }  (inches)
@@ -37,6 +37,8 @@ export function readMark(name) {
   const s = String(name || '').trim().toLowerCase().replace(/v[-_ ]?carv(e|ing)/g, 'vcarve');
   if (!s) return null;
   if (/(^|[^a-z])no[-_ ]?cut([^a-z]|$)/.test(s) || /^sheet([-_ ]?\d+(\.\d+)?\s*x\s*\d.*)?$/.test(s) || /^(defpoints|dimensions?|dims?|notes?|labels?|construction|annotations?)$/.test(s)) return { k: 'skip' };
+  const bev = /^bevel[-_ ]?(15|30|45)(?:[-_ ]?(?:deg|degrees?)|°)?$/.exec(s);   // the angles in BEVEL (pricing.js); any other is read as a plain cut line
+  if (bev) return { k: 'b', a: +bev[1] };
   const w = /(^|[^a-z])(pocket|recess|dado|rabbet|vcarve|engrave|engraving|etch|score)s?([^a-z]|$)/.exec(s);
   if (!w) { const t = /^([\d./ ]+(?:mm|cm|inches|inch|in|"|\u2033))\s*deep$/.exec(s), d = t && readDepth(t[1]); return d && d.d > 0 ? { k: 'p', ...d } : null; }
   if (/^(engrav|etch|score)/.test(w[2])) return { k: 'e' };
@@ -49,6 +51,7 @@ export function readMark(name) {
 function markOp(mark, k) {
   if (!mark || mark.k === 'skip') return null;
   if (mark.k === 'e') return 'e';
+  if (mark.k === 'b') return `b${mark.a}`;
   if (mark.d == null) return null;
   const mm = Math.abs(k * 25.4 - 1) < 1e-3;
   const f = mark.u === 'mm' ? 1 / 25.4 : mark.u === 'cm' ? 1 / 2.54 : mark.u === 'in' ? 1 : mm ? (mark.d < 1 ? 1 : 1 / 25.4) : mark.d > 1.5 ? 1 / 25.4 : 1;
@@ -510,7 +513,7 @@ export function measure(drawing, units, { rev = 1 } = {}) {
     seen.add(key); cs.push(c); ops.push(o);
   }
   const m = measureShapes(cs, ops, k);
-  return { ...m, duplicates: twice, skipped, marksDropped: !useMarks && use.some((c) => opOf(c) !== 't'), noDepth: use.some((c) => c.mark && c.mark.k !== 'e' && c.mark.k !== 'skip' && c.mark.d == null), marked: m.fileOps.some((o) => o !== 't') };
+  return { ...m, duplicates: twice, skipped, marksDropped: !useMarks && use.some((c) => opOf(c) !== 't'), noDepth: use.some((c) => c.mark && c.mark.k !== 'e' && c.mark.k !== 'b' && c.mark.k !== 'skip' && c.mark.d == null), marked: m.fileOps.some((o) => o !== 't') };
 }
 function measureShapes(cs, ops, k) {
   const all = bounds(cs);
@@ -548,6 +551,13 @@ function measureShapes(cs, ops, k) {
 // lines outside every outline make it unclear), else [{ n, m, from, at }]: n copies of a part, its own measurements (m, as from measure()),
 // which of the whole drawing's shapes it is made of (from), and the middle of every copy (at), in the drawing's units.
 // Copies count as the same part when they're the same way round; a turned or mirrored one is its own part.
+function onEdge(p, pts, tol) {
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, ay] = pts[i - 1], dx = pts[i][0] - ax, dy = pts[i][1] - ay, L = dx * dx + dy * dy, t = L ? Math.max(0, Math.min(1, ((p[0] - ax) * dx + (p[1] - ay) * dy) / L)) : 0;
+    if (Math.hypot(p[0] - ax - t * dx, p[1] - ay - t * dy) <= tol) return true;
+  }
+  return false;
+}
 export function splitParts(drawing, units, whole = measure(drawing, units, { rev: 2 })) {
   const { contours: cs, ops, role, parent, depth, scale: k } = whole;
   const roots = cs.map((c, i) => (c.closed && role[i] === 'outline' && depth[i] === 0 ? i : -1)).filter((i) => i >= 0);
@@ -560,6 +570,8 @@ export function splitParts(drawing, units, whole = measure(drawing, units, { rev
     let r = i;
     if (cs[i].closed) { const seen = new Set(); while (parent[r] >= 0 && !seen.has(r)) { seen.add(r); r = parent[r]; } }
     if (!sets.has(r)) { const p = cs[i].pts, mid = p[Math.floor(p.length / 2)], q = [(p[0][0] + mid[0]) / 2, (p[0][1] + mid[1]) / 2]; r = real.find((j) => [q, mid, p[0]].some((x) => inside(x, cs[j].pts))) ?? -1; }
+    // A bevel line lies right on its part's edge, where inside or outside is a coin toss: it goes with the part whose edge it's on.
+    if (/^b\d/.test(String(ops[i]))) r = real.find((j) => cs[i].pts.every((p) => onEdge(p, cs[j].pts, 0.002 / k))) ?? r;
     if (!sets.has(r)) return null;
     sets.get(r).push(i);
   }

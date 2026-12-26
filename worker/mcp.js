@@ -352,7 +352,7 @@ function layersSaid(m) {
   const n = new Map();
   m.fileOps.forEach((o, g) => {
     if (o === 't') return;
-    const what = o === 'e' ? 'engraved' : P.vDepth(o) ? `V-carved up to ${P.fmtFrac(P.vDepth(o))} deep` : `pocketed ${P.fmtFrac(o)} deep`;
+    const what = o === 'e' ? 'engraved' : P.bevelOf(o) ? `beveled ${P.bevelOf(o)} degrees` : P.vDepth(o) ? `V-carved up to ${P.fmtFrac(P.vDepth(o))} deep` : `pocketed ${P.fmtFrac(o)} deep`;
     n.set(what, (n.get(what) || 0) + m.groups[g].n);
   });
   const out = [...n].map(([what, k]) => `${s(k, 'shape')} ${what}`);
@@ -505,7 +505,7 @@ function features(it) {
   const n = new Map();
   (it.groups || []).forEach((g, i) => {
     const o = (it.ops || [])[i];
-    const what = o === 'e' ? 'engraved' : P.vDepth(o) ? `V-carved up to ${P.fmtFrac(P.vDepth(o))} deep` : typeof o === 'number' ? `pocketed ${P.fmtFrac(o)} deep` : '';
+    const what = o === 'e' ? 'engraved' : P.bevelOf(o) ? `beveled ${P.bevelOf(o)} degrees` : P.vDepth(o) ? `V-carved up to ${P.fmtFrac(P.vDepth(o))} deep` : typeof o === 'number' ? `pocketed ${P.fmtFrac(o)} deep` : '';
     if (what) n.set(what, (n.get(what) || 0) + g.n);
   });
   return n.size ? [...n].map(([what, k]) => `${s(k, 'shape')} ${what}`).join(', ') : 'Cut through only';

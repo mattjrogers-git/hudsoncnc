@@ -1,6 +1,6 @@
 // Custom Cut page: reads an uploaded drawing (or builds a simple shape), draws it to scale,
 // prices it live from pricing.js, and keeps the order in this browser until checkout.
-import { SHOP, SHIPPING, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, LASER_BACK, laserPaused, startMachine, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, actualThickness, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, sizeText, setupWords, maxPocket, fetchSettings, needsDrawing, needsSetup, maxBreak, activeSale, SIGN, blankDims, blankUsable, blankSqFt, blankFor, shown as offered, shownThicknesses, stockState, wideInStock, thicknessOut, STOCK } from './pricing.js';
+import { SHOP, SHIPPING, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, LASER_BACK, laserPaused, startMachine, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, actualThickness, vDepth, bevelOf, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, sizeText, setupWords, maxPocket, fetchSettings, needsDrawing, needsSetup, maxBreak, activeSale, SIGN, blankDims, blankUsable, blankSqFt, blankFor, shown as offered, shownThicknesses, stockState, wideInStock, thicknessOut, STOCK } from './pricing.js';
 // Reads "3/16", "1 1/2", "2", or "0.25" as inches.
 function inches(v) {
   const t = String(v || '').trim().replace(/["″]|in(ch(es)?)?$/i, '').trim();
@@ -228,8 +228,8 @@ function fileLayers(f) {
     const op = f.ops[g];
     if (role[i] === 'feature') (hit[g] = hit[g] || []).push(d);
     if (typeof op === 'number') (pk[g] = pk[g] || []).push(d);
-    else if ((op === 'e' || vDepth(op)) && role[i] === 'feature') (ln[g] = ln[g] || []).push(d);
-    else if (op !== 'e' && !vDepth(op)) cut.push(d);
+    else if ((op === 'e' || vDepth(op) || bevelOf(op)) && role[i] === 'feature') (ln[g] = ln[g] || []).push(d);
+    else if (op !== 'e' && !vDepth(op) && !bevelOf(op)) cut.push(d);
   });
   return {
     d: cut.join(''),
@@ -447,6 +447,7 @@ function renderFeatures() {
       <span class="fd">${featName(g)}<small>${size}</small></span>
       <select data-op aria-label="What to do with ${esc(featName(g))}, ${esc(size)}">
         <option value="t"${op === 't' ? ' selected' : ''}>Cut through</option>
+        ${bevelOf(op) ? `<option value="${op}" selected>Bevel ${bevelOf(op)}°</option>` : ''}
         ${g.closed ? `<option value="p"${pocket ? ' selected' : ''}${laser ? ' disabled' : ''}>Pocket${laser ? ' (router only)' : ''}</option>` : ''}
         <option value="e"${op === 'e' ? ' selected' : ''}>${laser ? 'Score line' : 'Engrave line'}</option>
         <option value="v"${vd ? ' selected' : ''}${laser ? ' disabled' : ''} title="A V-shaped bit carves the line or letter with crisp, angled walls. Areas too wide for the V bit get a flat bottom. Best for text and line art.">V-carve${laser ? ' (router only)' : ''}</option>

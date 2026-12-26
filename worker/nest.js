@@ -2,7 +2,7 @@
 // pockets by depth, engraving), every copy laid out on sheets, and written as one DXF per material.
 // VCarve and LightBurn both read the layers and colors, so toolpaths can be set per layer.
 import { parseDrawing, measureItem, splitParts } from '../shop/drawing.js';
-import { MATERIALS, vDepth, HOLE_LAYOUTS, routerPlan, fmtFrac, holeSpots, shapePoints, LASER } from '../shop/pricing.js';
+import { MATERIALS, vDepth, bevelOf, actualThickness, HOLE_LAYOUTS, routerPlan, fmtFrac, holeSpots, shapePoints, LASER } from '../shop/pricing.js';
 import { Table } from './pack.js';
 import { shapeGrid, gridPiece, orientPiece, cornerGone, laserFit, pieceOf } from './offcuts.js';
 
@@ -13,7 +13,7 @@ import { shapeGrid, gridPiece, orientPiece, cornerGone, laserFit, pieceOf } from
 export const LAYERS = { CUT_OUTSIDE: 1, CUT_INSIDE: 6, ENGRAVE: 5, VCARVE: 4, TRIM: 2, CUT_BLANK: 30, OFFCUT_NEW: 8, SHEET: 8, LABELS: 8, NOTES: 8, DONE_NOCUT: 9 };
 // A depth that isn't a common fraction (6 mm = 0.236″) keeps three decimals, so the layer name gives the depth to cut.
 export const pocketLayer = (d) => `POCKET_${(/\.\d/.test(fmtFrac(d)) ? `${Math.round(d * 1000) / 1000}″` : fmtFrac(d)).replace('″', 'in').replace(/[ /]/g, (c) => (c === '/' ? '-' : '_'))}`;
-const layerColor = (name) => LAYERS[name] || (name.startsWith('POCKET') ? 3 : name.startsWith('VCARVE') ? 4 : name.startsWith('SHEET') ? 8 : 7);
+const layerColor = (name) => LAYERS[name] || (name.startsWith('POCKET') ? 3 : name.startsWith('VCARVE') ? 4 : name.startsWith('BEVEL') ? 40 : name.startsWith('SHEET') ? 8 : 7);
 export const sheetLayer = (s) => (s.offcut ? `SHEET_OFFCUT_${s.offcut}` : 'SHEET');
 const fmtKeep = (n) => String(Math.floor(n * 8 + 1e-6) / 8);
 
@@ -51,6 +51,7 @@ function fileGeometry(it, text, numbered = false) {
     let layer;
     if (role === 'outline' || g < 0) layer = 'CUT_OUTSIDE';
     else if (typeof op === 'number') layer = pocketLayer(op);
+    else if (bevelOf(op)) layer = `BEVEL_${bevelOf(op)}`;
     else if (op === 'e' || vDepth(op)) { if (role !== 'feature') return; layer = vDepth(op) ? `VCARVE_MAX_${fmtFrac(vDepth(op)).replace('″', 'in').replace(/[ /]/g, (c) => (c === '/' ? '-' : '_'))}` : 'ENGRAVE'; }
     else layer = role === 'island' ? 'CUT_OUTSIDE' : c.closed ? 'CUT_INSIDE' : 'ENGRAVE';
     const pts = c.pts.map(([x, y]) => [(x - b.x) * k, (b.y + b.h - y) * k]);
@@ -624,8 +625,9 @@ const STYLE = {
   ENGRAVE: 'fill="none" stroke="#1d4fd0" stroke-width="1" stroke-dasharray="4 3"',
   POCKET: 'fill="rgba(39,174,96,.28)" stroke="#27ae60" stroke-width="1"',
   VCARVE: 'fill="rgba(0,165,184,.18)" stroke="#00a5b8" stroke-width="1"',
+  BEVEL: 'fill="none" stroke="#e67e22" stroke-width="3"',
 };
-const styleFor = (layer) => STYLE[layer] || (layer.startsWith('POCKET') ? STYLE.POCKET : layer.startsWith('VCARVE') ? STYLE.VCARVE : STYLE.CUT_OUTSIDE);
+const styleFor = (layer) => STYLE[layer] || (layer.startsWith('POCKET') ? STYLE.POCKET : layer.startsWith('VCARVE') ? STYLE.VCARVE : layer.startsWith('BEVEL') ? STYLE.BEVEL : STYLE.CUT_OUTSIDE);
 const pathD = (pts, closed, tx) => 'M' + pts.map((p) => tx(p).map((n) => n.toFixed(3)).join(',')).join('L') + (closed ? 'Z' : '');
 
 export function partSvg(g, size = 220) {
@@ -726,6 +728,12 @@ export function sheetFor(material, thickness, process, wide = false) {
   const [W, H] = stock;
   // Room between parts: the bit plus 2 mm (Matt, 2026-12-06: 10 mm for an 8 mm bit, 8 mm for a 6 mm bit).
   return { W, H, stock, spacing: Math.round((plan.bit + 2 / 25.4) * 1000) / 1000, margin: 0.5, plan, bit: plan.bit, laser: false };
+}
+// Room between the parts of a group with beveled edges. At the top of the sheet a V bit is as wide as the thickness times the tangent of the bevel
+// on each side of its line, so a neighbor closer than that would lose its corner. 1 mm is left over.
+export function spacingFor(sh, parts, material, thickness) {
+  const angle = Math.max(0, ...parts.flatMap((p) => p.contours.map((c) => (c.layer.startsWith('BEVEL_') ? +c.layer.slice(6) : 0))));
+  return angle ? Math.max(sh.spacing, Math.ceil((actualThickness(material, thickness) * Math.tan((angle * Math.PI) / 180) + 1 / 25.4) * 1000) / 1000) : sh.spacing;
 }
 // The margin for a router group: 1/2", or 1/4" when a part only fits its sheet that way (47.5 x 95.5 on a 4' x 8', Matt 2026-12-26).
 export const TIGHT_MARGIN = 0.25;

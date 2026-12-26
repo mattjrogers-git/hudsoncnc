@@ -282,7 +282,8 @@ export const EDGES = {
   sanded:   { label: 'Sanded', note: 'Edges sanded smooth and eased', perIn: 0.05 },
 };
 // What a customer can do with each feature (hole, cutout, or loose line) in an uploaded drawing.
-// In an item, ops[i] goes with groups[i]: 't' cut through, 'e' engrave a line, 'v0.25' V-carve up to that deep (router), or a number: pocket that deep (inches).
+// In an item, ops[i] goes with groups[i]: 't' cut through, 'e' engrave a line, 'v0.25' V-carve up to that deep (router), 'b15' bevel along that
+// line, 15 degrees off square (router), or a number: pocket that deep (inches).
 export const FEATURE_OPS = {
   t: { label: 'Cut through' },
   p: { label: 'Pocket', router: true },
@@ -323,6 +324,11 @@ export function thicknessLabel(raw, key, measured) {
   return { text: `${name}${real ? ` (${real})` : ''}${rest ? ` ${rest}` : ''}`, sure };
 }
 export function maxVcarve(thickness) { return Math.min(VCARVE.max, Math.floor(parseFloat(thickness) * VCARVE.flatAt * 64 + 1e-6) / 64); }
+// Beveled edges (Matt, 2026-12-26: he has 30, 60, and 90 degree V bits). A V bit cuts half its angle off square, so those give 15, 30, and 45
+// degree edges. The bit runs once around at full depth in steps, with its tip on the line, which is the edge of the part's bottom face; the
+// slope runs up into the part, so the face that is up comes out shorter. Drawn as a line on a layer named BEVEL_15, BEVEL_30, or BEVEL_45.
+export const BEVEL = { ipm: 200, stepDown: 0.25, angles: [15, 30, 45] };
+export const bevelOf = (o) => (typeof o === 'string' && o[0] === 'b' && BEVEL.angles.includes(+o.slice(1)) ? +o.slice(1) : null);
 export const vDepth = (o) => (typeof o === 'string' && o[0] === 'v' ? parseFloat(o.slice(1)) || VCARVE.def : null);
 // The flat-bottomed part of one V-carved shape cut to depth d: its area, and how wide it is at the widest. g.wide comes from
 // withCarve() in drawing.js: the area more than i/64 inch from the edge. null when the V bit does it all.
@@ -578,10 +584,11 @@ export function normalize(raw) {
       ...(g && Array.isArray(g.wide) ? { wide: g.wide.slice(0, 65).map((a) => Math.max(0, num(a) || 0)), inner: Math.max(0, num(g.inner) || 0) } : {}),
     }));
     const real = actualThickness(r.material, r.thickness), deep = maxPocket(real);
-    let badDepth = false, laserPocket = false, laserV = false, badV = 0;
+    let badDepth = false, laserPocket = false, laserV = false, laserBevel = false, badV = 0;
     const ops = groups.map((g, i) => {
       const o = Array.isArray(r.ops) ? r.ops[i] : 't';
       if (o === 'e') return 'e';
+      if (bevelOf(o)) { if (process === 'laser') { laserBevel = true; return 'e'; } return o; }
       if (typeof o === 'string' && /^v[0-9.]*$/.test(o)) {
         if (process === 'laser') { laserV = true; return 'e'; }
         const vmax = maxVcarve(real), d = Math.round((parseFloat(o.slice(1)) || VCARVE.def) * 10000) / 10000;
@@ -600,6 +607,7 @@ export function normalize(raw) {
     if (badDepth) errors.push(`Pockets in ${th.label.split(' ')[0]} stock can be ${fmtFrac(POCKET.min)} to ${fmtFrac(deep)} deep.`);
     if (badV) errors.push(`V-carving in ${th.label.split(' ')[0]} stock can go ${fmtFrac(POCKET.min)} to ${fmtFrac(badV)} deep.`);
     if (laserV) errors.push('V-carving is done on the router. Pick the router, or set those features to score or cut through.');
+    if (laserBevel) errors.push('Beveled edges are cut on the router. Pick the router.');
     if (laserPocket) errors.push('Pockets are cut on the router. Pick the router, or set those features to cut through.');
     // rev 2: the drawing's layer names were read, and part is which of the file's separate parts this is (splitParts in drawing.js).
     const rev = r.rev === 2 ? { rev: 2 } : {}, part = Math.floor(num(r.part)), parts = Math.floor(num(r.parts));
@@ -686,7 +694,7 @@ export function routerPlan(it) {
   // biggest one that fits (a 6 mm bit for a 1/4″ hole), else the smallest.
   let narrow = Infinity, corner = Infinity;
   if (it.kind === 'file') {
-    (it.groups || []).forEach((g, i) => { const o = (it.ops || [])[i]; if (g.closed && o !== 'e' && !vDepth(o) && g.h > 0 && g.h < bit - 1e-6) narrow = Math.min(narrow, g.h); });
+    (it.groups || []).forEach((g, i) => { const o = (it.ops || [])[i]; if (g.closed && o !== 'e' && !vDepth(o) && !bevelOf(o) && g.h > 0 && g.h < bit - 1e-6) narrow = Math.min(narrow, g.h); });
     if (it.tight && it.insideRadius != null && it.insideRadius < bit / 2 - 1e-6) corner = 2 * Math.max(it.insideRadius, ROUTER.minRadius);
   } else {
     if (HOLE_LAYOUTS[it.holes].count > 0 && parseFloat(it.holeSize) < bit) narrow = parseFloat(it.holeSize);
@@ -748,6 +756,7 @@ export function priceItem(it, floor = true) {
       if (o === undefined || o === 't') return;
       cutLen -= (g.len + (vDepth(o) ? g.inner || 0 : 0)) * g.n;
       if (o === 'e') { featureMin += g.n * (g.len / ENGRAVE.ipm * SHOP.moveFactor + ENGRAVE.startMin); carving = true; }
+      else if (bevelOf(o)) { featureMin += g.n * (g.len * Math.ceil(actualThickness(it.material, it.thickness) / BEVEL.stepDown - 1e-9) / BEVEL.ipm * SHOP.moveFactor + ENGRAVE.startMin); carving = true; }
       else if (vDepth(o)) {
         const passes = Math.ceil(vDepth(o) / VCARVE.stepDown - 1e-9);
         const vLen = g.len + (g.inner || 0);
@@ -841,9 +850,10 @@ export function describe(it) {
   const bits = [`${th.label.split(' ')[0]} ${mat.short}${it.color ? ` (${it.color.toLowerCase()})` : ''}, ${it.process === 'laser' ? 'laser' : 'router'}-cut`];
   if (it.kind === 'file') {
     bits.push(`${it.fileName}${it.parts > 1 ? ` (part ${it.part + 1} of ${it.parts})` : ''}, ${fmtIn(it.width)} × ${fmtIn(it.height)}`);
-    const pk = {}, eng = [0], vc = [0];
-    (it.groups || []).forEach((g, i) => { const o = (it.ops || [])[i]; if (o === 'e') eng[0] += g.n; else if (vDepth(o)) vc[0] += g.n; else if (typeof o === 'number') pk[o] = (pk[o] || 0) + g.n; });
+    const pk = {}, eng = [0], vc = [0], bv = {};
+    (it.groups || []).forEach((g, i) => { const o = (it.ops || [])[i]; if (o === 'e') eng[0] += g.n; else if (bevelOf(o)) bv[bevelOf(o)] = (bv[bevelOf(o)] || 0) + g.n; else if (vDepth(o)) vc[0] += g.n; else if (typeof o === 'number') pk[o] = (pk[o] || 0) + g.n; });
     for (const [d, n] of Object.entries(pk)) bits.push(`${n} pocket${n > 1 ? 's' : ''} ${fmtFrac(+d)} deep`);
+    for (const [a, n] of Object.entries(bv)) bits.push(`${n} edge${n > 1 ? 's' : ''} beveled ${a}°`);
     if (eng[0]) bits.push(`${eng[0]} engraved line${eng[0] > 1 ? 's' : ''}`);
     if (vc[0]) { const dm = Math.max(...(it.ops || []).map((o) => vDepth(o) || 0)); bits.push(`${vc[0]} V-carved feature${vc[0] > 1 ? 's' : ''} up to ${fmtFrac(dm)} deep${(it.groups || []).some((g, i) => { const d = vDepth((it.ops || [])[i]); return d && vFlat(g, d); }) ? ', wide areas flat-bottomed' : ''}`); }
   }
@@ -862,7 +872,13 @@ export function pickBox(lines) {
   const ups = SHIPPING.ups;
   const weight = lines.reduce((s, l) => s + l.weightLb, 0);
   if (!lines.length || weight > ups.maxLb) return null;
-  const box = ups.boxes.find((b) => weight <= Math.min(b.maxLb || Infinity, ups.maxLb - (b.tareLb || 0)) && lines.every((l) => { const [pw, ph] = l.item.blank ? blankDims(l.item.blank) : [l.item.width, l.item.height]; return Math.max(pw, ph) <= b.l && Math.min(pw, ph) <= b.w; }));
+  // Deep enough too (Matt, 2026-12-26): seven 3/4″ panels make a stack over 5″, more than a 4″ deep box holds. pieces is made once, only when needed.
+  let pieces = null;
+  const deep = (b) => {
+    if (!pieces) { const g = lines.flatMap(linePieces); pieces = g.reduce((t, p) => t + p.n, 0) > 3000 ? [] : g.flatMap((p) => Array.from({ length: p.n }, () => p)).sort(bySize); }
+    return !pieces.length || !!packInto(b, pieces, 1);   // too many to lay out here: by weight and size alone
+  };
+  const box = ups.boxes.find((b) => weight <= Math.min(b.maxLb || Infinity, ups.maxLb - (b.tareLb || 0)) && lines.every((l) => { const [pw, ph] = l.item.blank ? blankDims(l.item.blank) : [l.item.width, l.item.height]; return Math.max(pw, ph) <= b.l && Math.min(pw, ph) <= b.w; }) && deep(b));
   return box ? { ...box, packedLb: round2(weight + (box.tareLb || 0)), amount: round2(box.price + ups.perLb * Math.ceil(weight)) } : null;
 }
 
@@ -1093,7 +1109,7 @@ export function priceCart(rawItems) {
 //
 // A setting is named by its path through these objects, joined with "/" (thickness keys like 0.118 have dots).
 // src: who the default came from: 'matt' (his number or rule) or 'claude' (an estimate still to check).
-const ROOTS = { SHOP, SIGN, SHIPPING, MATERIALS, EDGES, ENGRAVE, VCARVE, POCKET, ROUTER_BITS };
+const ROOTS = { SHOP, SIGN, SHIPPING, MATERIALS, EDGES, ENGRAVE, VCARVE, BEVEL, POCKET, ROUTER_BITS };
 const getPath = (path) => path.split('/').reduce((o, k) => (o == null ? undefined : o[k]), ROOTS);
 function setPath(path, v) {
   const ks = path.split('/'), last = ks.pop();
