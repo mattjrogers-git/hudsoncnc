@@ -382,7 +382,8 @@ function update() {
 // touched: the customer has done something, so a default shape's price doesn't pop up on its own.
 let priced = false, buildIn = false, priceIn = false, touched = false;
 // The $40 (or sign) minimum, said plainly. By the price, it counts the part on the board together with what's already in the order.
-function showMinimum(el, low) { el.hidden = !low; if (low) { el.querySelector('b').textContent = low.head; el.querySelector('span').textContent = low.body; } }
+function showMinimum(el, low) { if (!el || !el.querySelector('b')) return; el.hidden = !low;   // a page saved from before this notice: carry on without it
+  if (low) { el.querySelector('b').textContent = low.head; el.querySelector('span').textContent = low.body; } }
 function minimum(items) { showMinimum($('p-min'), items && items.length && cart.length + items.length <= 25 ? minimumNote(priceCart([...cart, ...items])) : null); }
 function setPriced(on) { priced = on; $('price').classList.toggle('empty', !on); miniBar(); }
 function miniBar() { $('mini').hidden = !(priced && touched && buildIn && !priceIn); }
