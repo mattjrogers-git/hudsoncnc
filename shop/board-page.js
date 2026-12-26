@@ -180,10 +180,12 @@ function drawCuts(D) {
 
 const inOrder = () => { try { const c = JSON.parse(localStorage.getItem(CART) || '[]'); return Array.isArray(c) ? c : []; } catch { return []; } };
 // ---------- everything that follows from the form ----------
+let prices = 'wait';   // no price shows until the shop's current ones are in (Matt 2026-12-26): 'wait', then 'ok', or 'none' if they can't be loaded
 function update() {
   readForm();
   const now = work(), { D, order, cart } = now, errors = now.errors, ok = D.ok && !errors.length;
-  last = ok ? { D, order, cart } : null;
+  last = ok && prices === 'ok' ? { D, order, cart } : null;
+  const held = ok && !last, wait = held && prices === 'wait';   // the board is fine, but its price isn't here yet
   $('sb-stage').classList.toggle('flat', view === 'cuts');
   if (D.ok) { if (view === 'board') $('sb-stage').classList.remove('flat'); $('sb-stage').innerHTML = view === 'board' ? drawBoard(D) : drawCuts(D); }
   $('sb-stage').classList.toggle('stale', !D.ok);
@@ -192,14 +194,14 @@ function update() {
   const thick = (k) => +k.split('/')[1], swap = !ok ? sheets().sort((a, b) => Math.abs(thick(a) - thick(s.sheet)) - Math.abs(thick(b) - thick(s.sheet))).find((k) => k !== s.sheet && !work(k).errors.length) : null;   // the nearest thickness first
   $('sb-fit').hidden = !swap; if (swap) { $('sb-fit').textContent = `Switch to ${nameOf(swap)}`; $('sb-fit').dataset.to = swap; }
   $('sb-ask').hidden = ok || !!swap;
-  $('sb-mini-go').textContent = last ? 'See price and order' : 'See what to fix'; $('sb-mini').classList.toggle('bad', !last);
+  $('sb-mini-go').textContent = last || held ? 'See price and order' : 'See what to fix'; $('sb-mini').classList.toggle('bad', !last);
   $('sb-price').classList.toggle('empty', !last);
   const noun = s.mode === 'spoil' && byId.get(s.machine) && /slat/i.test(byId.get(s.machine).name) ? 'slat' : s.mode === 'mft' ? 'top' : 'board';
   // The minimum counts this board together with what's already in the order; when that's over it, the board shows its own price.
   const had = inOrder(), low = last ? minimumNote(priceCart([...had, ...order.lines.map((l) => l.item)])) : null, total = last ? (low && !had.length ? cart.subtotal : cart.subtotal - (had.length ? cart.minimumCharge : 0)) : 0;
   $('sb-min').hidden = !low; if (low) { $('sb-min').querySelector('b').textContent = low.head; $('sb-min').querySelector('span').textContent = low.body; }
-  $('sb-total').textContent = last ? money(total) : '–'; $('sb-mini-total').textContent = last ? money(total) : 'Needs a fix';
-  $('sb-sub').textContent = last ? `${s.qty > 1 ? `${s.qty} ${noun}s, ${money(total / s.qty)} each` : `One ${noun}`}${s.mode === 'vac' && s.vac.tops > 0 ? `${s.qty > 1 ? ', each' : ''} with ${s.vac.tops} top sheet${s.vac.tops > 1 ? 's' : ''}` : ''}. Before tax and shipping.` : 'Fix the note below to see a price.';
+  $('sb-total').textContent = last ? money(total) : '–'; $('sb-mini-total').textContent = last ? money(total) : wait ? 'Loading price…' : held ? 'No price yet' : 'Needs a fix';
+  $('sb-sub').textContent = last ? `${s.qty > 1 ? `${s.qty} ${noun}s, ${money(total / s.qty)} each` : `One ${noun}`}${s.mode === 'vac' && s.vac.tops > 0 ? `${s.qty > 1 ? ', each' : ''} with ${s.vac.tops} top sheet${s.vac.tops > 1 ? 's' : ''}` : ''}. Before tax and shipping.` : wait ? 'Loading the current price…' : held ? 'We can’t load our prices right now. Refresh the page to try again, or call 845‑384‑2994.' : 'Fix the note below to see a price.';
   $('sb-add').disabled = !last;
   if (D.ok) {
     const g = D.grid, z = D.zones;
@@ -323,5 +325,13 @@ if ('IntersectionObserver' in window) {
 }
 
 render(); update();
-// Then with the shop's current prices, stock, and measured sheet thicknesses.
-fetchSettings().then(() => { if (!sheets().includes(s.sheet)) s.sheet = sheets()[0] || s.sheet; if (!form.contains(document.activeElement)) render(); update(); document.querySelectorAll('[data-min]').forEach((el) => { el.textContent = '$' + SHOP.orderMinimum; }); });
+// The price waits for the shop's current prices, stock, and measured sheet thicknesses. A slow or dropped connection gets three tries.
+(async () => {
+  let got = null;
+  for (const ms of [5000, 10000, 15000]) { got = await fetchSettings(undefined, ms); if (got) break; await new Promise((r) => { setTimeout(r, 1000); }); }
+  prices = got ? 'ok' : 'none';
+  if (!sheets().includes(s.sheet)) s.sheet = sheets()[0] || s.sheet;
+  if (!form.contains(document.activeElement)) render();
+  update();
+  if (got) document.querySelectorAll('[data-min]').forEach((el) => { el.textContent = '$' + SHOP.orderMinimum; });
+})();
