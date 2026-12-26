@@ -7,7 +7,7 @@ export function stockRows(P) {
     const laser = ths.filter(([, t]) => t.laser);
     return {
       name: m.name,
-      sizes: ths.map(([, t]) => (t.sure ? t.label : `${t.label}: check with us before sizing a joint`)),
+      sizes: ths.map(([, t]) => (t.sure ? `${t.label}${t.range ? `, maker’s range ${t.range}` : ''}` : `${t.label}: check with us before sizing a joint`)),
       on: !laser.length ? 'Router' : laser.length === ths.length ? 'Laser or router' : `Router; laser up to ${Math.round(laser[laser.length - 1][0] * 254) / 10} mm`,
     };
   }).filter((r) => r.sizes.length);
