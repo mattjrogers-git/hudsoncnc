@@ -1,7 +1,7 @@
 // The builder on the spoilboard page (src/pages/cnc-spoilboard.html): reads the form, draws the board, prices it with the price tool's own
 // code, and puts it in the same order as custom-cut.html. The geometry is in board.js, and the machine menu in boards.js.
 import { MATERIALS, SHOP, priceCart, normalize, fetchSettings, actualThickness, shown as offered, STOCK, stockState, fmtFrac } from './pricing.js';
-import { design, orderLines, boltRows, readSpots, inch, INSERTS, TRACKS, PIPES } from './board.js';
+import { design, orderLines, boltRows, readSpots, inch, INSERTS, TRACKS, PIPES, SHALLOW } from './board.js';
 import { BOARDS } from './boards.js';
 import * as seen from './priced.js';
 
@@ -35,7 +35,9 @@ function fresh(mode) {
 }
 // Counterbores and grooves still at our own depth follow the sheet: 5/16″ deep, or 1/4″ in a 1/2″ sheet. A depth the customer typed stays.
 const OURS = [0.3125, 0.25], ourDepth = (sheet) => (+sheet.split('/')[1] < 0.6 ? 0.25 : 0.3125);
-function useSheet(sheet) { s.sheet = sheet; const d = ourDepth(sheet); if (s.bolt.how !== 'maker' && OURS.includes(s.bolt.deep)) s.bolt.deep = d; if (OURS.includes(s.vac.gd)) s.vac.gd = d; }
+function useSheet(sheet) { s.sheet = sheet; const d = ourDepth(sheet); if (s.bolt.how !== 'maker' && OURS.includes(s.bolt.deep)) s.bolt.deep = d; if (OURS.includes(s.vac.gd)) s.vac.gd = d;
+  const m = byId.get(s.machine);   // a maker's bolts with no board thickness given: their depth, or 1/4″ in a 1/2″ sheet
+  if (s.bolt.how === 'maker' && m && !m.t && [m.mount.deep, SHALLOW].includes(s.bolt.deep)) s.bolt.deep = d === SHALLOW ? Math.min(m.mount.deep, SHALLOW) : m.mount.deep; }
 function takeMachine(id) {   // the maker's size and bolt holes; the customer's own clamp holes and tracks stay
   const m = byId.get(id); s.machine = id;
   if (!m) { s.bolt = boltsOf('rows'); if (!s.mine) s.grid = gridOf('insert'); return; }
@@ -238,7 +240,7 @@ form.addEventListener('change', (e) => {
   else if (t.id === 'sb-machine') { takeMachine(t.value); useSheet(s.sheet); group = seen.newGroup(); if (t.value) step('machine picked'); }
   else if (t.name === 'size') { const x = SIZES[s.mode][t.value]; Object.assign(s, { size: t.value, w: x[1], h: x[2] }); if (s.mode === 'vac') s.vac.zones = x[1] * x[2] > 2000 ? 4 : x[1] * x[2] > 1000 ? 2 : 1; }
   else if (t.name === 'unit') { const { spots } = readSpots(s.bolt.text, read); s.unit = t.value; s.bolt.text = spots.map((p) => p.map((n) => show(n) || '0').join(', ')).join('\n'); if (s.lines > 0) s.lines = s.unit === 'mm' ? (s.lines > 3 ? 100 : 50) * MM : s.lines > 3 ? 4 : 2; }
-  else if (t.name === 'bolt') { const was = s.bolt.how, m = byId.get(s.machine); s.bolt.how = t.value; if (t.value === 'maker') s.bolt = { ...s.bolt, through: m.mount.slot ? m.mount.slot[0] : m.mount.through, bore: m.mount.bore, deep: m.mount.deep }; else if (was === 'maker' && m && m.mount.slot) s.bolt = boltsOf(t.value); if (t.value === 'list' && !s.bolt.text && was !== 'none') { const at = was === 'maker' && m ? m.mount.at : boltRows(s, { ...s.bolt, ring: s.bolt.ring && s.bolt.nx > 2 && s.bolt.ny > 2 }); s.bolt.text = at.map((p) => p.map(show).join(', ')).join('\n'); } }
+  else if (t.name === 'bolt') { const was = s.bolt.how, m = byId.get(s.machine); s.bolt.how = t.value; if (t.value === 'maker') s.bolt = { ...s.bolt, through: m.mount.slot ? m.mount.slot[0] : m.mount.through, bore: m.mount.bore, deep: m.mount.deep }; else if (was === 'maker' && m && m.mount.slot) s.bolt = boltsOf(t.value); if (t.value === 'list' && !s.bolt.text && was !== 'none') { const at = was === 'maker' && m ? m.mount.at : boltRows(s, { ...s.bolt, ring: s.bolt.ring && s.bolt.nx > 2 && s.bolt.ny > 2 }); s.bolt.text = at.map((p) => p.map(show).join(', ')).join('\n'); } useSheet(s.sheet); }
   else if (t.name === 'grid') { s.grid = gridOf(t.value); s.mine = t.value !== 'none'; if (t.value === 'insert') s.grid.step = s.w * s.h > 700 ? 4 : s.w * s.h > 100 ? 2 : 1; }   // big boards start with fewer holes
   else if (t.id === 'gi') { s.grid.insert = t.value; const x = INSERTS.find((q) => q.id === t.value); if (x) s.grid.dia = x.dia; }
   else if (t.name === 'along') s.track.along = t.value;

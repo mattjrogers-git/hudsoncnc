@@ -9,6 +9,7 @@
 import { parseDrawing, measure, withCarve, previewPath } from './drawing.js';
 
 export const LIMITS = { size: [1.5, 95.5], edge: 0.18, rim: 0.1, web: 0.125, holes: 1500, tracks: 12, under: 0.1875, floor: 0.1875, zone: 4 };
+export const SHALLOW = 0.25;       // the deepest counterbore in a 1/2" sheet (Matt, 2026-12-26)
 export const TRACK_ROOM = 0.010;   // added to a T-track slot's width and depth, Matt's slot clearance
 const r4 = (n) => Math.round(n * 1e4) / 1e4, r3 = (n) => Math.round(n * 1e3) / 1e3, e = 1e-6;
 export const inch = (n) => `${Math.round(n * 1000) / 1000}″`;
@@ -65,7 +66,7 @@ export function design(b) {
     // The maker's screws are sized for the maker's board: keep the same wood under the head in ours.
     let deep = m.bore > 0 ? m.deep : 0;
     if (deep > 0 && m.makerT > 0) { if (t < m.makerT - 0.08) errors.push(`This machine’s board is ${say(m.makerT)} thick. Pick a thicker sheet, so your screws still fit.`); else deep = Math.max(1 / 32, t - (m.makerT - m.deep)); }
-    if (m.bore > 0) deep = pocket(deep, L.under, 'the counterbores');
+    if (m.bore > 0) deep = pocket(deep, t < 0.6 ? Math.max(L.under, t - SHALLOW) : L.under, 'the counterbores');
     if (!errors.length) for (const [x, y] of m.at) {
       const one = { x, y, ...(m.slot ? { slot: m.slot } : { through: m.through }), ...(m.bore > 0 ? { bore: m.bore, deep } : {}) }, q = reach(one), room = Math.min(x, y, w - x, h - y);
       if (room - q < L.rim - e || room - (m.slot ? Math.min(...m.slot) : m.through) / 2 < L.edge - e) { errors.push(`The bolt hole at ${say(x)}, ${say(y)} is off the board or too close to its edge.`); break; }
