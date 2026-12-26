@@ -34,6 +34,7 @@ import { trackApi, trackLink } from './track.js';
 import { mailCustomer, retryCustomerMail, followUps } from './customer-mail.js';
 import { emailQuote } from './quote-mail.js';
 import { cleanSource, sourceDetail, FOUND } from './source.js';
+import { pricedApi, cleanVisits, recordEmailed, weeklyReport } from './priced.js';
 import { TERMS, termsDay } from '../shop/terms.js';
 
 const MAX_UPLOAD = 5 * 1024 * 1024;
@@ -42,15 +43,15 @@ const money = (n) => '$' + n.toFixed(2);
 
 export default {
   // wrangler.jsonc, triggers. Every 10 minutes: request and customer emails that are due. Once a day: the 90-day cleanup the
-  // privacy page promises, and "how did your parts turn out" for orders that have arrived.
-  async scheduled(event, env) { if (event.cron === '*/10 * * * *') await Promise.allSettled([retryEmails(env), retryCustomerMail(env)]); else await Promise.allSettled([cleanup(env), followUps(env)]); },
+  // privacy page promises, "how did your parts turn out" for orders that have arrived, and on Mondays the priced, not ordered report.
+  async scheduled(event, env) { if (event.cron === '*/10 * * * *') await Promise.allSettled([retryEmails(env), retryCustomerMail(env)]); else await Promise.allSettled([cleanup(env), followUps(env), usePricing(env).then(() => weeklyReport(env))]); },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const p = url.pathname;
     try {
       // Prices changed on the admin page apply to everything below (quote page, checkout, and the batch pages).
       if (p.startsWith('/api/') || p === '/admin' || p.startsWith('/admin/') || (p === '/mcp' && mcpOn(env))) await usePricing(env).catch((e) => console.log('pricing settings', e && e.message));
-      const limiter = request.method !== 'POST' ? null : p === '/mcp' ? env.MCP_LIMIT : ['/api/upload', '/api/ship-rate', '/api/checkout'].includes(p) ? env.ORDER_LIMIT : ['/api/request', '/api/request/upload'].includes(p) ? env.REQUEST_LIMIT : p === '/api/track' ? env.TRACK_LIMIT : p === '/api/quote-email' ? env.QUOTE_LIMIT : null;
+      const limiter = request.method !== 'POST' ? null : p === '/mcp' ? env.MCP_LIMIT : ['/api/upload', '/api/ship-rate', '/api/checkout'].includes(p) ? env.ORDER_LIMIT : ['/api/request', '/api/request/upload'].includes(p) ? env.REQUEST_LIMIT : p === '/api/track' ? env.TRACK_LIMIT : p === '/api/quote-email' ? env.QUOTE_LIMIT : p === '/api/priced' ? env.PRICED_LIMIT : null;
       if (await tooFast(limiter, request)) return json({ error: 'Too many requests. Wait a minute and try again.' }, 429);
       if (p === '/mcp') return await mcp(request, env, siteUrl(env, url));
       if (p.startsWith('/api/quote/') && request.method === 'GET') return await getQuote(env, p.slice('/api/quote/'.length));
@@ -58,6 +59,7 @@ export default {
       if (p === '/api/quote-email' && request.method === 'POST') return await quoteEmail(request, env, siteUrl(env, url));
       if (p.startsWith('/api/again/') && request.method === 'GET') return await again(env, p.slice('/api/again/'.length));
       if (p === '/api/ship-rate' && request.method === 'POST') return await shipRate(request, env);
+      if (p === '/api/priced' && request.method === 'POST') return await pricedApi(request, env);
       if (p === '/api/upload' && request.method === 'POST') return await upload(request, env);
       if (p === '/api/checkout' && request.method === 'POST') return await checkout(request, env, url);
       if (p === '/api/stripe-webhook' && request.method === 'POST') return await webhook(request, env, url);
@@ -184,6 +186,7 @@ async function quoteEmail(request, env, site) {
   if (ups && zip && liveOn(env)) { const q = await quoteRate(env, ups.boxes, zip); if (q) withLiveRate(cart, q); }
   const r = await emailQuote(env, { email: body.email, trap: body.leave_blank, source: cleanSource(body.source), cart, way: ups && zip && (ups.live || !ups.liveOnly) ? cart.shipping.find((s) => s.id === 'ups') : null, zip,
     items: cart.lines.map((l, i) => ({ ...l.item, ...(items[i].preview ? { preview: items[i].preview } : {}) })) }, site);
+  if (r.id) await recordEmailed(env, body.visits, r.id);
   return json(r.body, r.status);
 }
 // The private link of a paid order (hudsoncnc.com/track#<ref>) can put its parts back in the cart. Parts only: no price, name,
@@ -315,7 +318,7 @@ async function checkout(request, env, url) {
     return json({ error: 'Checkout could not start. Please try again, or send the order as a quote request.' }, 502);
   }
   // Keep the full, re-priced order so the payment webhook can email it with the drawings.
-  if (env.FILES) await env.FILES.put(`orders/pending/${ref}.json`, JSON.stringify({ ref, number, session: out.id, created: new Date().toISOString(), delivery: way, lead: cart.lead, source: cleanSource(body.source), terms, subtotal: cart.subtotal, drawings: cart.drawings, drawingFee: cart.drawingFee, setups: cart.setups, setupFee: cart.setupFee, minimumCharge: cart.minimumCharge, minimumKind: cart.minimumKind, weightLb: cart.weightLb, lines: cart.lines.map((l) => ({ text: l.text, item: l.item, unit: l.unit, total: l.total, discount: l.discount, plan: l.plan })) }));
+  if (env.FILES) await env.FILES.put(`orders/pending/${ref}.json`, JSON.stringify({ ref, number, session: out.id, created: new Date().toISOString(), delivery: way, lead: cart.lead, source: cleanSource(body.source), visits: cleanVisits(body.visits), terms, subtotal: cart.subtotal, drawings: cart.drawings, drawingFee: cart.drawingFee, setups: cart.setups, setupFee: cart.setupFee, minimumCharge: cart.minimumCharge, minimumKind: cart.minimumKind, weightLb: cart.weightLb, lines: cart.lines.map((l) => ({ text: l.text, item: l.item, unit: l.unit, total: l.total, discount: l.discount, plan: l.plan })) }));
   return json({ url: out.url });
 }
 

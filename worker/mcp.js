@@ -13,6 +13,7 @@ import * as P from '../shop/pricing.js';
 import { parseDrawing, measure, splitParts, piecesOf, partOps, withCarve, previewPath, autoUnitsLabel, readMark } from '../shop/drawing.js';
 import { promptText } from '../shop/ai-rules.js';
 import { putDrawing, safeName } from './uploads.js';
+import { recordConnector } from './priced.js';
 import { saveQuote, loadQuote, isQuoteId, MAX_ITEMS, MAX_AGE_DAYS } from './quotes.js';
 import { preflight, checkShapes } from './drawing-guard.js';
 
@@ -441,6 +442,7 @@ async function priceDrawing(args, env, site) {
   const fileId = await putDrawing(env, source, fileName, kind);
   const items = chosen.map((n, i) => ({ ...n.item, fileId, preview: previewPath(apart ? split[i].m : whole, 600) }));
   return quoteResult(env, site, earlier, items, {
+    from: args.quote_id,
     check_first: checkFirst(th.label),
     read_from_file: [`Units: ${units === 'auto' ? autoUnitsLabel(drawing) : units === 'in' ? 'inches' : 'millimeters'}. Size of the whole drawing: ${P.fmtIn(whole.width)} × ${P.fmtIn(whole.height)}.`, ...layersSaid(whole)],
     warnings: [...laserWarning(m, th, machine), ...sizeWarning(drawing, units, whole), ...(depthNames(source, kind) ? ['A layer or shape name in this file looks like it asks for a pocket, but not in a way we read, so it is priced as cut through. Name it like POCKET_0.250 (inches) or POCKET_6mm and price it again.'] : []), ...(whole.marksDropped ? ['Every shape is on a pocket or engraving layer, so we priced them all as cut through. Put the part’s outline on a layer of its own and price it again.'] : []), ...extra, ...drawingWarnings(drawing, whole)],
@@ -494,7 +496,7 @@ async function priceSimple(args, env, site) {
   if (earlier.length + 1 > MAX_ITEMS) tooMany();
   const warnings = laserWarning(m, th, machine);
   if (m.colors && m.colors.length > 1 && !args.color) warnings.push(`No color was given, so this is priced in ${color}. Others: ${m.colors.filter((c) => c !== color).join(', ')}.`);
-  return quoteResult(env, site, earlier, [n.item], { read_from_file: [], warnings });
+  return quoteResult(env, site, earlier, [n.item], { from: args.quote_id, read_from_file: [], warnings });
 }
 
 // ---------- the answer ----------
@@ -510,7 +512,7 @@ function features(it) {
 }
 const money = (n) => `$${n.toFixed(2)}`;
 
-async function quoteResult(env, site, earlier, added, { read_from_file, warnings, check_first = '' }) {
+async function quoteResult(env, site, earlier, added, { read_from_file, warnings, check_first = '', from = '' }) {
   // Parts from an earlier quote that can't be ordered any more (a material taken off the page) are left out, and said so.
   const kept = earlier.filter((it) => { const n = P.normalize(it); return n.ok && !blocked(n.item); });
   if (kept.length < earlier.length) warnings.unshift(`${s(earlier.length - kept.length, 'part')} from the earlier quote can't be ordered online any more and ${earlier.length - kept.length === 1 ? 'was' : 'were'} left out.`);
@@ -519,6 +521,7 @@ async function quoteResult(env, site, earlier, added, { read_from_file, warnings
   if (cart.errors.length || cart.lines.length !== items.length) fail(cart.errors.join(' ') || 'These parts could not be priced together.');
   const ups = cart.shipping.find((x) => x.id === 'ups');
   const { id } = await saveQuote(env, items);
+  await recordConnector(env, id, items, from);
   const parts = cart.lines.map((l) => {
     const it = l.item, m = P.MATERIALS[it.material];
     return {

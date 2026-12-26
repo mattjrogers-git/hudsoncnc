@@ -86,7 +86,7 @@
 </section>
 
 <section class="sec" style="padding-top:clamp(8px,2vw,24px)"><div class="wrap"><div class="pv">
-  <p>Effective date: December 24, 2026</p>
+  <p>Effective date: December 26, 2026</p>
 
   <div>
     <h2>Kept in your browser</h2>
@@ -95,6 +95,7 @@
       <li>the parts in your order, including file names, notes, and outlines of your drawings;</li>
       <li>your choice of pickup or shipping, and the ZIP code you type;</li>
       <li>where you came from: the first and latest outside site, ad link, or AI tool that brought you here, with the ad’s tags;</li>
+      <li>a random number for each day you use the price tool, for 30 days, so an order can be matched with the prices you saw before it;</li>
       <li>small display choices, such as the tool you picked for the cursor.</li>
     </ul>
     <p>A drawing you drop on another page is held in your browser just long enough to hand it to the price tool. Clearing your browser's site data removes all of this. Your order list is also cleared on the page you see after paying.</p>
@@ -104,6 +105,12 @@
     <h2>Drawings and prices</h2>
     <p>The price tool reads your drawing in your browser. The file is sent to us when you add it to your order, and we store it with its file name and the time. We use Cloudflare to run the site and store files and order records, and Cloudflare keeps server logs.</p>
     <p>When you choose shipping, your ZIP code and the parts in your order are sent to our server to price it. We send EasyPost your ZIP code and the box size and weight.</p>
+  </div>
+
+  <div>
+    <h2>Prices you look at</h2>
+    <p>When the price tool shows you a price, we save what was priced: the size, material, quantity, options, price, and file name of each part, the shipping price shown, how far you got (a price, your order, or checkout), and where you came from, with the random number above. The connector for Claude and ChatGPT does the same for the prices it gives. The drawing itself is not sent until you add it to your order.</p>
+    <p>We use this to see which parts are priced and not ordered, and to set our prices. It has no name, email, or address, unless you order or email yourself the price, which connects the two. A weekly summary goes to the shop's Gmail inbox.</p>
   </div>
 
   <div>
@@ -142,7 +149,7 @@
   <div>
     <h2>Visit counts and cookies</h2>
     <p>We count visits with GoatCounter. Its script sends GoatCounter details of the visit, such as the page, the site you came from, and your screen size. The page's address is sent as well, including anything after a “?”, such as words typed into the homepage price box, the ID of a saved quote, or the ID of a Stripe checkout.</p>
-    <p>On the price page we also count steps, such as a drawing being opened or checkout starting. The count says nothing about you or your drawing.</p>
+    <p>On the price page we also count steps, such as a drawing being opened or checkout starting. The count says nothing about you or your drawing. What we save about the prices themselves is under “Prices you look at.”</p>
     <p>When you order, email yourself a price, or send a request, we save the site, ad, or AI tool that brought you here, to learn which ones bring in work.</p>
     <p>Our public pages do not set cookies of their own. Stripe, on the payment page, and Jotform, on the backup form, may set theirs.</p>
   </div>
@@ -152,6 +159,7 @@
     <ul>
       <li>Uploaded drawings that are not ordered: deleted within 90 days.</li>
       <li>Saved quotes, and orders that were started and not paid: deleted within 90 days.</li>
+      <li>Prices you looked at: deleted within 90 days. The weekly summaries, which list parts and file names, are kept as long as we need them to set prices.</li>
       <li>Paid orders, their drawings, and the email address code: 7 years, for taxes and reorders.</li>
       <li>Order emails, project requests and their files, and other messages: as long as we need them for the job, and up to 7 years.</li>
       <li>Server logs and visit counts: kept by Cloudflare and GoatCounter under their own settings.</li>

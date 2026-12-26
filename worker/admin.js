@@ -17,6 +17,7 @@
 //   /admin/prices/add       add a material or a thickness; /admin/prices/remove?key=... deletes a material or removes a thickness you added
 //   /admin/prices/rename?mat=...  rename a material; /admin/prices/restore (POST) brings a deleted material back
 //   /admin/stock            full sheets on the shelf per material and thickness, what open orders need, and what's free
+//   /admin/priced           prices people saw and didn't order, also emailed every Monday (worker/priced.js)
 //   /admin/quotes           carts customers emailed to themselves, and whether they ordered (worker/sales-admin.js)
 //   /admin/sources          where orders, quotes and requests came from, with sales for each (?days=30)
 //   /admin/requests         project requests from the contact page; /admin/request/<ref> is one (worker/requests-admin.js)
@@ -34,6 +35,7 @@ import { toLbrn2 } from './lbrn2.js';
 import { trackLink } from './track.js';
 import { mailCustomer, mailOnStatus, mailCard, mailPost } from './customer-mail.js';
 import { requestsAdmin } from './requests-admin.js';
+import { pricedPage, pricedPost } from './priced.js';
 import { quotesPage, sourcesPage } from './sales-admin.js';
 import { sourceDetail, FOUND } from './source.js';
 import { termsDay } from '../shop/terms.js';
@@ -145,8 +147,8 @@ textarea{min-height:70px}label{display:grid;gap:4px;font-size:13px;color:#545c63
 
 function shell(title, body, on = '') {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} · HVCNC orders</title><style>${CSS}</style></head><body>
-<header><b>Hudson Valley CNC · Orders</b><a href="/admin" class="${on === 'orders' ? 'on' : ''}">Open orders</a><a href="/admin?all=1" class="${on === 'all' ? 'on' : ''}">All orders</a><a href="/admin/requests" class="${on === 'requests' ? 'on' : ''}">Requests</a><a href="/admin/quotes" class="${on === 'quotes' ? 'on' : ''}">Quotes</a><a href="/admin/batch" class="${on === 'batch' ? 'on' : ''}">Weekly batch</a><a href="/admin/offcuts" class="${on === 'offcuts' ? 'on' : ''}">Offcuts</a><a href="/admin/stock" class="${on === 'stock' ? 'on' : ''}">Stock</a><a href="/admin/prices" class="${on === 'prices' ? 'on' : ''}">Prices</a><a href="/admin/sources" class="${on === 'sources' ? 'on' : ''}">Sources</a><a href="/admin/logout">Sign out</a></header>
-<main>${body}</main></body></html>`;
+<header><b>Hudson Valley CNC · Orders</b><a href="/admin" class="${on === 'orders' ? 'on' : ''}">Open orders</a><a href="/admin?all=1" class="${on === 'all' ? 'on' : ''}">All orders</a><a href="/admin/requests" class="${on === 'requests' ? 'on' : ''}">Requests</a><a href="/admin/quotes" class="${on === 'quotes' ? 'on' : ''}">Quotes</a><a href="/admin/priced" class="${on === 'priced' ? 'on' : ''}">Not ordered</a><a href="/admin/batch" class="${on === 'batch' ? 'on' : ''}">Weekly batch</a><a href="/admin/offcuts" class="${on === 'offcuts' ? 'on' : ''}">Offcuts</a><a href="/admin/stock" class="${on === 'stock' ? 'on' : ''}">Stock</a><a href="/admin/prices" class="${on === 'prices' ? 'on' : ''}">Prices</a><a href="/admin/sources" class="${on === 'sources' ? 'on' : ''}">Sources</a><a href="/admin/logout">Sign out</a></header>
+<main>${body}</main><script>try{localStorage.setItem('hvcnc-shop','1')}catch(e){}</script></body></html>`;   // the shop's own browser: its prices aren't counted (shop/priced.js)
 }
 function loginPage(msg = '', next = '/admin') {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Sign in · HVCNC orders</title><style>${CSS}</style></head><body>
@@ -1130,6 +1132,7 @@ export async function admin(request, env, url) {
   if (p === '/admin/offcuts/labels') return offcutLabels(env, (url.searchParams.get('ids') || '').split(',').filter(Boolean).slice(0, 60));
   if (p === '/admin/offcuts/dxf') return offcutDxf(env, url.searchParams.get('id') || '');
   if (p === '/admin/offcuts.json') return new Response(JSON.stringify(await loadInventory(env), null, 1), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+  if (p === '/admin/priced') return request.method === 'POST' ? redirect(`/admin/priced?msg=${encodeURIComponent(await pricedPost(env))}`) : html(shell('Priced, not ordered', await pricedPage(env, url), 'priced'));
   if (p === '/admin/quotes') return html(shell('Quotes', await quotesPage(env, await listOrders(env), site), 'quotes'));
   if (p === '/admin/sources') return html(shell('Sources', await sourcesPage(env, await listOrders(env), url), 'sources'));
   if (p.startsWith('/admin/request')) {

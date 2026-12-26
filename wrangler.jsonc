@@ -25,9 +25,12 @@
     // Order status lookups: low, so order numbers can't be guessed by trying them all.
     { "name": "TRACK_LIMIT", "namespace_id": "4104", "simple": { "limit": 20, "period": 60 } },
     // Quotes emailed from the cart: low, so the form can't be used to send mail to strangers (worker/quote-mail.js has daily caps).
-    { "name": "QUOTE_LIMIT", "namespace_id": "4105", "simple": { "limit": 5, "period": 60 } }
+    { "name": "QUOTE_LIMIT", "namespace_id": "4105", "simple": { "limit": 5, "period": 60 } },
+    // Prices seen on the price page, for the weekly report (worker/priced.js).
+    { "name": "PRICED_LIMIT", "namespace_id": "4106", "simple": { "limit": 30, "period": 60 } }
   ],
   // The daily cleanup of unordered drawings and unpaid orders (worker/cleanup.js): 08:10 UTC, about 3 or 4 am in New York.
+  // On Mondays it also emails the priced, not ordered report (worker/priced.js).
   // Every 10 minutes: project request emails that didn't go out the first time (worker/requests.js),
   // and emails to customers that didn't either (worker/customer-mail.js).
   "triggers": { "crons": ["10 8 * * *", "*/10 * * * *"] },

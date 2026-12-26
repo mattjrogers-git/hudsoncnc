@@ -13,12 +13,13 @@ function store(files, pageSize = 3) {
     async delete(keys) { for (const k of [].concat(keys)) m.delete(k); },
   } };
 }
-const order = (...ids) => JSON.stringify({ items: ids.map((fileId) => ({ kind: 'file', fileId })).concat({ kind: 'shape' }) });
+const order = (...ids) => JSON.stringify({ lines: ids.map((fileId) => ({ text: '', item: { kind: 'file', fileId } })).concat({ text: '', item: { kind: 'shape' } }) });
 const base = {
   'uploads/paid-old': [400, 'x'], 'uploads/paid-old-2': [200, 'x'], 'uploads/orphan-old': [90, 'x'], 'uploads/orphan-edge': [KEEP_DAYS, 'x'], 'uploads/orphan-new': [KEEP_DAYS - 1, 'x'],
   'uploads/pending-new-uses-old': [120, 'x'], 'uploads/pending-old-only': [120, 'x'], 'uploads/a1': [100, 'x'], 'uploads/a2': [100, 'x'], 'uploads/a3': [100, 'x'],
   'orders/paid/1.json': [399, order('paid-old')], 'orders/paid/2.json': [1, order('paid-old-2')], 'orders/paid/3.json': [1, order()], 'orders/paid/4.json': [1, order()],
   'orders/pending/5.json': [2, order('pending-new-uses-old')], 'orders/pending/6.json': [119, order('pending-old-only')],
+  'priced/2027-03-01/a.json': [88, '{}'], 'priced/2027-05-01/b.json': [30, '{}'], 'priced/report.json': [100, '{}'],
   'quotes/old.json': [95, '{}'], 'quotes/new.json': [10, '{}'], 'customers/abc': [999, '{}'], 'settings/pricing.json': [999, '{}'], 'stock/sheets.json': [999, '{}'], 'offcuts/inventory.json': [999, '{}'], 'batch/locks/x.json': [999, '{}'],
 };
 {
@@ -27,6 +28,7 @@ const base = {
   for (const k of ['uploads/paid-old', 'uploads/paid-old-2', 'uploads/pending-new-uses-old', 'uploads/orphan-new', 'orders/pending/5.json', 'quotes/new.json']) check(has(k), `keeps ${k}`);
   for (const k of ['uploads/orphan-old', 'uploads/orphan-edge', 'uploads/pending-old-only', 'uploads/a1', 'uploads/a2', 'uploads/a3', 'orders/pending/6.json', 'quotes/old.json']) check(!has(k), `deletes ${k}`);
   for (const k of Object.keys(base).filter((x) => /^(orders\/paid|customers|settings|stock|offcuts|batch)\//.test(x))) check(has(k), `never touches ${k}`);
+  check(!has('priced/2027-03-01/a.json') && has('priced/2027-05-01/b.json') && has('priced/report.json'), 'prices seen go after 87 days');
   check(r.quotes === 1 && r.unpaid === 1 && r.drawings === 6, `counts: ${JSON.stringify(r)}`);
   const again = await cleanup(s, NOW); check(!again.quotes && !again.unpaid && !again.drawings, 'a second run deletes nothing');
 }

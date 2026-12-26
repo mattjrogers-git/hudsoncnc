@@ -12,6 +12,7 @@ import { parseDrawing, measure, splitParts, piecesOf, partOps, withCarve, previe
 import { parseRequest } from './describe.js';
 import { READY } from './ready.js';
 import { TERMS } from './terms.js';
+import * as seen from './priced.js';
 
 // Prices changed on the shop's admin page (sheet costs, sales, and the rest). The server checks out with the same
 // numbers. If they can't be loaded, the page prices from the defaults in pricing.js and checkout still re-prices.
@@ -48,6 +49,11 @@ const cameFrom = () => { try { return JSON.parse(localStorage.getItem('hvcnc-sou
 // Steps taken in the tool, counted in GoatCounter with no details, to see where people stop.
 const counted = new Set();
 function step(name) { if (counted.has(name)) return; counted.add(name); try { window.goatcounter.count({ path: `price-tool: ${name}`, title: name, event: true }); } catch { /* not loaded, or blocked */ } }
+
+// Which drawing or shape a price belongs to, for the shop's report of prices seen (priced.js). picked: they chose the material.
+let shapeGroup = seen.newGroup(), picked = false;
+const groupOf = new WeakMap();   // a part in the order -> its group, so editing it goes on with the same one
+const board = () => (state.mode === 'file' ? state.file && (state.file.group ||= seen.newGroup()) : shapeGroup);
 
 // ---------- controls ----------
 const radio = (name, value, checked, inner, cls = '') => `<label class="${cls}"><input type="radio" name="${name}" value="${value}"${checked ? ' checked' : ''}>${inner}</label>`;
@@ -344,6 +350,7 @@ function update() {
   $('t-wt').textContent = it.kind === 'file' ? String(it.pierces) : `${(p.weightLb / it.qty).toFixed(2)} lb each`;
   // When the shop doesn't take orders for out-of-stock stock, say so here instead of letting it into the cart.
   const file = needsSetup(it) ? SHOP.fileSetup : 0, fileNote = file ? ` · plus ${money(file)} setup for each material and thickness in your order` : '';
+  if (touched && (sp ? sp.ok : n.ok)) seen.priced(board(), sp ? sp.list.map((x) => x.n.item) : [it], !picked);
   if (sp) {
     $('p-err').textContent = sp.errors.join(' ');
     $('add').disabled = !sp.ok; setPriced(sp.ok);
@@ -599,6 +606,7 @@ function renderCart() {
   $('checkout').disabled = !c.lines.length || c.belowMinimum || !!w.pending;
   $('qm').hidden = !c.lines.length;
   $('c-err').textContent = '';
+  if (c.lines.length) seen.order({ subtotal: c.subtotal, way: w.id, ship: ups && !ups.pending && ups.amount ? ups.amount : null });
   $('s-min-note').hidden = !c.minimumCharge;
   $('s-min-note').textContent = c.minimumCharge ? (c.minimumKind === 'sign' ? `ColorCore and ColorBoard signs have a ${money(SIGN.minimum)} minimum per order. Add more signs at no extra cost until you reach it.` : `Orders under ${money(SHOP.orderMinimum)} in parts are charged ${money(SHOP.orderMinimum)}. Add more parts at no extra cost until you reach it.`) : '';
   return c;
@@ -634,8 +642,8 @@ function orderText(c) {
 document.addEventListener('change', (e) => {
   const t = e.target;
   if (t.name === 'mode') { setMode(t.value); renderFeatures(); }
-  else if (t.name === 'mat') { blankAuto = true; state.material = t.value; state.process = startMachine(MATERIALS[t.value]); renderThicknesses(); fixOps(); renderFeatures(); }
-  else if (t.name === 'th') { state.thickness = t.value; renderProcs(); if (MATERIALS[state.material].sign) renderBlanks(); fixOps(); renderFeatures(); }
+  else if (t.name === 'mat') { picked = true; blankAuto = true; state.material = t.value; state.process = startMachine(MATERIALS[t.value]); renderThicknesses(); fixOps(); renderFeatures(); }
+  else if (t.name === 'th') { picked = true; state.thickness = t.value; renderProcs(); if (MATERIALS[state.material].sign) renderBlanks(); fixOps(); renderFeatures(); }
   else if (t.name === 'proc') { state.process = t.value; fixOps(); renderFeatures(); }
   else if (t.closest && t.closest('#feat-list')) {
     const li = t.closest('li'), g = +li.dataset.g, f = state.file;
@@ -694,6 +702,7 @@ function applyAsk() {
     state.process = startMachine(MATERIALS[found.material]);
     renderMaterials(); renderThicknesses();
   }
+  if (found.material || found.thickness) picked = true;
   if (found.thickness) { state.thickness = found.thickness; renderThicknesses(); }
   if (found.process) { state.process = found.process; renderProcs(); }
   const wantedLaser = laserPaused() && (found.process === 'laser' || (found.thickness && (MATERIALS[state.material].thicknesses[found.thickness] || {}).laserOnly));
@@ -743,6 +752,7 @@ $('cc-form').addEventListener('submit', async (e) => {
     btn.disabled = false; btn.firstChild.textContent = 'Add to order ';
     if (up.error) { $('p-err').textContent = up.error; return; }
     sp.list.forEach((x, i) => cart.push({ ...x.n.item, ...(up.id ? { fileId: up.id } : {}), preview: previewPath(state.file.split[i].m, 600) }));
+    seen.added(board(), cart.slice(-sp.list.length));
     save(); renderCart();
     $('cart').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' });
     return;
@@ -756,7 +766,8 @@ $('cc-form').addEventListener('submit', async (e) => {
     if (up.id) item.fileId = up.id;
     item.preview = previewPath(state.file.m, 600);
   }
-  cart.push(item); save(); renderCart();
+  cart.push(item); seen.added(board(), [item]); groupOf.set(item, board()); if (item.kind === 'shape') shapeGroup = seen.newGroup();
+  save(); renderCart();
   btn.firstChild.textContent = 'Added '; setTimeout(() => { btn.firstChild.textContent = 'Add to order '; }, 1400);
   $('cart').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth' });
 });
@@ -766,6 +777,7 @@ $('cart-list').addEventListener('click', (e) => {
   if (del) { cart.splice(+del.dataset.del, 1); save(); renderCart(); }
   if (ed) {
     const it = cart[+ed.dataset.edit];
+    shapeGroup = groupOf.get(it) || seen.newGroup(); picked = true;
     setMode('shape');
     Object.assign(state, { material: it.material, thickness: it.thickness, shape: it.shape, process: it.process || 'router' });
     renderMaterials(); renderThicknesses(); renderStatic();
@@ -791,11 +803,11 @@ $('checkout').addEventListener('click', async () => {
   const btn = $('checkout');
   // Nobody pays without agreeing to the terms; the server checks it again.
   if (!$('agree').checked) { $('agree-err').textContent = 'Please tick this box to agree to the terms before you check out.'; $('agree').focus(); return; }
-  step('checkout opened');
+  step('checkout opened'); seen.checkout();
   btn.disabled = true; btn.firstChild.textContent = 'Opening checkout… ';
   $('c-err').textContent = '';
   try {
-    const res = await fetch('api/checkout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items: cart.map(({ preview, ...x }) => x), delivery: wayUsed, zip, source: cameFrom(), terms: TERMS.version }) });
+    const res = await fetch('api/checkout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items: cart.map(({ preview, ...x }) => x), delivery: wayUsed, zip, visits: seen.visits(), source: cameFrom(), terms: TERMS.version }) });
     const out = await res.json().catch(() => ({}));
     if (res.ok && out.url) { location.href = out.url; return; }
     if (res.status === 400 && out.error) $('c-err').textContent = out.error;
@@ -816,7 +828,7 @@ $('qm').addEventListener('submit', async (e) => {
   btn.disabled = true; btn.textContent = 'Sending…';
   let out = {};
   try {
-    const res = await fetch('api/quote-email', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, leave_blank: $('qm').elements.leave_blank.value, items: cart.map(({ preview, ...x }) => x), delivery: wayUsed, zip, source: cameFrom() }) });
+    const res = await fetch('api/quote-email', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, leave_blank: $('qm').elements.leave_blank.value, items: cart.map(({ preview, ...x }) => x), delivery: wayUsed, zip, visits: seen.visits(), source: cameFrom() }) });
     out = await res.json().catch(() => ({}));
     if (res.ok && out.ok) { step('price emailed'); quoteSent(true, `Sent to ${email}. The link in it brings back these parts and drawings for 30 days.`); }
     else err.textContent = out.error || 'The email didn’t go out. Your order is still saved in this browser.';
@@ -849,7 +861,7 @@ renderMaterials(); renderThicknesses(); renderStatic(); setMode('file'); update(
   if (ready) {
     const [mat, th] = [[ready.material, ready.thickness], ...ready.also].find(([m]) => m === new URLSearchParams(location.search).get('in')) || [ready.material, ready.thickness];
     if (MATERIALS[mat] && offered(MATERIALS[mat]) && MATERIALS[mat].thicknesses[th] && !MATERIALS[mat].thicknesses[th].hidden) { state.material = mat; state.thickness = th; state.process = 'router'; renderMaterials(); renderThicknesses(); }
-    setMode('file');
+    picked = true; setMode('file');
     fetch(ready.file).then((r) => (r.ok ? r.text() : Promise.reject(new Error(r.status)))).then((text) => loadFile(new File([text], ready.file.split('/').pop())))
       .catch(() => fileError('We couldn’t open that drawing. Refresh the page to try again.'));
     requestAnimationFrame(() => $('build').scrollIntoView({ block: 'start' }));
@@ -941,6 +953,8 @@ async function showQuote(id, past = '') {   // past: the private id of a paid or
       $('sq-err').textContent = `An online order holds up to 25 different parts, and yours has room for ${room} more. Remove ${count(items.length - room)} from your order below, then press Add again.`;
       return;
     }
+    if (!past) seen.opened(id);
+    items.forEach((x) => { const g = seen.newGroup(); seen.added(g, [x]); groupOf.set(x, g); });
     cart.push(...items); save(); renderCart();
     dropQuoteParam();
     box.innerHTML = `<h2>Added to your order</h2><p>${count(items.length)} added. <a class="link" href="#cart">Review and check out ↓</a></p>`;

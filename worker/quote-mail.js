@@ -43,7 +43,7 @@ export async function emailQuote(env, { email, trap, source, cart, way, zip, ite
   try { await env.CUSTOMER_MAILER.send({ from: { email: env.ORDER_FROM, name: 'Hudson Valley CNC' }, to: email, replyTo: env.ORDER_TO, ...mail }); }
   catch (e) { rec.state = 'failed'; rec.error = `${(e && e.code) || ''} ${(e && e.message) || e}`.trim().slice(0, 300); console.log('quote mail', number, rec.error); }
   await env.FILES.put(`quote-mail/${day}/${who}-${id}.json`, JSON.stringify(rec), { httpMetadata: { contentType: 'application/json' } });
-  return rec.state === 'sent' ? { status: 200, body: { ok: true, number } } : no('The email didn’t go out. Check the address and try again, or save this page: your order stays in this browser.', 502);
+  return rec.state === 'sent' ? { status: 200, id, body: { ok: true, number } } : no('The email didn’t go out. Check the address and try again, or save this page: your order stays in this browser.', 502);
 }
 
 export async function listQuoteMail(env) {

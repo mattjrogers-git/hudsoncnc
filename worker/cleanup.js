@@ -2,6 +2,7 @@
 // from R2, what is KEEP_DAYS old or more:
 //   quotes/          saved quotes, from the connector or emailed from the cart (their links stop working after 30 days anyway)
 //   quote-mail/      who a quote was emailed to (worker/quote-mail.js)
+//   priced/          prices people saw, for the weekly report (worker/priced.js), after 87 days
 //   orders/pending/  orders that were started and never paid
 //   uploads/         drawings that no paid order and no newer unpaid order uses
 // Files added to a project request that was never sent go after 2 days (worker/requests.js). Sent requests are never touched.
@@ -30,8 +31,8 @@ async function drawingsIn(env, keys, gone) {
       const o = await env.FILES.get(key);
       if (!o) { if (gone) return gone.push(key); throw new Error(`${key} disappeared`); }
       const order = JSON.parse(await o.text());
-      if (!order || !Array.isArray(order.items)) throw new Error(`${key} has no parts list`);
-      for (const it of order.items) if (it && it.fileId) ids.add(it.fileId);
+      if (!order || !Array.isArray(order.lines)) throw new Error(`${key} has no parts list`);
+      for (const { item: it } of order.lines.filter(Boolean)) if (it && it.fileId) ids.add(it.fileId);
     }));
   }
   return ids;
@@ -61,6 +62,8 @@ export async function cleanup(env, now = Date.now()) {
   try {
     done.quotes = await removeAll(env, (await listAll(env, 'quotes/')).filter(old).map((o) => o.key));
     await removeAll(env, (await listAll(env, 'quote-mail/')).filter(old).map((o) => o.key));
+    // Two days sooner, so a price is gone within 90 days of being seen, whenever in its visit it was last saved.
+    done.priced = await removeAll(env, (await listAll(env, 'priced/')).filter((o) => o.key !== 'priced/report.json' && +new Date(o.uploaded) <= cutoff + 2 * 86400000).map((o) => o.key));
     done.unpaid = await removeAll(env, (await listAll(env, 'orders/pending/')).filter(old).map((o) => o.key));
     // Old drawings are listed first and orders read after, so an order placed meanwhile still counts.
     const drawings = (await listAll(env, 'uploads/')).filter(old).map((o) => o.key);

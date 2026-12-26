@@ -143,6 +143,10 @@ The order page shows what was sent and what is waiting, with **Send now** and **
 
 Matt, 2026-12-23. **Email yourself this price** in the order summary saves the cart as a quote (30 days, like the connector's) and emails its link. Nothing the customer typed goes in the email, and it is capped (`CAP` in `worker/quote-mail.js`, `QUOTE_LIMIT` in `wrangler.jsonc`), so the form can't be used to send mail to strangers. `/admin/quotes` lists them with **Ordered** or **Not ordered** (matched by email address) and a ready-written follow-up. Kept 90 days. No email goes to the shop. **Testing:** `node --import ./tools/no-cloudflare.mjs tools/test-sales.mjs`.
 
+## Priced, not ordered
+
+Matt, 2026-12-26. Every price shown on the price page (`shop/priced.js`), or given by the connector, is saved in R2 under `priced/` with the parts, the options tried, how far the visit got, and the source (`worker/priced.js`). An order carries the ids of the visits before it, so each item is counted as ordered or not. `/admin/priced` (**Not ordered** in the menu) shows it by material and lists what wasn't ordered. On Monday morning the daily job emails last week's report to `ORDER_TO`; if that fails it tries again each day. A browser that has opened the admin isn't counted. Kept 87 days, and the privacy page describes it. **Testing:** `node --import ./tools/no-cloudflare.mjs tools/test-priced.mjs`.
+
 ## Where work comes from
 
 Matt, 2026-12-23. `site.js` keeps the first and latest outside site, ad link (`utm_` tags, or a Google, Bing, Reddit, or ChatGPT click id), or AI tool in the visitor's browser. It is saved with an order, an emailed price, or a project request, shown on each one's page and in the shop's emails, and added up at `/admin/sources` with sales for each. The Stripe page also asks **How did you find us?** (optional). For ads, put `utm_source`, `utm_medium=cpc`, and `utm_campaign` on the link. Links in our own emails carry `utm_source=hvcnc`, which is ignored.
