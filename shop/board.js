@@ -8,7 +8,7 @@
 // All sizes in inches. x runs left to right and y front to back, from the board's front left corner. t is the sheet's real thickness.
 import { parseDrawing, measure, withCarve, previewPath } from './drawing.js';
 
-export const LIMITS = { size: [1.5, 95.5], edge: 0.18, rim: 0.1, web: 0.125, holes: 1500, tracks: 12, under: 0.1875, floor: 0.25, zone: 4 };
+export const LIMITS = { size: [1.5, 95.5], edge: 0.18, rim: 0.1, web: 0.125, holes: 1500, tracks: 12, under: 0.1875, floor: 0.1875, zone: 4 };
 export const TRACK_ROOM = 0.010;   // added to a T-track slot's width and depth, Matt's slot clearance
 const r4 = (n) => Math.round(n * 1e4) / 1e4, r3 = (n) => Math.round(n * 1e3) / 1e3, e = 1e-6;
 export const inch = (n) => `${Math.round(n * 1000) / 1000}″`;

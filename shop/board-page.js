@@ -14,7 +14,7 @@ const counted = new Set();
 const step = (name) => { if (counted.has(name)) return; counted.add(name); try { window.goatcounter.count({ path: `spoilboard builder: ${name}`, title: name, event: true }); } catch { /* not loaded, or blocked */ } };
 
 const byId = new Map(BOARDS.map((b) => [b.id, b]));
-const SHEETS = [['mdf', '0.75'], ['mdf', '0.5'], ['baltic-birch', '0.709'], ['baltic-birch', '0.945']];
+const SHEETS = [['mdf', '0.75'], ['mdf', '0.5'], ['baltic-birch', '0.472'], ['baltic-birch', '0.709'], ['baltic-birch', '0.945']];
 const MODES = { spoil: 'Spoilboard', mft: 'MFT-style top', vac: 'Vacuum board' };
 const WHAT = { spoil: ['spoilboard', 'Spoilboard'], mft: ['mft-style-top', 'MFT-style top'], vac: ['vacuum-board', 'Vacuum board'] };
 const SIZES = {
@@ -33,6 +33,9 @@ function fresh(mode) {
   if (mode === 'mft') return { ...all, size: 'mft3', w: SIZES.mft.mft3[1], h: SIZES.mft.mft3[2], bolt: boltsOf('none'), grid: gridOf('dog20') };
   return { ...all, size: 'b' };
 }
+// Counterbores and grooves still at our own depth follow the sheet: 5/16″ deep, or 1/4″ in a 1/2″ sheet. A depth the customer typed stays.
+const OURS = [0.3125, 0.25], ourDepth = (sheet) => (+sheet.split('/')[1] < 0.6 ? 0.25 : 0.3125);
+function useSheet(sheet) { s.sheet = sheet; const d = ourDepth(sheet); if (s.bolt.how !== 'maker' && OURS.includes(s.bolt.deep)) s.bolt.deep = d; if (OURS.includes(s.vac.gd)) s.vac.gd = d; }
 function takeMachine(id) {   // the maker's size and bolt holes; the customer's own clamp holes and tracks stay
   const m = byId.get(id); s.machine = id;
   if (!m) { s.bolt = boltsOf('rows'); if (!s.mine) s.grid = gridOf('insert'); return; }
@@ -183,7 +186,7 @@ function update() {
   $('sb-stage').classList.toggle('stale', !D.ok);
   $('sb-err').textContent = errors[0] || '';
   // The size or a slot doesn't work in this sheet, but does in another one we have.
-  const swap = !ok ? sheets().find((k) => k !== s.sheet && !work(k).errors.length) : null;
+  const thick = (k) => +k.split('/')[1], swap = !ok ? sheets().sort((a, b) => Math.abs(thick(a) - thick(s.sheet)) - Math.abs(thick(b) - thick(s.sheet))).find((k) => k !== s.sheet && !work(k).errors.length) : null;   // the nearest thickness first
   $('sb-fit').hidden = !swap; if (swap) { $('sb-fit').textContent = `Switch to ${nameOf(swap)}`; $('sb-fit').dataset.to = swap; }
   $('sb-ask').hidden = ok || !!swap;
   $('sb-mini-go').textContent = last ? 'See price and order' : 'See what to fix'; $('sb-mini').classList.toggle('bad', !last);
@@ -196,7 +199,7 @@ function update() {
     const g = D.grid, z = D.zones;
     const facts = z.length ? [['Zones', `${z.length}, each ${times(z[0].groove.reduce((a, p) => Math.max(a, p[0]), 0) - Math.min(...z[0].groove.map((p) => p[0])), Math.max(...z[0].groove.map((p) => p[1])) - Math.min(...z[0].groove.map((p) => p[1])))}`], ['Groove spacing', size(z[0].apart)]]
       : [['Clamp holes', g ? `${D.holes.length} (${g.cols} × ${g.rows}${g.out ? `, ${g.out} left out` : ''})` : D.tracks.length ? `${D.tracks.length} T-track slot${D.tracks.length > 1 ? 's' : ''}` : 'None'], ['First hole, left and front', g ? `${show(g.first[0])}, ${size(g.first[1])}` : '–']];
-    facts.push(['Left under the deepest cut', D.left < D.t - 1e-6 ? size(D.left) : '–'], ['Weight', cart ? `${Math.round(cart.weightLb)} lb` : '–']);
+    facts.push(['Left under the deepest cut', D.left < D.t - 0.002 ? size(D.left) : '–'], ['Weight', cart ? `${Math.round(cart.weightLb)} lb` : '–']);
     $('sb-facts').innerHTML = facts.map(([a, b]) => `<div><dt>${a}</dt><dd>${b}</dd></div>`).join('');
   }
   const m = byId.get(s.machine), notes = [];
@@ -210,6 +213,7 @@ function update() {
   if (D.ok) notes.push(...D.warnings.map(esc));
   if (D.ok && D.tracks.length) notes.push('The slots are 0.010″ wider and deeper than the track. Tracks vary, so measure yours. The track and its screws aren’t included.');
   if (D.ok && s.mode !== 'vac' && s.grid.kind === 'insert') notes.push('The inserts aren’t included. Check the hole size on their package.');
+  if (D.ok && s.mode === 'vac') notes.push('Surface it with your machine after you install it. That makes it flat and opens the MDF so air can pass through.');
   if (last && !cart.shipping.some((x) => x.id === 'ups')) notes.push('This is over UPS’s size limit, so it’s free pickup, or freight at a price we email you after you order.');
   $('sb-notes').innerHTML = notes.map((x) => `<li>${x}</li>`).join('');
   if (cart) $('sb-lead').textContent = cart.lead.text;
@@ -230,8 +234,8 @@ form.addEventListener('change', (e) => {
   const t = e.target; if (t.id === 'sb-ok') { $('sb-ok-err').textContent = ''; return; }
   touched = true; readForm();
   const keep = { unit: s.unit, sheet: s.sheet };
-  if (t.name === 'mode') { s = { ...fresh(t.value), ...keep }; group = seen.newGroup(); step(`${t.value} picked`); }
-  else if (t.id === 'sb-machine') { takeMachine(t.value); group = seen.newGroup(); if (t.value) step('machine picked'); }
+  if (t.name === 'mode') { s = { ...fresh(t.value), ...keep }; useSheet(s.sheet); group = seen.newGroup(); step(`${t.value} picked`); }
+  else if (t.id === 'sb-machine') { takeMachine(t.value); useSheet(s.sheet); group = seen.newGroup(); if (t.value) step('machine picked'); }
   else if (t.name === 'size') { const x = SIZES[s.mode][t.value]; Object.assign(s, { size: t.value, w: x[1], h: x[2] }); if (s.mode === 'vac') s.vac.zones = x[1] * x[2] > 2000 ? 4 : x[1] * x[2] > 1000 ? 2 : 1; }
   else if (t.name === 'unit') { const { spots } = readSpots(s.bolt.text, read); s.unit = t.value; s.bolt.text = spots.map((p) => p.map((n) => show(n) || '0').join(', ')).join('\n'); if (s.lines > 0) s.lines = s.unit === 'mm' ? (s.lines > 3 ? 100 : 50) * MM : s.lines > 3 ? 4 : 2; }
   else if (t.name === 'bolt') { const was = s.bolt.how, m = byId.get(s.machine); s.bolt.how = t.value; if (t.value === 'maker') s.bolt = { ...s.bolt, through: m.mount.slot ? m.mount.slot[0] : m.mount.through, bore: m.mount.bore, deep: m.mount.deep }; else if (was === 'maker' && m && m.mount.slot) s.bolt = boltsOf(t.value); if (t.value === 'list' && !s.bolt.text && was !== 'none') { const at = was === 'maker' && m ? m.mount.at : boltRows(s, { ...s.bolt, ring: s.bolt.ring && s.bolt.nx > 2 && s.bolt.ny > 2 }); s.bolt.text = at.map((p) => p.map(show).join(', ')).join('\n'); } }
@@ -245,7 +249,7 @@ form.addEventListener('change', (e) => {
   else if (t.id === 'sb-gasket') s.vac.gasket = t.checked;
   else if (t.name === 'topt') s.vac.topT = t.value;
   else if (t.name === 'lines') s.lines = +t.value;
-  else if (t.name === 'mat') s.sheet = t.value;
+  else if (t.name === 'mat') useSheet(t.value);
   else if (!t.matches('#bnx, #bny, #bring')) return;   // a typed size: input already took it
   if (!/^(unit|mat|topt)$/.test(t.name)) untick();
   const at = t.name ? `input[name="${t.name}"]:checked` : `#${t.id}`;
@@ -257,7 +261,7 @@ form.addEventListener('click', (e) => {
   const x = $(b.dataset.for), lo = +b.dataset.lo, hi = +b.dataset.hi; x.value = Math.min(hi, Math.max(lo, (Math.floor(+x.value) || 0) + +b.dataset.q));
   touched = true; readForm(); if (b.dataset.for !== 'sb-q') { untick(); render(); } update();
 });
-$('sb-fit').addEventListener('click', () => { readForm(); s.sheet = $('sb-fit').dataset.to; touched = true; render(); update(); });
+$('sb-fit').addEventListener('click', () => { readForm(); useSheet($('sb-fit').dataset.to); touched = true; render(); update(); });
 form.addEventListener('submit', (e) => e.preventDefault());
 document.querySelectorAll('input[name=view]').forEach((r) => r.addEventListener('change', () => { view = r.value; update(); }));
 let wide = innerWidth; addEventListener('resize', () => { if (innerWidth !== wide) { wide = innerWidth; if (view === 'board') update(); } });
