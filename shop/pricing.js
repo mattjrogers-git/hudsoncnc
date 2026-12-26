@@ -202,12 +202,14 @@ export const MATERIALS = {
   'mdf': {
     name: 'MDF', short: 'MDF', group: 'Wood', lead: 'stock',
     router: { ipm: 400, passes: [[0.5, 2], [1, 3]] },
-    blurb: 'Smooth, stable, and inexpensive. The best base for painted parts and templates.',
+    // Matt, 2026-12-26: 1/2″ and 3/4″ are Ranger Board Premium; the 1/4″ is a cheaper standard grade, so never put the Ranger name on it.
+    // range: the maker's thickness tolerance, ±0.005″ (West Fraser, Ranger Board Premium MDF Specifications, 2024). Not measured here.
+    blurb: 'Smooth and stable, for painted parts and templates. The 1/2″ and 3/4″ are Ranger Board Premium MDF. The maker specifies 0.495″ to 0.505″ for the 1/2″ and 0.745″ to 0.755″ for the 3/4″. The 1/4″ is a less expensive standard-grade MDF.',
     edges: ['cut', 'sanded'], tones: ['#c9a77c', '#b38f64'],
     thicknesses: {
-      '0.25': { pf: 1.3, label: '1/4″ (6 mm)', cost: 1.0, maxW: 47.5, maxL: 95.5, lbPerSqFt: 1.0, laser: true },
-      '0.5':  { pf: 1.1, label: '1/2″ (12 mm)', cost: 1.4, maxW: 47.5, maxL: 95.5, lbPerSqFt: 2.0 },
-      '0.75': { pf: 1.1, label: '3/4″ (18 mm)', cost: 1.75, maxW: 47.5, maxL: 95.5, lbPerSqFt: 3.0 },
+      '0.25': { pf: 1.3, label: '1/4″ (6 mm) standard grade', cost: 1.0, maxW: 47.5, maxL: 95.5, lbPerSqFt: 1.0, laser: true },
+      '0.5':  { pf: 1.1, label: '1/2″ (12.7 mm) Ranger Board Premium', range: '0.495″ to 0.505″', cost: 1.4, maxW: 47.5, maxL: 95.5, lbPerSqFt: 2.0 },
+      '0.75': { pf: 1.1, label: '3/4″ (19 mm) Ranger Board Premium', range: '0.745″ to 0.755″', cost: 1.75, maxW: 47.5, maxL: 95.5, lbPerSqFt: 3.0 },
     },
   },
   'pvc': {
