@@ -601,6 +601,9 @@ function featureGroups(cs, st, k, ops = null) {
   let tooMany = false;
   const fileOps = [];
   const groups = [], byKey = new Map(), groupOf = new Array(cs.length).fill(-1);
+  // What a pocket clears: the shape less the islands left standing in it (2026-12-26: a gasket groove was priced as if its whole inside were cleared).
+  const held = new Array(cs.length).fill(0);
+  cs.forEach((c, i) => { if (role[i] === 'island' && st.parent[i] >= 0) held[st.parent[i]] += st.area[i]; });
   const q = (n, step) => Math.round((n * k) / step) * step;
   cs.forEach((c, i) => {
     if (role[i] !== 'feature') return;
@@ -612,7 +615,7 @@ function featureGroups(cs, st, k, ops = null) {
       if (groups.length >= MAX_GROUPS) { role[i] = 'outline'; if (ops && ops[i] !== null) tooMany = true; return; }
       g = groups.length; byKey.set(key, g);
       fileOps.push(!ops || ops[i] === null ? 't' : !c.closed && typeof ops[i] === 'number' ? 'e' : ops[i]);
-      groups.push({ closed: !!c.closed, w: +w.toFixed(3), h: +h.toFixed(3), len: +(plen(c.pts) * k).toFixed(2), area: +(st.area[i] * k * k).toFixed(3), n: 0 });
+      groups.push({ closed: !!c.closed, w: +w.toFixed(3), h: +h.toFixed(3), len: +(plen(c.pts) * k).toFixed(2), area: +(Math.max(0, st.area[i] - held[i]) * k * k).toFixed(3), n: 0 });
     }
     groups[g].n++; groupOf[i] = g;
   });
