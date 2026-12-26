@@ -14,7 +14,7 @@ import { parseDrawing, measure, splitParts, partOps, withCarve, previewPath } fr
 
 export const JOINT = { deep: 0.25, room: 0.010, over: 0.17 };   // rabbet depth; extra rabbet width (Matt's slot clearance); how far pockets run off the part's edge: more than the 8 mm bit's radius, so no
 // round corners are left there, and never over 0.35" at a corner, because the next part on the sheet is 10 mm (0.394") away
-export const LIMITS = { w: [6, 36], h: [6, 47], d: [5, 30], top: 4, slopes: [0, 10, 15, 30, 45], recess: [1 / 16, 3 / 8], edge: 0.25, apart: 0.4, drivers: 8 };
+export const LIMITS = { w: [6, 36], h: [6, 47], d: [5, 30], top: 4, slopes: [0, 10, 15, 30, 45], recess: [1 / 16, 3 / 8], edge: 0.25, rim: 0.1, apart: 0.4, drivers: 8 };   // edge: wood left around a cut; rim: how near the front's edge a frame can sit when nothing is cut for it
 // Screw holes for the drivers. Pilots are 1/8" (Matt's small bit), 3/8" deep below the recess and never through, so they can't leak air.
 export const SCREWS = { pilot: 0.125, deep: 0.375, leave: 0.125, bolt: 0.25 };
 const { deep: R, room: C, over: O } = JOINT;
@@ -69,7 +69,7 @@ export function design(box) {
   const e = 1e-6, low = (o) => (/^Driver \d/.test(o.name) ? o.name.toLowerCase() : `the ${/^(Driver|Woofer|Tweeter|Midrange|Port)$/.test(o.name) ? o.name.toLowerCase() : o.name}`), The = (o) => low(o)[0].toUpperCase() + low(o).slice(1);
   if ((box.drivers || []).length > L.drivers) errors.push(`Up to ${L.drivers} drivers here. For more, send us the plan.`);
   for (const o of front) {
-    const n = low(o), wide = across(o), r = front.filter((q) => Math.abs(q.up - o.up) < e && !q.port && !o.port).length;
+    const n = low(o), wide = across(o), rim = o.deep > 0 ? L.edge : L.rim, r = front.filter((q) => Math.abs(q.up - o.up) < e && !q.port && !o.port).length;
     if (!(o.cut >= 0.5)) { errors.push(`Enter the cutout diameter for ${n}.`); continue; }
     if (o.recess > 0 && o.recess < o.cut + 0.25) errors.push(`${The(o)} needs a frame wider than its cutout.`);
     if (o.deep > 0 && !(o.recess > 0)) errors.push(`Enter the frame size for ${n}, or clear its recess depth.`);
@@ -80,8 +80,8 @@ export function design(box) {
       else if (o.circle - dia < o.cut + 0.08) errors.push(`${The(o)} has a screw circle too close to its cutout.`);
       else if (o.recess > 0 && o.circle + dia > o.recess - 0.02) errors.push(`${The(o)} has a screw circle outside its frame.`);
     }
-    if (Math.abs(o.x) + o.cut / 2 > f.inW / 2 - L.edge + e || Math.abs(o.x) + wide / 2 > f.L / 2 - L.edge + e) more('w', r > 1 ? `These drivers are too wide to sit side by side. The box is ${say(f.inW)} wide inside.` : `${The(o)} is ${say(wide)} wide, and the box is only ${say(f.inW)} wide inside.`);
-    else if (o.up - o.cut / 2 < f.lo + L.edge - e || o.up + o.cut / 2 > f.hi - L.edge + e || o.up - wide / 2 < L.edge - e || o.up + wide / 2 > f.face - L.edge + e) more('h', front.length > 1 ? `${The(o)} doesn’t fit on the front at that height. Make the box taller, or move it.` : `${The(o)} is too big for the front.`);
+    if (Math.abs(o.x) + o.cut / 2 > f.inW / 2 - L.edge + e || Math.abs(o.x) + wide / 2 > f.L / 2 - rim + e) more('w', r > 1 ? `These drivers are too wide to sit side by side. The box is ${say(f.inW)} wide inside.` : `${The(o)} is ${say(wide)} wide, and the box is only ${say(f.inW)} wide inside.`);
+    else if (o.up - o.cut / 2 < f.lo + L.edge - e || o.up + o.cut / 2 > f.hi - L.edge + e || o.up - wide / 2 < rim - e || o.up + wide / 2 > f.face - rim + e) more('h', front.length > 1 ? `${The(o)} doesn’t fit on the front at that height. Make the box taller, or move it.` : `${The(o)} is too big for the front.`);
   }
   for (let i = 0; i < front.length; i++) for (let j = 0; j < i; j++) if (Math.hypot(front[i].up - front[j].up, front[i].x - front[j].x) < (across(front[i]) + across(front[j])) / 2 + L.apart - e && !errors.length) more(Math.abs(front[i].up - front[j].up) < e ? 'w' : 'h', `${The(front[j])} and ${low(front[i])} are too close together. Make the box bigger, or use smaller ones.`);
 

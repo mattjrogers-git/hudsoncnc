@@ -55,7 +55,7 @@ export function check(row) {
   if (circleOk && !uneven) { speaker.circle = r3(circle); if (bolts >= 3) speaker.bolts = bolts; }
   if (/notch/i.test(row.Notes)) speaker.notch = 1;
   for (const [k, c] of [['sealed', 'Sealed box (cu ft)'], ['ported', 'Box with port (cu ft)']]) if (num(row[c])) speaker[k] = row[c].replace(/(\.\d*?)0+(?=\s|$)/g, '$1').replace(/\.(?=\s|$)/g, '');   // "0.7 to 1"
-  if (num(row['Port tuning (Hz)'])) speaker.tune = num(row['Port tuning (Hz)']);
+  { const hz = (row['Port tuning (Hz)'] || '').split(/\s+to\s+/).map(num).filter(Boolean); if (hz.length) speaker.tune = Math.round(hz.reduce((n, v) => n + v, 0) / hz.length); }   // "34 to 36" is kept as 35
   if (speaker.sealed || speaker.ported) speaker.by = /parts express|shop|staff/i.test(row['Where the box size is from']) ? 'shop' : 'maker';
   if (/^no/i.test(row['Still sold'] || '')) speaker.old = true;
   return { speaker, problems, notes };
