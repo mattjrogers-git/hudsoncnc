@@ -17,7 +17,7 @@
     if (d.text) top.append(el('p', 'tk-sub', d.text));
     const etas = d.packages.map((p) => p.eta).filter(Boolean).sort();
     if (etas.length) top.append(el('p', 'tk-exp', 'Estimated delivery: ' + day(String(etas[etas.length - 1]).slice(0, 10) + 'T12:00:00Z', 'UTC')));
-    else if (d.expected) top.append(el('p', 'tk-exp', (d.ship ? 'Expected to arrive ' : 'Expected to be ready ') + day(d.expected[0]) + ' to ' + day(d.expected[1])));
+    else if (d.expected) top.append(el('p', 'tk-exp', (d.freight ? 'Expected to be ready to ship ' : d.ship ? 'Expected to arrive ' : 'Expected to be ready ') + day(d.expected[0]) + ' to ' + day(d.expected[1])));
     if (d.to) top.append(el('p', 'tk-sub', 'Shipping to ' + d.to));
     const steps = el('ol', 'tk-steps');
     for (const s of d.steps) { const li = el('li', s.state, el('b', '', s.name), s.at ? el('span', '', day(s.at)) : ''); if (s.state === 'now') li.setAttribute('aria-current', 'step'); steps.append(li); }

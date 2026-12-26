@@ -24,10 +24,14 @@ const empty = () => ({ schema: SCHEMA, values: {}, sales: {}, meta: {}, log: [] 
 // Numbers Matt has since replaced in shop/pricing.js. One saved on the Prices page before the date steps aside for the new
 // number; one saved after it counts. (Matt, 2026-12-23: every quantity discount goes up. 100+ and 50+ had saved numbers.)
 const REPLACED = { 'SHOP/breaks/0/1': '2026-12-24T04:00:00Z', 'SHOP/breaks/1/1': '2026-12-24T04:00:00Z' };
+// The same for sales Matt has ended (2026-12-26: the 50% off 1/8″ clear acrylic). One set again on the Prices page counts.
+const ENDED = { 'acrylic-clear/0.118': '2026-12-26T13:30:00Z' };
 export function dropReplaced(s) {
+  const sales = { ...s.sales };
+  for (const [key, since] of Object.entries(ENDED)) if (key in sales && !((((s.meta || {})[`sale:${key}`] || {}).at || '') >= since)) delete sales[key];
   const values = { ...s.values }, meta = { ...s.meta };
   for (const [path, since] of Object.entries(REPLACED)) if (path in values && !(((meta[path] || {}).at || '') >= since)) { delete values[path]; delete meta[path]; }
-  return { ...s, values, meta };
+  return { ...s, values, sales, meta };
 }
 
 // One copy per Worker instance, re-read from R2 at most every few seconds, so a saved change is live almost at once.

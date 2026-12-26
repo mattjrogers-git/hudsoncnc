@@ -17,7 +17,7 @@
 //
 // Setup is in worker/README.md.
 import { EmailMessage } from 'cloudflare:email';
-import { SIGN, priceCart, withLiveRate, SHOP, MATERIALS, LEAD, fmtBit } from '../shop/pricing.js';
+import { SIGN, priceCart, withLiveRate, SHOP, MATERIALS, LEAD, fmtBit, SHIPPING, setupWords } from '../shop/pricing.js';
 import { parseDrawing, measure, measureItem, splitParts, piecesOf, withCarve, previewPath } from '../shop/drawing.js';
 import { admin, refreshStock } from './admin.js';
 import { usePricing, publicSettings } from './settings.js';
@@ -220,7 +220,7 @@ async function checkout(request, env, url) {
     if (q) withLiveRate(cart, q); else flatFallback = true;
   }
   const way = cart.shipping.find((s) => s.id === (body && body.delivery));
-  if (!way) return json({ error: 'Pick pickup or shipping.' }, 400);
+  if (!way) return json({ error: 'Pick pickup, shipping, or freight.' }, 400);
   if (way.liveOnly && !way.live) return json({ error: 'We couldn’t get a UPS price for a box this big just now. Try again in a few minutes, pick up at the shop, or call 845-384-2994.' }, 503);
   if (flatFallback) way.flatFallback = true;
 
@@ -235,7 +235,7 @@ async function checkout(request, env, url) {
   f.append('billing_address_collection', 'auto');
   f.append('phone_number_collection[enabled]', 'true');
   if (way.id !== 'pickup') f.append('shipping_address_collection[allowed_countries][0]', 'US');
-  f.append('custom_text[submit][message]', `${SHOP.batch} ${cart.lead.text} We check every file before cutting and will email you if anything needs a second look.`);
+  f.append('custom_text[submit][message]', `${way.quoted ? 'Freight isn’t included in this total: we email you that price, and it’s paid before your parts ship. ' : ''}${SHOP.batch} ${way.quoted ? cart.lead.text.replace(' Shipping adds 2–5 days.', '') : cart.lead.text} We check every file before cutting and will email you if anything needs a second look.`);
   f.append('custom_fields[0][key]', 'notes');
   f.append('custom_fields[0][label][type]', 'custom');
   f.append('custom_fields[0][label][custom]', 'Notes for the shop (optional)');
@@ -271,11 +271,11 @@ async function checkout(request, env, url) {
   }
   if (cart.setupFee) {
     const k = `line_items[${cart.lines.length + (cart.drawingFee ? 1 : 0)}]`;
-    f.append(`${k}[quantity]`, '1');
+    f.append(`${k}[quantity]`, String(cart.setups));
     f.append(`${k}[price_data][currency]`, SHOP.currency);
-    f.append(`${k}[price_data][unit_amount]`, String(Math.round(cart.setupFee * 100)));
+    f.append(`${k}[price_data][unit_amount]`, String(Math.round(SHOP.fileSetup * 100)));
     if (tax) f.append(`${k}[price_data][tax_behavior]`, 'exclusive');
-    f.append(`${k}[price_data][product_data][name]`, 'Setup: file check and machine setup (once per order)');
+    f.append(`${k}[price_data][product_data][name]`, 'Setup: file check and machine setup (for each material and thickness)');
   }
   if (cart.minimumCharge) {
     const k = `line_items[${cart.lines.length + (cart.drawingFee ? 1 : 0) + (cart.setupFee ? 1 : 0)}]`;
@@ -296,11 +296,13 @@ async function checkout(request, env, url) {
   f.append(`${sr}[fixed_amount][amount]`, String(Math.round(way.amount * 100)));
   f.append(`${sr}[fixed_amount][currency]`, SHOP.currency);
   if (tax) f.append(`${sr}[tax_behavior]`, 'exclusive');
-  // Calendar days, the same numbers the page shows: cut in 7–10 days, then 2–5 days to ship.
-  f.append(`${sr}[delivery_estimate][minimum][unit]`, 'day');
-  f.append(`${sr}[delivery_estimate][minimum][value]`, String(way.days[0]));
-  f.append(`${sr}[delivery_estimate][maximum][unit]`, 'day');
-  f.append(`${sr}[delivery_estimate][maximum][value]`, String(way.days[1]));
+  // Calendar days, the same numbers the page shows: cut in 7–10 days, then 2–5 days to ship. Freight has no date until it's booked.
+  if (!way.quoted) {
+    f.append(`${sr}[delivery_estimate][minimum][unit]`, 'day');
+    f.append(`${sr}[delivery_estimate][minimum][value]`, String(way.days[0]));
+    f.append(`${sr}[delivery_estimate][maximum][unit]`, 'day');
+    f.append(`${sr}[delivery_estimate][maximum][value]`, String(way.days[1]));
+  }
 
   const res = await fetch(`${env.STRIPE_API || 'https://api.stripe.com'}/v1/checkout/sessions`, {
     method: 'POST',
@@ -313,7 +315,7 @@ async function checkout(request, env, url) {
     return json({ error: 'Checkout could not start. Please try again, or send the order as a quote request.' }, 502);
   }
   // Keep the full, re-priced order so the payment webhook can email it with the drawings.
-  if (env.FILES) await env.FILES.put(`orders/pending/${ref}.json`, JSON.stringify({ ref, number, session: out.id, created: new Date().toISOString(), delivery: way, lead: cart.lead, source: cleanSource(body.source), terms, subtotal: cart.subtotal, drawings: cart.drawings, drawingFee: cart.drawingFee, setupFee: cart.setupFee, minimumCharge: cart.minimumCharge, minimumKind: cart.minimumKind, weightLb: cart.weightLb, lines: cart.lines.map((l) => ({ text: l.text, item: l.item, unit: l.unit, total: l.total, discount: l.discount, plan: l.plan })) }));
+  if (env.FILES) await env.FILES.put(`orders/pending/${ref}.json`, JSON.stringify({ ref, number, session: out.id, created: new Date().toISOString(), delivery: way, lead: cart.lead, source: cleanSource(body.source), terms, subtotal: cart.subtotal, drawings: cart.drawings, drawingFee: cart.drawingFee, setups: cart.setups, setupFee: cart.setupFee, minimumCharge: cart.minimumCharge, minimumKind: cart.minimumKind, weightLb: cart.weightLb, lines: cart.lines.map((l) => ({ text: l.text, item: l.item, unit: l.unit, total: l.total, discount: l.discount, plan: l.plan })) }));
   return json({ url: out.url });
 }
 
@@ -436,7 +438,7 @@ async function orderEmail(order, s, env, site) {
     `Customer's status page: ${trackLink(site, order)}`,
     '',
     `Customer: ${c.name || ''}`, `Email: ${c.email || ''}`, `Phone: ${c.phone || ''}`,
-    order.delivery.id === 'pickup' ? 'PICKUP at the shop' : `SHIP by ${order.delivery.live ? order.delivery.live.label : 'UPS'} (customer paid ${money(order.delivery.amount)})`,
+    order.delivery.id === 'pickup' ? 'PICKUP at the shop' : order.delivery.id === 'freight' ? `FREIGHT, not paid yet: get a freight price to the address below (parts weigh about ${Math.max(1, Math.ceil(order.weightLb || 0))} lb before packing), and email the customer the total with $${SHIPPING.freight.perPallet} per pallet before cutting. There’s a ready-written email on the order page.` : `SHIP by ${order.delivery.live ? order.delivery.live.label : 'UPS'} (customer paid ${money(order.delivery.amount)})`,
     order.delivery.box ? `Pack in${boxes ? ` ${boxes.length} boxes:\n${boxes.map((b, i) => `  Box ${i + 1}: ${boxSize(b)}, about ${Math.max(1, Math.ceil(b.packedLb))} lb packed: ${(b.contents || []).join(', ')}`).join('\n')}\n` : `: ${boxSize(order.delivery.box)}, about ${Math.max(1, Math.ceil(order.delivery.box.packedLb || order.weightLb || 0))} lb packed. `}${order.delivery.live ? `Paid for ${order.delivery.live.label} (EasyPost priced it at ${money(order.delivery.live.rate)} to ZIP ${order.delivery.live.zip}, plus ${money(order.delivery.live.packing)} packing)` : 'Charged the flat box price'}. Buy the label${boxes ? 's' : ''} on the order page (Shipping label${boxes ? 's' : ''}) and print ${boxes ? 'them' : 'it'} on the 4×6 label printer.` : null,
     order.delivery.flatFallback ? 'CHECK: EasyPost didn\'t answer at checkout, so shipping was charged at the flat box price. Check the label price before buying it.' : null,
     order.zipFlag ? `CHECK: shipping was priced to ZIP ${order.zipFlag.quoted}, but the address is ZIP ${order.zipFlag.address}. Check the label price before buying it.` : null,
@@ -446,7 +448,7 @@ async function orderEmail(order, s, env, site) {
     '',
     'Parts:', ...lines, '',
     order.drawingFee ? `Drawing setup (${order.drawings} design${order.drawings > 1 ? 's' : ''} to draw): ${money(order.drawingFee)}` : null,
-    order.setupFee ? `Setup (once per order): ${money(order.setupFee)}` : null,
+    order.setupFee ? `Setup (${setupWords(order)}): ${money(order.setupFee)}` : null,
     order.minimumCharge ? `${order.minimumKind === 'sign' ? 'Sign order minimum' : 'Small-order minimum'}: ${money(order.minimumCharge)}` : null,
     `Parts subtotal: ${money(order.subtotal)}`,
     order.discount ? `Discount code: -${money(order.discount)}` : null,

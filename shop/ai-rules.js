@@ -30,7 +30,7 @@ LAYERS (in an SVG, a group with this name as its id)
 - SHEET: the sheet outline, if you draw one. We ignore it.
 
 SIZES
-- Router parts up to ${R.maxW} x ${R.maxL} inches. Laser parts up to ${L.maxW} x ${L.maxL} inches. Pockets and V-carving are router only.
+- Router parts up to ${R.maxW} x ${R.maxL} inches, or up to 59.5 x 59.5 inches in Baltic birch and 1/2 inch poplar plywood. Laser parts up to ${L.maxW} x ${L.maxL} inches. Pockets and V-carving are router only.
 - On the router, make holes at least 1/8 inch, strips between cuts at least 1/8 inch wide, and keep holes 1/4 inch from the edge.
 - The router leaves rounded inside corners: 1/16 inch radius in sheets under 3/16 inch, 3 mm in 6 mm sheets, 4 mm in 9 mm and thicker. Where a square tab has to seat in a corner, add a dogbone or T-bone relief of that radius.
 

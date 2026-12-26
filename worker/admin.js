@@ -23,13 +23,13 @@
 //   /admin/file/<id>        an uploaded drawing, as the customer sent it
 //
 // Sign-in is one password (the ADMIN_PASSWORD secret), kept in a signed cookie for 30 days.
-import { actualThickness, MATERIALS, SHOP, LASER, ROUTER_BITS, describe, fmtFrac, fmtBit, vDepth, shown, stockSize } from '../shop/pricing.js';
+import { actualThickness, MATERIALS, SHOP, LASER, ROUTER_BITS, describe, fmtFrac, fmtBit, vDepth, shown, stockSize, SHIPPING } from '../shop/pricing.js';
 import { pricesPage, savePrices, addPage, saveAdd, removePage, saveRemove, saveRestore, renamePage, saveRename } from './prices.js';
 import { lastCleanup } from './cleanup.js';
 import { loadStock, saveStock, quarter } from './stock.js';
 import { usePricing } from './settings.js';
 import { labelCard, labelPost, printPage, manyBoxes, labelsOf } from './labels.js';
-import { itemGeometry, piecesIn, layout, nest, fromPlan, NEST, toDxf, partSvg, layoutSvg, sheetFor, LAYERS, zonesUsed, ZONES, offcutArea, recutSheet, stockCuts } from './nest.js';
+import { itemGeometry, piecesIn, layout, nest, fromPlan, NEST, toDxf, partSvg, layoutSvg, sheetFor, LAYERS, marginFor, zonesUsed, ZONES, offcutArea, recutSheet, stockCuts } from './nest.js';
 import { toLbrn2 } from './lbrn2.js';
 import { trackLink } from './track.js';
 import { mailCustomer, mailOnStatus, mailCard, mailPost } from './customer-mail.js';
@@ -110,6 +110,7 @@ function fill(o) {
 const fileText = (env) => async (id) => { if (!id) return null; const f = await env.FILES.get(`uploads/${id}`); return f ? f.text() : null; };
 const customer = (o) => (o.paid && o.paid.customer) || {};
 const shipping = (o) => o.delivery && o.delivery.id !== 'pickup';
+const freight = (o) => !!(o.delivery && o.delivery.id === 'freight');
 
 // After parts are marked cut, move the order along.
 function advance(o) {
@@ -173,7 +174,7 @@ async function ordersPage(env, all) {
     return `<tr><td><a href="/admin/order/${o.ref}"><b>${esc(o.number)}</b></a><div class="muted mono">${esc((o.created || '').slice(0, 10))} · ${ago(o.created)}</div></td>
       <td>${esc(c.name || '')}<div class="muted">${esc(c.email || '')}</div></td>
       <td>${o.lines.map((l) => `<div>${l.cut ? '✓ ' : ''}${esc(l.item.qty)} × ${esc(l.text)}</div>`).join('')}</td>
-      <td>${shipping(o) ? 'Ship' : 'Pickup'}</td><td class="mono">${money(o.paid ? o.paid.amount : o.subtotal)}</td><td>${pill(o.status)} ${leadOf(o)}</td></tr>`;
+      <td>${freight(o) ? 'Freight' : shipping(o) ? 'Ship' : 'Pickup'}</td><td class="mono">${money(o.paid ? o.paid.amount : o.subtotal)}</td><td>${pill(o.status)} ${leadOf(o)}</td></tr>`;
   }).join('');
   return shell(all ? 'All orders' : 'Open orders', `<h1>${all ? 'All orders' : 'Open orders'}</h1><p class="sub">${orders.length} order${orders.length === 1 ? '' : 's'}. Newest first.</p>
     ${orders.length ? `<table><tr><th>Order</th><th>Customer</th><th>Parts</th><th>Getting it</th><th>Paid</th><th>Status</th></tr>${rows}</table>` : '<div class="card">No orders here yet.</div>'}
@@ -221,7 +222,8 @@ async function orderPage(env, o, site, msg = '', labelHtml = '', mailHtml = '') 
   const link = trackLink(site, o), follow = `\n\nCheck your order any time: ${link}`;
   const templates = [
     ['Ready for pickup', mail(`Your order ${o.number} is ready for pickup`, `Hi ${first},\n\nYour parts are cut and ready for pickup at 30 Crispell Lane, New Paltz. Let us know when you'd like to come by.${follow}${sig}`)],
-    ['Shipped', mail(`Your order ${o.number} has shipped`, `Hi ${first},\n\nYour parts are on the way by ${sent[0] ? sent[0].carrier : 'UPS'}${manyBoxes(o) ? ` in ${manyBoxes(o).length} boxes` : ''}. Tracking: ${o.tracking || '(add tracking number)'}\n\nFollow it here: ${link}${sig}`)],
+    ['Shipped', mail(`Your order ${o.number} has shipped`, `Hi ${first},\n\nYour parts are on the way by ${sent[0] ? sent[0].carrier : freight(o) ? 'freight' : 'UPS'}${manyBoxes(o) ? ` in ${manyBoxes(o).length} boxes` : ''}. Tracking: ${o.tracking || '(add tracking number)'}\n\nFollow it here: ${link}${sig}`)],
+    ...(freight(o) ? [['Freight price', mail(`Freight for your order ${o.number}`, `Hi ${first},\n\nThank you for your order. Your parts are too big for UPS, so here is the price to send them by freight:\n\nPallet and packing: $__\nFreight to your address: $__\nTotal: $__\n\nYou can pay it here: (payment link)\n\nWe'll ship once it's paid. You can also pick up at the shop for free, or cancel for a full refund any time before we cut.${sig}`)]] : []),
     ['File needs fixing', mail(`A question about your drawing for ${o.number}`, `Hi ${first},\n\nWe checked your drawing before cutting and found something that needs fixing:\n\n(describe the problem)\n\nYou can reply with a fixed file, or we can redraw it for you for $__. If you'd rather not go ahead, we'll cancel the order and refund it in full.${sig}`)],
     ['Material ordered', mail(`Your order ${o.number}: material on order`, `Hi ${first},\n\nWe've ordered the material for your parts. We'll cut them as soon as it arrives, usually within 2–3 weeks of your order, and email you when they're ready.${follow}${sig}`)],
   ];
@@ -230,8 +232,9 @@ async function orderPage(env, o, site, msg = '', labelHtml = '', mailHtml = '') 
       <div class="row noprint"><a class="btn light" href="${esc(link)}" target="_blank">Customer's status page</a><button class="light" data-link="${esc(link)}" onclick="navigator.clipboard.writeText(this.dataset.link).then(()=>{this.textContent='Copied'})">Copy its link</button><button class="light" onclick="print()">Print job sheet</button></div></div>
     <div class="grid">
       <div class="card"><h2 style="margin-top:0">Customer</h2><dl class="kv"><dt>Name</dt><dd>${esc(c.name || '')}</dd><dt>Email</dt><dd><a href="mailto:${esc(c.email || '')}">${esc(c.email || '')}</a></dd><dt>Phone</dt><dd>${esc(c.phone || '')}</dd>${o.notes ? `<dt>Order notes</dt><dd><b>${esc(o.notes)}</b></dd>` : ''}<dt>Came from</dt><dd>${esc(sourceDetail(o.source))}${o.found ? `<br>They say: ${esc(FOUND[o.found] || o.found)}` : ''}</dd></dl></div>
-      <div class="card"><h2 style="margin-top:0">${shipping(o) ? 'Shipping' : 'Pickup'}</h2><dl class="kv">
-        ${shipping(o) ? `${manyBoxes(o) ? `<dt>Boxes</dt><dd>${manyBoxes(o).map((b, i) => `<b>${i + 1}.</b> ${esc(b.name)} (${b.l}″ × ${b.w}″ × ${b.h}″), about ${Math.ceil(b.packedLb)} lb packed<div class="muted">${esc((b.contents || []).join(', '))}</div>`).join('')}${packNote(manyBoxes(o).find((b) => b.over) || manyBoxes(o).find((b) => b.cut) || {})}</dd>` : `<dt>Box</dt><dd>${o.delivery.box ? `${esc(o.delivery.box.name)} (${o.delivery.box.l}″ × ${o.delivery.box.w}″${o.delivery.box.h ? ` × ${o.delivery.box.h}″` : ''})${packNote(o.delivery.box)}` : esc(o.delivery.label)}</dd><dt>Weight</dt><dd>About ${Math.max(1, Math.ceil((o.delivery.box && o.delivery.box.packedLb) || o.weightLb || 0))} lb${o.delivery.box && o.delivery.box.packedLb ? ' packed' : ''}</dd>`}<dt>Paid service</dt><dd>${o.delivery.live ? `${esc(o.delivery.live.label)}. EasyPost priced it at ${money(o.delivery.live.rate)} to ZIP ${esc(o.delivery.live.zip)}, plus ${money(o.delivery.live.packing)} packing.` : 'Flat box price'}${o.delivery.flatFallback ? '<br><b>Check the label price: EasyPost didn’t answer at checkout, so this was charged at the flat box price.</b>' : ''}${o.zipFlag ? `<br><b>Check the label price: priced to ZIP ${esc(o.zipFlag.quoted)}, but the address is ZIP ${esc(o.zipFlag.address)}.</b>` : ''}</dd><dt>Paid for shipping</dt><dd>${money(o.delivery.amount)}</dd><dt>Address</dt><dd style="white-space:pre-line">${esc(addr)}</dd><dt>Tracking</dt><dd>${esc(o.tracking || '–')}</dd>`
+      <div class="card"><h2 style="margin-top:0">${freight(o) ? 'Freight' : shipping(o) ? 'Shipping' : 'Pickup'}</h2><dl class="kv">
+        ${freight(o) ? `<dt>Weight</dt><dd>Parts weigh about ${Math.max(1, Math.ceil(o.weightLb || 0))} lb, before the pallet and packing</dd><dt>Freight</dt><dd><b>Not paid at checkout.</b> Email the price: ${money(SHIPPING.freight.perPallet)} per pallet plus the carrier’s charge.</dd><dt>Address</dt><dd style="white-space:pre-line">${esc(addr)}</dd><dt>Tracking</dt><dd>${esc(o.tracking || '–')}</dd>`
+        : shipping(o) ? `${manyBoxes(o) ? `<dt>Boxes</dt><dd>${manyBoxes(o).map((b, i) => `<b>${i + 1}.</b> ${esc(b.name)} (${b.l}″ × ${b.w}″ × ${b.h}″), about ${Math.ceil(b.packedLb)} lb packed<div class="muted">${esc((b.contents || []).join(', '))}</div>`).join('')}${packNote(manyBoxes(o).find((b) => b.over) || manyBoxes(o).find((b) => b.cut) || {})}</dd>` : `<dt>Box</dt><dd>${o.delivery.box ? `${esc(o.delivery.box.name)} (${o.delivery.box.l}″ × ${o.delivery.box.w}″${o.delivery.box.h ? ` × ${o.delivery.box.h}″` : ''})${packNote(o.delivery.box)}` : esc(o.delivery.label)}</dd><dt>Weight</dt><dd>About ${Math.max(1, Math.ceil((o.delivery.box && o.delivery.box.packedLb) || o.weightLb || 0))} lb${o.delivery.box && o.delivery.box.packedLb ? ' packed' : ''}</dd>`}<dt>Paid service</dt><dd>${o.delivery.live ? `${esc(o.delivery.live.label)}. EasyPost priced it at ${money(o.delivery.live.rate)} to ZIP ${esc(o.delivery.live.zip)}, plus ${money(o.delivery.live.packing)} packing.` : 'Flat box price'}${o.delivery.flatFallback ? '<br><b>Check the label price: EasyPost didn’t answer at checkout, so this was charged at the flat box price.</b>' : ''}${o.zipFlag ? `<br><b>Check the label price: priced to ZIP ${esc(o.zipFlag.quoted)}, but the address is ZIP ${esc(o.zipFlag.address)}.</b>` : ''}</dd><dt>Paid for shipping</dt><dd>${money(o.delivery.amount)}</dd><dt>Address</dt><dd style="white-space:pre-line">${esc(addr)}</dd><dt>Tracking</dt><dd>${esc(o.tracking || '–')}</dd>`
         : '<dt>Where</dt><dd>30 Crispell Lane, New Paltz</dd>'}
         <dt>Promised</dt><dd>${esc(o.lead ? o.lead.text : '')}</dd></dl></div>
       <div class="card"><h2 style="margin-top:0">Money</h2><dl class="kv"><dt>Parts</dt><dd class="mono">${money(o.subtotal)}</dd><dt>Paid in total</dt><dd class="mono">${money(o.paid ? o.paid.amount : 0)}</dd>${o.paid && o.paid.payment_intent ? `<dt>Stripe</dt><dd><a href="https://dashboard.stripe.com/payments/${esc(o.paid.payment_intent)}">Payment and refunds</a></dd>` : ''}${o.terms ? `<dt>Terms</dt><dd>Agreed to the ${esc(termsDay(o.terms.version))} terms, ${esc(String(o.terms.agreed || '').slice(0, 16).replace('T', ' '))} UTC</dd>` : ''}</dl></div>
@@ -265,7 +268,7 @@ async function saveOrderForm(request, env, o) {
 }
 
 // ---------- weekly batch ----------
-const groupKey = (it) => `${it.material}~${it.thickness}~${it.process || 'router'}`;
+const groupKey = (it) => `${it.material}~${it.thickness}~${it.process || 'router'}${it.wide ? '~5x5' : ''}`;   // wide: birch parts that need a 5' x 5' sheet
 // Each entry is one order line: label, and qty, the pieces to cut (only the ones still to recut, when a recut didn't
 // fit last time). A drawing with several separate parts in it is nested part by part (Matt, 2026-12-24), and each part's
 // label gets a letter: 1A2F-1a. pieces: { letter: how many }, when only some of those are still to recut. together: keep the
@@ -326,8 +329,8 @@ async function batchGroups(env) {
 // Locking a group is when its orders go into process: each is marked, and its customer emailed once (Matt, 2026-12-23).
 async function ensureLock(env, g, inv, site) {
   if (g.lock) return g.lock;
-  const { lay } = await groupLayout(env, g, inv);
-  g.lock = { schema: 'hvcnc-batch/1', key: g.key, item: g.item, at: new Date().toISOString(), entries: g.entries.map(({ o, i, qty, pieces, together }) => ({ ref: o.ref, i, qty, pieces, together })), offcuts: available(inv, g.item.material, g.item.thickness), plan: lay.plan, recuts: [] };
+  const { lay, sh } = await groupLayout(env, g, inv);
+  g.lock = { schema: 'hvcnc-batch/1', key: g.key, item: g.item, at: new Date().toISOString(), entries: g.entries.map(({ o, i, qty, pieces, together }) => ({ ref: o.ref, i, qty, pieces, together })), offcuts: available(inv, g.item.material, g.item.thickness), plan: lay.plan, margin: sh.margin, recuts: [] };
   g.waiting = [];
   await saveLock(env, g.lock);
   const orders = [...new Map(g.entries.map((e) => [e.o.ref, e.o])).values()].filter((o) => !o.batched);
@@ -357,7 +360,7 @@ function recutView(s, res, round, n) {
 // blanks cut from full sheets (nest.js stockCuts, kept as lay.stockCuts).
 const OFFCUT_TOP_SINCE = '2026-12-21T12:38:45Z';   // when offcuts started filling from the upper left (nest.js)
 async function groupLayout(env, g, inv, { quick = false } = {}) {
-  const sh = sheetFor(g.item.material, g.item.thickness, g.item.process || 'router'), older = !!(g.lock && !g.lock.plan);
+  const sh = sheetFor(g.item.material, g.item.thickness, g.item.process || 'router', !!g.item.wide), older = !!(g.lock && !g.lock.plan);
   const parts = [], missing = [];
   for (const e of g.entries) {
     const it = e.l.item, second = !sh.laser && e.l.plan && e.l.plan.secondBit ? e.l.plan.secondBit : 0;
@@ -373,6 +376,8 @@ async function groupLayout(env, g, inv, { quick = false } = {}) {
     const geo = await itemGeometry(it, fileText(env)).catch(() => null);
     if (geo) add(geo, e.label, e.qty); else missing.push(e.label);
   }
+  // A locked group keeps the margin it was laid out with.
+  sh.margin = g.lock ? g.lock.margin || sh.margin : marginFor(sh, parts);
   const mat = g.item.material, fitOpts = { bit: sh.cutBit, keep: keeper(mat), side: offcutMin(mat).side };
   const base = inv ? { offcuts: g.lock ? g.lock.offcuts : available(inv, mat, g.item.thickness), keep: keeper(mat), blanks: blankSizes(mat), keepWhole: KEEP_WHOLE } : null;
   const opts = !base ? {} : sh.laser
@@ -421,6 +426,7 @@ async function nestSaved(env, key, parts, size, opts, quick) {
 // What a group takes from stock: the full sheets its layout uses (offcuts go first, so those aren't counted). For a
 // laser group, the full sheets its blanks are cut from (Matt, 2026-12-14: what's left of each goes back as an offcut).
 function sheetsUsed(g, lay) {
+  if (g.item.wide) return 0;   // 5' x 5' sheets: not the ones counted on the Stock page
   if ((g.item.process || 'router') === 'laser') return (lay.stockCuts || []).length;
   return lay.sheets.filter((x) => !x.offcut).length;
 }
@@ -587,7 +593,7 @@ function cutDownList(lay, sh) {
 }
 function groupTitle(it) {
   const mat = MATERIALS[it.material], th = mat.thicknesses[it.thickness];
-  return `${th.label.split(' ')[0]} ${mat.name}${(it.process || 'router') === 'laser' ? ' · laser' : ' · router'}`;
+  return `${th.label.split(' ')[0]} ${mat.name}${(it.process || 'router') === 'laser' ? ' · laser' : ' · router'}${it.wide ? ' · 5′ × 5′ sheets' : ''}`;
 }
 const inchD = (n) => `${+n.toFixed(3)}″`;
 function sheetSummary(lay, laser) {
@@ -636,7 +642,7 @@ async function batchPage(env) {
     const go = people && env.CUSTOMER_MAILER ? ` onclick="return confirm('This starts the batch and emails ${people} customer${people > 1 ? 's' : ''} that their order is in process. Download the cut file?')"` : '';
     const lb = (i, one) => (sh.laser ? `<a class="btn"${go} href="/admin/batch/lbrn2?g=${k}&amp;sheet=${i + 1}">${one ? 'LightBurn file' : `Sheet ${i + 1} LightBurn`}</a>` : '');
     return `<div class="card"><div class="row" style="justify-content:space-between"><div><h2 style="margin:0">${esc(groupTitle(g.item))}</h2>
-        <p class="sub" style="margin:4px 0 0">${pieces} piece${pieces > 1 ? 's' : ''} from ${orders} order${orders > 1 ? 's' : ''} · ${sheetSummary(lay, sh.laser)}${ordered ? ' · <b>ordered-in material: check it has arrived</b>' : ''}</p></div>
+        <p class="sub" style="margin:4px 0 0">${pieces} piece${pieces > 1 ? 's' : ''} from ${orders} order${orders > 1 ? 's' : ''} · ${sheetSummary(lay, sh.laser)}${g.item.wide ? ' · <b>needs 5′ × 5′ sheets, which the Stock page doesn’t count</b>' : ordered ? ' · <b>ordered-in material: check it has arrived</b>' : ''}</p></div>
         <div class="row">${lay.sheets.length > 1 ? lay.sheets.map((_, i) => `<a class="btn"${go} href="/admin/batch/dxf?g=${k}&amp;sheet=${i + 1}">Sheet ${i + 1} DXF</a>${lb(i)}`).join('') + `<a class="btn light"${go} href="/admin/batch/dxf?g=${k}">All sheets</a>` : `<a class="btn"${go} href="/admin/batch/dxf?g=${k}&amp;sheet=1">Download DXF</a>${lb(0, true)}`}
         <a class="btn light" href="/admin/batch/finish?g=${k}">Mark all cut…</a></div></div>
       ${waiting.length ? waitingCard(g, waiting, rounds.length) : ''}
@@ -1002,14 +1008,14 @@ export function bulkPieces(text, material, thickness) {
     const pp = pointsPiece(line);
     if (pp) {
       if (pp.error) { errors.push(`Line ${i + 1}: ${pp.error}`); return; }
-      if (Math.min(pp.w, pp.h) > 60.01 || Math.max(pp.w, pp.h) > 96.01) { errors.push(`Line ${i + 1}: sizes go up to 48 x 96 (60 x 60 for poplar and utility birch).`); return; }
+      if (Math.min(pp.w, pp.h) > 60.01 || Math.max(pp.w, pp.h) > 96.01) { errors.push(`Line ${i + 1}: sizes go up to 48 x 96 (60 x 60 for 5 x 5 sheets).`); return; }
       pieces.push(pp); return;
     }
     const m = BULK_LINE.exec(line);
     if (!m) { errors.push(`Line ${i + 1} (“${line}”): write it as 21 x 96, or 48 x 96 minus 26 x 80.`); return; }
     let W = +m[1], L = +m[2];
     const note = (m[5] || '').trim();
-    if (!(W > 0 && L > 0) || Math.min(W, L) > 60.01 || Math.max(W, L) > 96.01) { errors.push(`Line ${i + 1}: sizes go up to 48 x 96 (60 x 60 for poplar and utility birch).`); return; }
+    if (!(W > 0 && L > 0) || Math.min(W, L) > 60.01 || Math.max(W, L) > 96.01) { errors.push(`Line ${i + 1}: sizes go up to 48 x 96 (60 x 60 for 5 x 5 sheets).`); return; }
     if (!m[3]) { pieces.push({ w: W, h: L, note }); return; }
     let pw = +m[3], pl = +m[4];
     if (W > L) { [W, L] = [L, W]; [pw, pl] = [pl, pw]; }
@@ -1040,7 +1046,7 @@ async function saveOffcutsForm(request, env) {
     const [material, thickness] = String(form.get('mat') || '').split('~');
     const w = parseFloat(form.get('w')), h = parseFloat(form.get('h'));
     if (!MATERIALS[material] || !MATERIALS[material].thicknesses[thickness]) return 'Pick a material.';
-    if (!(w > 0 && h > 0 && Math.min(w, h) <= 60.01 && Math.max(w, h) <= 96.01)) return 'Enter a width and length in inches, up to 48 × 96 (60 × 60 for poplar and utility birch).';
+    if (!(w > 0 && h > 0 && Math.min(w, h) <= 60.01 && Math.max(w, h) <= 96.01)) return 'Enter a width and length in inches, up to 48 × 96 (60 × 60 for 5 × 5 sheets).';
     const o = makeOffcut(inv, { material, thickness, w, h, from: 'added by hand', note: String(form.get('note') || '').trim() });
     await saveInventory(env, inv);
     const m = offcutMin(material);

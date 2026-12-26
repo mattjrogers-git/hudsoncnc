@@ -229,7 +229,7 @@ function listMaterials() {
     thicknesses: P.shownThicknesses(m).map(([k, t]) => {
       const max = P.maxSize(m, t, t.laserOnly ? 'laser' : 'router'), laser = !!t.laser && !m.sign && !P.laserPaused();
       const bed = laser && !t.laserOnly ? P.maxSize(m, t, 'laser') : null;
-      return { key: k, label: t.label, in_stock: !P.thicknessOut(t), laser, router: !t.laserOnly, max_part_in: [max.w, max.l], ...(t.laserOnly && !laser ? { unavailable_until: P.LASER_BACK.day } : {}), ...(bed ? { max_laser_part_in: [bed.w, bed.l] } : {}), on_sale: !!P.activeSale(t) };
+      return { key: k, label: t.label, in_stock: !P.thicknessOut(t), laser, router: !t.laserOnly, max_part_in: [max.w, max.l], ...(max.wide ? { max_square_part_in: [max.wide.w, max.wide.l] } : {}), ...(t.laserOnly && !laser ? { unavailable_until: P.LASER_BACK.day } : {}), ...(bed ? { max_laser_part_in: [bed.w, bed.l] } : {}), on_sale: !!P.activeSale(t) };
     }),
     edges: m.edges.slice(), colors: (m.colors || []).slice(),
     lead_time: (m.lead === 'order' ? P.LEAD.order : P.LEAD.stock).text,
@@ -238,7 +238,7 @@ function listMaterials() {
   }));
   const text = materials.map((m) => [
     `${m.key}: ${m.name}${m.ordered_on_site_only ? ' (signs: ordered on the site, not priced here)' : ''}`,
-    ...m.thicknesses.map((t) => `  ${t.key}: ${t.label}, ${[t.laser && 'laser', t.router && 'router'].filter(Boolean).join(' or ') || `laser only, not available until ${t.unavailable_until}`}, parts up to ${t.max_part_in.join(' x ')} in${t.max_laser_part_in ? ` (laser ${t.max_laser_part_in.join(' x ')} in)` : ''}${t.in_stock ? '' : ', out of stock'}${t.on_sale ? ', on sale' : ''}`),
+    ...m.thicknesses.map((t) => `  ${t.key}: ${t.label}, ${[t.laser && 'laser', t.router && 'router'].filter(Boolean).join(' or ') || `laser only, not available until ${t.unavailable_until}`}, parts up to ${t.max_part_in.join(' x ')}${t.max_square_part_in ? ` or ${t.max_square_part_in.join(' x ')}` : ''} in${t.max_laser_part_in ? ` (laser ${t.max_laser_part_in.join(' x ')} in)` : ''}${t.in_stock ? '' : ', out of stock'}${t.on_sale ? ', on sale' : ''}`),
     `  Edges: ${m.edges.join(', ')}${m.colors.length ? `. Colors: ${m.colors.join(', ')}` : ''}`,
   ].join('\n')).join('\n');
   return { content: [{ type: 'text', text: `${P.laserPaused() ? `${laserNote()}\n` : ''}${text}\nIn stock: ${P.LEAD.stock.text} Out of stock or ordered in: ${P.LEAD.order.text}` }], structuredContent: { ...(P.laserPaused() ? { notice: laserNote() } : {}), materials } };
@@ -527,6 +527,7 @@ async function quoteResult(env, site, earlier, added, { read_from_file, warnings
       features: features(it), thickness_label: m.thicknesses[it.thickness].label,
     };
   });
+  if (cart.lines.some((l) => l.item.wide)) warnings.push('A part here is too wide for a 4 x 8 ft sheet, so it’s cut from a 5 x 5 ft one that’s ordered in: about 2–3 weeks.');
   if (cart.lines.some((l) => l.outOfStock)) warnings.push('A material here is out of stock, so it’s ordered in: about 2–3 weeks.');
   const out = {
     quote_id: id,
@@ -538,7 +539,7 @@ async function quoteResult(env, site, earlier, added, { read_from_file, warnings
     small_order_minimum: cart.minimumCharge,
     subtotal_before_tax_and_shipping: cart.subtotal,
     lead_time: cart.lead.text,
-    ships_or_pickup: ups ? `${P.SHIPPING.pickup.label} is free. Shipping is also offered${ups.boxes.length > 1 ? `, in ${ups.boxes.length} boxes` : ''}, priced to your ZIP code on the order page.` : `${P.SHIPPING.pickup.label} is free. These parts are pickup only online; ask the shop about freight.`,
+    ships_or_pickup: ups ? `${P.SHIPPING.pickup.label} is free. Shipping is also offered${ups.boxes.length > 1 ? `, in ${ups.boxes.length} boxes` : ''}, priced to your ZIP code on the order page.` : `${P.SHIPPING.pickup.label} is free. ${cart.shipping.some((x) => x.id === 'freight') ? `These parts are over UPS’s limits, so the other choice is freight, which isn’t in this price: the shop emails that price after the order ($${P.SHIPPING.freight.perPallet} per pallet plus the carrier’s charge), and it’s paid before the parts ship.` : 'These parts are pickup only online.'}`,
     read_from_file,
     warnings,
     ...(check_first ? { check_first } : {}),
@@ -547,7 +548,7 @@ async function quoteResult(env, site, earlier, added, { read_from_file, warnings
   const lines = [
     ...parts.map((p, i) => `${i + 1}. ${p.description}: ${p.quantity} × ${money(p.unit_price)} = ${money(p.total)}`),
     `Parts ${money(out.parts_total)}`,
-    out.setup_fee ? `Setup, once per order ${money(out.setup_fee)}` : '',
+    out.setup_fee ? `Setup (${P.setupWords(cart)}) ${money(out.setup_fee)}` : '',
     out.drawing_fee ? `Drawing setup ${money(out.drawing_fee)}` : '',
     out.small_order_minimum ? `Added to reach the ${money(P.SHOP.orderMinimum)} small-order minimum ${money(out.small_order_minimum)}` : '',
     `Subtotal before tax and shipping ${money(out.subtotal_before_tax_and_shipping)}`,

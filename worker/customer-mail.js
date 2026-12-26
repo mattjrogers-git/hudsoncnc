@@ -25,6 +25,7 @@ export const REVIEW = 'https://g.page/r/CUB6UN1DRiqjEBM/review';
 export const KINDS = { received: 'Order received', cutting: 'In process', shipped: 'Shipped', ready: 'Ready for pickup', thanks: 'How did it turn out?' };
 // The ones that wait go out only while the order is still at one of these.
 const NEEDS = { shipped: ['shipped', 'done'], ready: ['ready'], thanks: ['shipped', 'done'] };
+const freight = (o) => !!(o.delivery && o.delivery.id === 'freight');
 const ships = (o) => !!(o.delivery && o.delivery.id !== 'pickup');
 const kindsFor = (o) => Object.keys(KINDS).filter((k) => k !== (ships(o) ? 'ready' : 'shipped'));
 const logKey = (ref, kind) => `mail/log/${ref}/${kind}.json`, dueKey = (ref, kind) => `mail/due/${ref}.${kind}`;
@@ -124,19 +125,19 @@ async function arrived(env, o) {
 export function compose(o, kind, site) {
   const c = (o.paid && o.paid.customer) || {}, first = String(c.name || '').trim().split(/\s+/)[0], ship = ships(o), link = trackLink(site, o);
   const days = o.delivery && o.delivery.days, start = Date.parse(o.created), when = Array.isArray(days) && start && start + days[1] * 864e5 > Date.now() ? `${day(start + days[0] * 864e5)} to ${day(start + days[1] * 864e5)}` : '';
-  const expected = when ? [[ship ? 'Expected to arrive' : 'Expected to be ready', when]] : [], place = '30 Crispell Lane, New Paltz, NY, by appointment';
+  const expected = when ? [[freight(o) ? 'Expected to be ready to ship' : ship ? 'Expected to arrive' : 'Expected to be ready', when]] : [], place = '30 Crispell Lane, New Paltz, NY, by appointment';
   const labels = Array.isArray(o.boxLabels) && o.boxLabels.some((b) => b && b.label) ? o.boxLabels.map((b) => b && b.label).filter(Boolean) : o.label ? [o.label] : [];
   const tracking = labels.length ? labels.map((l) => `${l.carrier} ${l.tracking}`) : String(o.tracking || '').split(/[,\n]/).map((s) => s.trim()).filter(Boolean);
   const track = { text: 'Track your order', url: link };
   const m = {
     received: { subject: `We have your order ${o.number}`, head: 'We have your order', go: track,
-      intro: ['Thank you for your order. We check every file before it’s cut, and we’ll email you if anything needs a second look.'],
+      intro: ['Thank you for your order. We check every file before it’s cut, and we’ll email you if anything needs a second look.', ...(freight(o) ? ['You picked freight, which isn’t in what you’ve paid. We’ll email you the freight price, and it’s paid before your parts ship.'] : [])],
       facts: [...expected, ...(ship ? [] : [['Pickup', place]])], parts: true,
       ...(o.terms ? { more: { text: 'The terms and conditions for this order', url: `${site}/terms` } } : {}) },
     cutting: { subject: `Your order ${o.number} is in process`, head: 'Your order is in process', go: track,
       intro: ['Your order is in process: your parts are in our current cutting batch.', ship ? 'Tracking will be on your order page once it ships.' : 'Your order page will show when it’s ready for pickup.'], facts: expected },
     shipped: { subject: `Your order ${o.number} has shipped`, head: 'Your order is on its way', go: track,
-      intro: [tracking.length > 1 ? `Your parts are packed in ${tracking.length} boxes.` : 'Your parts are packed and on their way.', 'Tracking starts when the carrier first scans the package, so it can take a day to show up.'],
+      intro: [tracking.length > 1 ? `Your parts are packed in ${tracking.length} boxes.` : freight(o) ? 'Your parts are on their way by freight.' : 'Your parts are packed and on their way.', 'Tracking starts when the carrier first scans the package, so it can take a day to show up.'],
       facts: tracking.map((t, i) => [tracking.length > 1 ? `Tracking, box ${i + 1}` : 'Tracking', t]) },
     ready: { subject: `Your order ${o.number} is ready for pickup`, head: 'Your order is ready for pickup', go: track,
       intro: ['Your parts are cut and ready. Visits are by appointment, so reply with a day and time that works for you, or call 845-384-2994.'], facts: [['Pickup', '30 Crispell Lane, New Paltz, NY 12561']] },

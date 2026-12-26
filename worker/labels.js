@@ -85,6 +85,7 @@ export function labelCard(o, env, url) {
 }
 function oneCard(o, env, url) {
   if (!o.delivery || o.delivery.id === 'pickup') return '';
+  if (o.delivery.id === 'freight') return `<div class="card noprint" id="label"><h2 style="margin-top:0">Freight</h2><p class="sub" style="margin:0">Over what UPS takes, so there’s no label to buy here. The customer has paid for the parts only. Get a freight price, add ${money(SHIPPING.freight.perPallet)} per pallet, and send it with the <b>Freight price</b> email below. Once it’s paid and picked up, type the carrier’s tracking number and set the status to Shipped.</p></div>`;
   const key = labelKey(env, url, o), base = `/admin/order/${o.ref}/label`;
   const many = o.boxCount > 1, b = o.delivery.box || {}, boxIn = many ? `<input type="hidden" name="box" value="${o.boxNo}">` : '';
   const head = `<div class="card noprint" id="label${many ? o.boxNo + 1 : ''}"><h2 style="margin-top:0">Shipping label${many ? `, box ${o.boxNo + 1} of ${o.boxCount}` : ''}</h2>${many ? `<p class="sub">${esc(b.name)} (${esc(b.l)}″ × ${esc(b.w)}″ × ${esc(b.h)}″), about ${Math.ceil(b.packedLb)} lb: ${esc((b.contents || []).join(', '))}</p>` : ''}`;

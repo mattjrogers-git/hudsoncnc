@@ -1,7 +1,7 @@
 // /admin/prices: every number the instant quote uses, on one page. Type a new sheet price when a quote comes in,
 // put a material on sale for a while, change the order minimum, and save. Changes go live on the quote page and at
 // checkout within a few seconds (worker/settings.js); shop/pricing.js keeps the defaults.
-import { MATERIALS, pricingFields, defaultValue, currentValue, sheetSqFt, stockSize, saleKey, shopToday, activeSale, isBuiltIn, shown,
+import { MATERIALS, pricingFields, defaultValue, currentValue, sheetSqFt, stockSize, maxSize, sizeText, saleKey, shopToday, activeSale, isBuiltIn, shown,
   cleanMaterial, cleanThickness, materialKey, thicknessKey, MATERIAL_GROUPS, fmtFrac, EDGES, originalName } from '../shop/pricing.js';
 import { loadInventory } from './offcuts.js';
 import { loadSettings, saveSettings, usePricing } from './settings.js';
@@ -157,7 +157,7 @@ export async function pricesPage(env, url, msg = '', posted = null, errors = [])
       const sqft = sheetSqFt(th);
       const added = !isBuiltIn(mk, tk);
       return `<tr data-mat="${esc(mk)}" data-th="${esc(tk)}" class="${th.hidden ? 'off' : ''}"><td><b>${esc(th.label)}</b>${added && isBuiltIn(mk) ? ' <span class="pill s-ready">Added</span>' : ''}<div class="muted">${stockSize(th)}, ${r(sqft, 1)} sq ft, ${th.laserOnly ? 'laser only' : th.laser ? (th.laserSheet ? `router; laser from ${th.laserSheet[0] / 12}′ × ${th.laserSheet[1] / 12}′` : 'laser or router') : 'router only'}</div>
-        <div class="muted mono">parts up to ${th.maxW}″ × ${th.maxL}″</div>
+        <div class="muted mono">parts up to ${sizeText(maxSize(MATERIALS[mk], th, 'router'))}</div>
         ${measuredBox(f('/measured'), tk, s, posted)}
         ${showBox(`${mk}/${tk}`, !th.hidden, posted, 'On the quote page')}
         ${added && (isBuiltIn(mk) || Object.keys(m.thicknesses).length > 1) ? `<div><a class="muted" href="/admin/prices/remove?key=${encodeURIComponent(`${mk}/${tk}`)}">Remove…</a></div>` : ''}</td>
@@ -382,7 +382,7 @@ function thicknessFields(p, group = 'Wood') {
     <label>Label on the quote page<input type="text" name="label" value="${v('label')}" placeholder="made from the thickness, e.g. 3/4″ (18 mm)"></label>
     <label>Sheet price<span class="row" style="flex-wrap:nowrap">$<input type="text" inputmode="decimal" name="price" value="${v('price')}" placeholder="95.00" required></span></label>
     <label>Sheet size<select name="sheet">${Object.entries(SHEETS).map(([k, [, , l]]) => `<option value="${k}"${(p.sheet || '48x96') === k ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
-    <label>Largest part online (inches)<span class="row" style="flex-wrap:nowrap"><input type="text" inputmode="decimal" name="maxW" value="${v('maxW')}" placeholder="48"> × <input type="text" inputmode="decimal" name="maxL" value="${v('maxL')}" placeholder="96"></span><span class="muted">Blank = the sheet, up to 48 × 96.</span></label>
+    <label>Largest part online (inches)<span class="row" style="flex-wrap:nowrap"><input type="text" inputmode="decimal" name="maxW" value="${v('maxW')}" placeholder="47.5"> × <input type="text" inputmode="decimal" name="maxL" value="${v('maxL')}" placeholder="95.5"></span><span class="muted">Blank = the sheet, up to 48 × 96.</span></label>
     <label>Pounds per sq ft<input type="text" inputmode="decimal" name="lb" value="${v('lb')}" placeholder="worked out from the thickness"><span class="muted">For shipping and handling. Blank = estimated (${Object.entries(DENSITY).map(([g, d]) => `${g.toLowerCase()} ${d} lb/ft³`).join(', ')}).</span></label>
     <label>Price factor<input type="text" inputmode="decimal" name="pf" value="${v('pf', '1')}"><span class="muted">1 = formula price. Thick stock is usually 1.1 to 1.25.</span></label>
     <label class="chk" style="align-self:center"><input type="checkbox" name="laser" value="1"${p.laser ? ' checked' : ''}> The laser can cut it too</label>
@@ -402,10 +402,10 @@ function readThickness(f, group, mat) {
   const [SW, SL] = SHEETS[f.get('sheet')] || SHEETS['48x96'];
   const price = num('price');
   if (!(price > 0)) return { error: 'Enter what one sheet costs you.' };
-  let maxW = num('maxW') ?? Math.min(SW, SL, 48), maxL = num('maxL') ?? Math.min(Math.max(SW, SL), 96);
+  let maxW = num('maxW') ?? Math.min(SW, SL) - 0.5, maxL = num('maxL') ?? Math.max(SW, SL) - 0.5;
   if (!(maxW > 0 && maxL > 0)) return { error: 'The largest part needs a width and a length.' };
   if (maxW > maxL) [maxW, maxL] = [maxL, maxW];
-  if (maxW > Math.min(SW, SL, 48) + 1e-6 || maxL > Math.min(Math.max(SW, SL), 96) + 1e-6) return { error: `The largest part can't be bigger than the sheet (or 48″ × 96″).` };
+  if (maxW > Math.min(SW, SL) - 0.5 + 1e-6 || maxL > Math.max(SW, SL) - 0.5 + 1e-6) return { error: `The largest part is 1/2″ under the sheet each way: ${Math.min(SW, SL) - 0.5}″ × ${Math.max(SW, SL) - 0.5}″.` };
   const lb = num('lb') ?? Math.round(inches * DENSITY[group] / 12 * 100) / 100;
   const pf = num('pf') ?? 1;
   if (!(lb > 0)) return { error: 'Pounds per sq ft must be more than 0.' };

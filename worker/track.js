@@ -76,13 +76,14 @@ export async function view(env, url, o, full) {
   else if (status === 'shipped' && packages.some((p) => p.status === 'available_for_pickup')) [head, text] = ['Waiting at the carrier for pickup', 'The carrier is holding your package. Check their tracking page for the location.'];
   else if (status === 'shipped') [head, text] = ['On its way', ''];
   else if (status === 'ready') [head, text] = ['Ready for pickup', 'Come by 30 Crispell Lane, New Paltz. Visits are by appointment, so call or email first.'];
+  else if (status === 'cut' && o.delivery.id === 'freight') [head, text] = ['Cut and ready to ship', 'Your parts are cut. They ship once the freight price we email you is paid.'];
   else if (status === 'cut') [head, text] = ['Cut and ready to ship', 'Your parts are cut. You’ll see tracking here once the shipping label is made.'];
   else if (cut) [head, text] = ['Cutting your parts', `${cut} of ${lines.length} parts cut so far.`];
   else if (o.batched) [head, text] = ['In process', 'Your parts are in our current cutting batch.'];
   else if (o.lead && o.lead.label === 'Ordered in') [head, text] = ['Order received', 'We’re ordering in the material for your job, and cut it after it arrives.'];
   else [head, text] = ['Order received', 'Your parts are in line to be cut.'];
 
-  const out = { number: numberOf(o), ship, head, text, tone: ['hold', 'cancelled'].includes(status) || trouble ? 'stop' : delivered || status === 'done' || status === 'ready' ? 'good' : 'going', steps, packages: packages.map(({ bought, moved, arrived, ...p }) => p) };
+  const out = { number: numberOf(o), ship, ...(ship && o.delivery.id === 'freight' ? { freight: true } : {}), head, text, tone: ['hold', 'cancelled'].includes(status) || trouble ? 'stop' : delivered || status === 'done' || status === 'ready' ? 'good' : 'going', steps, packages: packages.map(({ bought, moved, arrived, ...p }) => p) };
   // The dates the order page and Stripe promised, until it's ready or shipped, and never once they've gone by.
   const days = o.delivery && o.delivery.days, start = Date.parse(o.created);
   if (['new', 'cut'].includes(status) && Array.isArray(days) && start && start + days[1] * 864e5 > Date.now()) out.expected = days.map((d) => new Date(start + d * 864e5).toISOString());

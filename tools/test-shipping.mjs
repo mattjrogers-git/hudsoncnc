@@ -19,9 +19,21 @@ const girth = (x) => x.l + 2 * (x.w + x.h), upsTakes = (x) => x.l <= 107 && girt
 b = ship(part(60, 24)); check(b.length === 1 && b[0].over && size(b[0]) === '62x26x2' && b[0].packing === 25, '60 x 24 goes in an oversize box, $25 packing', b);
 { const c = priceCart([part(60, 24)]), w = c.shipping.find((s) => s.id === 'ups'); check(w.liveOnly && Math.abs(w.boxes[0].packedLb - c.weightLb - 10) < 0.02, 'with 10 lb of packaging, and only at a live price', w); }
 b = ship(part(36, 28)); check(b[0].over && size(b[0]) === '38x30x2', 'wider than 24 counts as oversize', b);
-b = ship(part(96, 28)); check(size(b[0]) === '98x30x2' && upsTakes(b[0]), '8 feet long, 28 wide', b);
-b = ship(part(48, 48)); check(size(b[0]) === '50x50x2' && upsTakes(b[0]), 'half a sheet', b);
-check(ship(part(96, 47.5)) === null && ship(part(96, 32)) === null, 'what UPS will not take is pickup only');
+b = ship(part(95.5, 28)); check(size(b[0]) === '98x30x2' && upsTakes(b[0]), '8 feet long, 28 wide', b);
+b = ship(part(47.5, 47.5)); check(size(b[0]) === '50x50x2' && upsTakes(b[0]), 'half a sheet', b);
+check(ship(part(95.5, 47.5)) === null && ship(part(95.5, 32)) === null, 'UPS will not take these');
+// ---------- freight, sizes, and setup (Matt, 2026-12-26) ----------
+const ways = (...items) => priceCart(items).shipping.map((s) => s.id).join(), err = (...a) => priceCart([part(...a)]).errors.length;
+check(ways(part(95.5, 47.5)) === 'pickup,freight' && ways(part(59.5, 59.5, 1, 'baltic-birch', '0.709')) === 'pickup,freight', 'over UPS size: pickup or freight');
+check(ways(part(46, 24, 60)) === 'pickup,freight' && ways(part(60, 24)) === 'pickup,ups' && ways(part(10, 10)) === 'pickup,ups' && ways() === 'pickup', 'too heavy too, and not when UPS takes it');
+for (const [m, mat] of Object.entries(MATERIALS)) for (const [k, th] of Object.entries(mat.thicknesses)) {
+  if (mat.sign || th.board || th.laserOnly) continue;
+  const five = !!(th.sheet && th.sheet[0] === 60), birch = m === 'baltic-birch';
+  check(!!err(95.5, 47.5, 1, m, k) === five && err(95.6, 47.5, 1, m, k) && err(95.5, 47.6, 1, m, k) && !!err(59.5, 59.5, 1, m, k) === !(five || birch) && err(59.6, 59.5, 1, m, k), `${m} ${k} sizes`);
+}
+{ const c = priceCart([part(50, 50, 1, 'baltic-birch', '0.709')]), l = c.lines[0], s = priceCart([part(47.5, 50, 1, 'baltic-birch', '0.709')]).lines[0]; check(l.item.wide && l.sheetUse === 'sheet' && c.lead.label !== s.lead && l.lead === 'order' && s.lead === 'stock' && !s.item.wide && l.unit > s.unit, 'wide birch: a whole 5 x 5 sheet, ordered in', [l.unit, s.unit]); }
+{ const f = (m, k, name) => ({ kind: 'file', material: m, thickness: k, width: 10, height: 10, cutLength: 40, pierces: 1, qty: 1, groups: [], ops: [], fileName: name }), fee = (...x) => { const c = priceCart(x); return [c.setups, c.setupFee].join(); };
+  check(fee(f('mdf', '0.5', 'a.svg'), f('mdf', '0.5', 'b.svg')) === '1,15' && fee(f('mdf', '0.5', 'a.svg'), f('mdf', '0.25', 'a.svg')) === '2,30' && fee(f('mdf', '0.5', 'a.svg'), f('acx', '0.703', 'a.svg'), f('mdf', '0.5', 'c.svg')) === '2,30' && fee(part(5, 5)) === '0,0', 'setup: $15 for each material and thickness'); }
 b = ship(part(76, 38)); check(b.length === 1 && b[0].packedLb > 49 && upsTakes(b[0]), 'one heavy part ships by itself', b);
 b = ship(part(60, 10, 4, 'baltic-birch', '0.472')); check(b.length === 1 && b[0].packedLb <= 49, 'light ones share a box', b);
 b = ship(part(90, 20, 3)); check(b.length === 3 && b.every((x) => x.over && x.packedLb <= 49), 'heavy ones do not', b);

@@ -1,6 +1,6 @@
 // Custom Cut page: reads an uploaded drawing (or builds a simple shape), draws it to scale,
 // prices it live from pricing.js, and keeps the order in this browser until checkout.
-import { SHOP, SHIPPING, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, LASER_BACK, laserPaused, startMachine, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, actualThickness, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, maxPocket, fetchSettings, needsDrawing, needsSetup, maxBreak, tooBig, activeSale, SIGN, blankDims, blankUsable, blankSqFt, blankFor, shown as offered, shownThicknesses, stockState, thicknessOut, STOCK } from './pricing.js';
+import { SHOP, SHIPPING, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, LASER_BACK, laserPaused, startMachine, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, actualThickness, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, sizeText, setupWords, maxPocket, fetchSettings, needsDrawing, needsSetup, maxBreak, activeSale, SIGN, blankDims, blankUsable, blankSqFt, blankFor, shown as offered, shownThicknesses, stockState, thicknessOut, STOCK } from './pricing.js';
 // Reads "3/16", "1 1/2", "2", or "0.25" as inches.
 function inches(v) {
   const t = String(v || '').trim().replace(/["″]|in(ch(es)?)?$/i, '').trim();
@@ -306,13 +306,13 @@ function update() {
   if (m.sign) renderBlanks();
   const lim = maxSize(m, th, state.process);
   if (m.sign) $('size-hint').textContent = `Your design is cut at the size in your drawing (or the size you type), centered on the blank you pick, with at least ${fmtFrac(SIGN.under / 2)} of border all round: blanks run about ${fmtFrac(SIGN.under / 2)} under their nominal size, so the usable area is ${fmtFrac(SIGN.under)} under. Signs up to ${fmtIn(blankUsable(SIGN.blanks[SIGN.blanks.length - 1])[0])} × ${fmtIn(blankUsable(SIGN.blanks[SIGN.blanks.length - 1])[1])} online. Router only.`;
-  else $('size-hint').textContent = `${th.label.split(' ')[0]} ${m.short} on the ${state.process === 'laser' ? 'laser' : 'router'}: parts up to ${lim.w}″ × ${lim.l}″ online. Bigger parts are quoted.${th.laserOnly ? ' Laser only.' : th.laser ? '' : ' Router only.'}`;
+  else $('size-hint').textContent = `${th.label.split(' ')[0]} ${m.short} on the ${state.process === 'laser' ? 'laser' : 'router'}: parts up to ${sizeText(lim)} online. Bigger parts are quoted.${th.laserOnly ? ' Laser only.' : th.laser ? '' : ' Router only.'}`;
   $('cc-tag').textContent = `${th.label.split(' ')[0]} ${m.short}`;
   $('t-th').textContent = th.label;
   $('t-4l').textContent = state.mode === 'file' ? 'Cut paths' : 'Weight';
   // The lead time for this part: out of stock means ordered in (or can't be ordered), even for a stocked material.
   const pr = normalize(readSpec() || {}).item, out = pr && stockState(pr) === 'out';
-  const lead = out ? 'order' : m.lead;
+  const lead = out || (pr && pr.wide) ? 'order' : m.lead;
   $('p-lead').className = `lead lead-${lead}`;
   $('p-lead').textContent = out ? (STOCK.mode === 'block' ? 'Out of stock' : 'Out of stock · ordered in, about 2–3 weeks') : lead === 'order' ? 'Ordered in · about 2–3 weeks' : 'In stock · next weekly batch';
 
@@ -343,7 +343,7 @@ function update() {
   $('t-cut').textContent = `${perimeter(it).toFixed(1)}″`;
   $('t-wt').textContent = it.kind === 'file' ? String(it.pierces) : `${(p.weightLb / it.qty).toFixed(2)} lb each`;
   // When the shop doesn't take orders for out-of-stock stock, say so here instead of letting it into the cart.
-  const file = needsSetup(it) ? SHOP.fileSetup : 0, fileNote = file ? ` · plus ${money(file)} setup, once per order` : '';
+  const file = needsSetup(it) ? SHOP.fileSetup : 0, fileNote = file ? ` · plus ${money(file)} setup for each material and thickness in your order` : '';
   if (sp) {
     $('p-err').textContent = sp.errors.join(' ');
     $('add').disabled = !sp.ok; setPriced(sp.ok);
@@ -562,14 +562,16 @@ function renderCart() {
   }
   // Keep the saved choice when it still applies; fall back to pickup for this render only, so a cart
   // that's still loading or briefly too big to ship doesn't erase it.
-  const wayNow = wayUsed = c.shipping.find((s) => s.id === way) ? way : 'pickup';
+  // Shipping turns into freight, and back, as the order grows past what UPS takes.
+  const has = (id) => c.shipping.some((s) => s.id === id), wayNow = wayUsed = has(way) ? way : way === 'ups' && has('freight') ? 'freight' : way === 'freight' && has('ups') ? 'ups' : 'pickup';
   const lb = Math.max(1, Math.ceil((ups && ups.boxes.reduce((t, b) => t + b.packedLb, 0)) || c.weightLb)), inBoxes = ups && ups.boxes.length > 1 ? ` in ${ups.boxes.length} boxes` : '';
   const note = { pickup: 'We email you when it’s ready.',
+    freight: `This order is over UPS’s size or weight limits. Pay for the parts now, and we email you the freight price: $${SHIPPING.freight.perPallet} per pallet plus the carrier’s charge, paid before it ships.`,
     ups: !LIVE || !ups ? `About ${lb} lb, packed flat${inBoxes}.` : ups.pending ? (shipQ.status === 'fail' ? 'No price yet.' : zipOk ? 'Getting the label price…' : 'Enter your ZIP code below for the price.') : `About ${lb} lb packed${inBoxes}${ups.live ? `, to ${ups.live.zip}` : ''}.${ups.boxes.some((b) => b.l > 48 || b.w > 30 || b.l + 2 * (b.w + b.h) > 105 || b.packedLb > 50) ? ' UPS charges extra for a box this big.' : ''}` };
   const ways = c.shipping.slice();
-  if (c.upsEnabled && c.lines.length && !ups) ways.push({ id: 'ups', label: 'Shipping', off: true });
-  const price = (s) => (s.off ? '–' : s.pending ? (zipOk ? '…' : 'ZIP?') : s.amount ? money(s.amount) : 'Free');
-  $('ways').innerHTML = ways.map((s) => `<label class="${s.off ? 'off' : ''}"><input type="radio" name="way" value="${s.id}"${s.id === wayNow ? ' checked' : ''}${s.off ? ' disabled' : ''}><b>${esc(s.label)}</b><em>${price(s)}</em><small>${s.off ? `${tooBig()}, or orders too heavy for ${SHIPPING.ups.maxBoxes} boxes, are pickup only, or ask us for a freight quote.` : note[s.id] || ''}</small></label>`).join('');
+  if (c.upsEnabled && c.lines.length && !ups && !has('freight')) ways.push({ id: 'ups', label: 'Shipping', off: true });
+  const price = (s) => (s.off ? '–' : s.quoted ? 'Priced later' : s.pending ? (zipOk ? '…' : 'ZIP?') : s.amount ? money(s.amount) : 'Free');
+  $('ways').innerHTML = ways.map((s) => `<label class="${s.off ? 'off' : ''}"><input type="radio" name="way" value="${s.id}"${s.id === wayNow ? ' checked' : ''}${s.off ? ' disabled' : ''}><b>${esc(s.label)}</b><em>${price(s)}</em><small>${s.off ? 'We can’t price shipping for parts this big right now. Pick up, or call 845-384-2994.' : note[s.id] || ''}</small></label>`).join('');
   const w = c.shipping.find((s) => s.id === wayNow);
   // The ZIP box shows under the choices while shipping is picked.
   $('ship-zip').hidden = !(LIVE && ups && wayNow === 'ups');
@@ -583,15 +585,17 @@ function renderCart() {
   $('s-draw').textContent = money(c.drawingFee);
   $('s-setup-row').hidden = !c.setupFee;
   $('s-setup').textContent = money(c.setupFee);
+  $('s-setup-lab').textContent = `Setup (${setupWords(c)})`;
   $('s-draw-note').hidden = !c.drawingFee;
   $('s-draw-note').textContent = c.drawingFee ? `Parts built here with holes include a one-time ${money(SHOP.drawingFee)} drawing setup per design: we lay out and check the cut file before cutting. Plain shapes and your own SVG or DXF skip it.` : '';
   $('s-min-row').hidden = !c.minimumCharge;
   $('s-min').textContent = money(c.minimumCharge);
   $('s-min-lab').textContent = c.minimumKind === 'sign' ? 'Sign order minimum' : 'Small-order minimum';
-  $('s-way-lab').textContent = w.id === 'pickup' ? 'Pickup' : 'Shipping';
-  $('s-way').textContent = w.pending ? (zipOk ? '…' : 'Enter ZIP') : w.amount ? money(w.amount) : 'Free';
+  $('s-way-lab').textContent = w.id === 'pickup' ? 'Pickup' : w.quoted ? 'Freight' : 'Shipping';
+  $('s-tot-lab').textContent = w.quoted ? 'Total before tax and freight' : 'Total before tax';
+  $('s-way').textContent = w.quoted ? 'Priced later' : w.pending ? (zipOk ? '…' : 'Enter ZIP') : w.amount ? money(w.amount) : 'Free';
   $('s-tot').textContent = money(c.subtotal + (w.pending ? 0 : w.amount));
-  $('lead-fine').textContent = c.lines.length ? `${SHOP.batch} ${c.lead.text}` : SHOP.batch;
+  $('lead-fine').textContent = c.lines.length ? `${SHOP.batch} ${w.quoted ? c.lead.text.replace(' Shipping adds 2–5 days.', '') : c.lead.text}` : SHOP.batch;
   $('checkout').disabled = !c.lines.length || c.belowMinimum || !!w.pending;
   $('qm').hidden = !c.lines.length;
   $('c-err').textContent = '';
@@ -621,7 +625,7 @@ function orderText(c) {
   const files = c.lines.filter((l) => l.item.kind === 'file').map((l) => l.item.fileName);
   return ['Custom cut order from hudsoncnc.com', '',
     ...c.lines.map((l, i) => `${i + 1}. ${l.text}\n   Qty ${l.item.qty} × ${money(l.unit)} = ${money(l.total)}${l.item.kind === 'file' ? `\n   ${l.item.cutLength}″ of cutting, ${l.item.pierces} cut paths, units: ${l.item.units}${l.item.insideRadius != null ? `, tightest inside corner ${l.item.insideRadius}″` : ''}` : ''}${l.item.note ? `\n   Note: ${l.item.note}` : ''}`),
-    '', `Parts: ${money(c.partsTotal)}`, ...(c.drawingFee ? [`Drawing setup (${c.drawings}): ${money(c.drawingFee)}`] : []), ...(c.setupFee ? [`Setup, once per order: ${money(c.setupFee)}`] : []), ...(c.minimumCharge ? [`${c.minimumKind === 'sign' ? 'Sign order minimum' : 'Small-order minimum'}: ${money(c.minimumCharge)}`] : []), `${w.label}: ${w.pending ? 'please quote' : w.amount ? money(w.amount) : 'Free'}`, `Total before tax: ${money(c.subtotal + (w.pending ? 0 : w.amount))}`,
+    '', `Parts: ${money(c.partsTotal)}`, ...(c.drawingFee ? [`Drawing setup (${c.drawings}): ${money(c.drawingFee)}`] : []), ...(c.setupFee ? [`Setup (${setupWords(c)}): ${money(c.setupFee)}`] : []), ...(c.minimumCharge ? [`${c.minimumKind === 'sign' ? 'Sign order minimum' : 'Small-order minimum'}: ${money(c.minimumCharge)}`] : []), `${w.label}: ${w.pending || w.quoted ? 'please quote' : w.amount ? money(w.amount) : 'Free'}`, `Total before tax: ${money(c.subtotal + (w.pending ? 0 : w.amount))}`,
     files.length ? `\nDrawings to attach: ${files.join(', ')}` : '', '',
     'Name:', 'Phone:', 'Shipping address (if shipping):'].join('\n');
 }
@@ -920,7 +924,7 @@ async function showQuote(id, past = '') {   // past: the private id of a paid or
     <div class="sumrows">
       ${row('Parts', c.partsTotal)}
       ${c.drawingFee ? row('Drawing setup', c.drawingFee) : ''}
-      ${c.setupFee ? row('Setup, once per order', c.setupFee) : ''}
+      ${c.setupFee ? row(`Setup (${setupWords(c)})`, c.setupFee) : ''}
       ${c.minimumCharge ? row(c.minimumKind === 'sign' ? 'Sign order minimum' : 'Small-order minimum', c.minimumCharge) : ''}
       ${row('Today’s total, before tax and shipping', c.subtotal, 'tot')}
     </div>

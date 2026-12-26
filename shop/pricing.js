@@ -18,7 +18,7 @@ export const SHOP = {
   waste: 0.15,               // extra material for offcuts and nesting (15%)
   gap: 0.125,                // inches between parts, on top of the bit's width
   setup: 8.0,                // per simple part: nesting and machine setup, spread over the quantity
-  fileSetup: 15.0,           // once per order with an uploaded drawing: file check and setup, however many parts (Matt, 2026-12-22, for now)
+  fileSetup: 15.0,           // for each different material and thickness cut from uploaded drawings: file check and setup, however many parts (Matt, 2026-12-26)
   drawingFee: 10,            // once per design made without an uploaded drawing, when needsDrawing() says so. Set on /admin/prices; 0 = no fee.
   // Which parts built in the tool pay the drawing fee: 'holes' = only shapes with holes (plain preset shapes are free),
   // 'all' = every part made without an uploaded file, 'none' = never. Uploaded SVG and DXF files never pay it.
@@ -83,7 +83,12 @@ export const LASER_BACK = { at: '2027-02-01T05:00:00Z', day: 'February 1' };
 export const laserPaused = () => Date.now() < Date.parse(LASER_BACK.at);
 // The machine a customer starts on: the laser for acrylic it can cut, else the router.
 export const startMachine = (m, th) => (th && th.laserOnly || (m.group === 'Acrylic' && (!th || th.laser) && !laserPaused()) ? 'laser' : 'router');
-export const ROUTER = { maxW: 48, maxL: 96, minRadius: 1 / 16 };       // 4′ × 8′; anything bigger is quoted
+// The largest router part (Matt, 2026-12-26): 47.5 × 95.5 from a 4′ × 8′ sheet, or 59.5 × 59.5 from a 5′ × 5′ one, so 1/4″ is
+// left on every side. Anything bigger is quoted. trim: what comes off a stock sheet's size.
+export const ROUTER = { maxW: 47.5, maxL: 95.5, trim: 0.5, minRadius: 1 / 16 };
+// Baltic birch is cut from 4′ × 8′ sheets, and parts too wide for those from 5′ × 5′ ones (Matt, 2026-12-26). A thickness with
+// `wide` takes them. Those sheets aren't counted on /admin/stock, so such a part has the ordered-in lead time.
+const WIDE = [60, 60];
 
 // Each material: router feed (inches per minute) and passes ([up to this thickness, number of passes]).
 // Matt's numbers (2026-12-05): wood and PVC at 400 ipm, acrylic at 150; wood 2 passes up to 1/2″ and
@@ -101,10 +106,10 @@ export const MATERIALS = {
     thicknesses: {
       // Keys are actual thicknesses (1/4″ cast is 5.5 mm, 1″ is 24 mm). Grimco 4x8 cast sheets (Matt, 2026-12-05): 1/8″ $100, 1/4″ $187, 1/2″ $411 (drops to $275 when
       // ordering 10 sheets at a time), 1″ $885. Cost is the sheet price divided by 32 sq ft.
-      '0.118': { label: '1/8″ (3 mm)', cost: 3.13, maxW: 30, maxL: 48, lbPerSqFt: 0.75, laser: true },
-      '0.217': { label: '1/4″ (5.5 mm)', cost: 5.84, maxW: 30, maxL: 48, lbPerSqFt: 1.5, laser: true },
-      '0.472': { pf: 1.15, label: '1/2″ (12 mm)', cost: 12.84, maxW: 48, maxL: 96, lbPerSqFt: 3.0 },
-      '0.945': { pf: 1.05, label: '1″ (24 mm)', cost: 27.66, maxW: 48, maxL: 96, lbPerSqFt: 6.2 },
+      '0.118': { label: '1/8″ (3 mm)', cost: 3.13, maxW: 47.5, maxL: 95.5, lbPerSqFt: 0.75, laser: true },
+      '0.217': { label: '1/4″ (5.5 mm)', cost: 5.84, maxW: 47.5, maxL: 95.5, lbPerSqFt: 1.5, laser: true },
+      '0.472': { pf: 1.15, label: '1/2″ (12 mm)', cost: 12.84, maxW: 47.5, maxL: 95.5, lbPerSqFt: 3.0 },
+      '0.945': { pf: 1.05, label: '1″ (24 mm)', cost: 27.66, maxW: 47.5, maxL: 95.5, lbPerSqFt: 6.2 },
     },
   },
   'acrylic-black': {
@@ -115,7 +120,7 @@ export const MATERIALS = {
     edges: ['cut', 'polished'], tones: ['#2a2e33', '#111417'],
     thicknesses: {
       // Only 3/16″ black for now: $288 per 4x8 sheet (Matt, 2026-12-05).
-      '0.177': { label: '3/16″ (4.5 mm)', cost: 9.0, maxW: 30, maxL: 48, lbPerSqFt: 1.1, laser: true },
+      '0.177': { label: '3/16″ (4.5 mm)', cost: 9.0, maxW: 47.5, maxL: 95.5, lbPerSqFt: 1.1, laser: true },
     },
   },
   'acrylic-white': {
@@ -126,7 +131,7 @@ export const MATERIALS = {
     edges: ['cut', 'polished'], tones: ['#fbfbfa', '#e3e6e4'],
     thicknesses: {
       // Only 1/8″ white for now: $125 per 4x8 sheet (Matt, 2026-12-05).
-      '0.118': { label: '1/8″ (3 mm)', cost: 3.91, maxW: 30, maxL: 48, lbPerSqFt: 0.75, laser: true },
+      '0.118': { label: '1/8″ (3 mm)', cost: 3.91, maxW: 47.5, maxL: 95.5, lbPerSqFt: 0.75, laser: true },
     },
   },
   'baltic-birch': {
@@ -141,13 +146,13 @@ export const MATERIALS = {
       // Cost is the sheet price over 25 or 32 sq ft. 9 mm is still an estimate; 24 mm: $215 a sheet from Atlantic.
       // 6 mm: priced the same as 1/4″, router and laser (Matt 2026-12-15).
       // measured: what the sheets on hand measure, in mm (Matt 2026-12-22). A number typed on /admin/prices replaces it.
-      '0.118': { pf: 1.15, label: '3\u00a0mm (1/8″)', measured: 2.9 / 25.4, cost: 0.7592, maxW: 48, maxL: 60, lbPerSqFt: 0.4, laser: true, laserOnly: true, sheet: [60, 60] },
-      '0.236': { pf: 1.25, label: '6\u00a0mm', cost: 1.61, maxW: 48, maxL: 96, lbPerSqFt: 0.8, laser: true, laserCost: 1.2652, laserSheet: [60, 60] },
-      '0.25':  { pf: 1.25, label: '6.35\u00a0mm (1/4″)', cost: 1.61, maxW: 48, maxL: 96, lbPerSqFt: 0.85, laser: true, laserCost: 1.2652, laserSheet: [60, 60] },
-      '0.354': { pf: 1.25, label: '9\u00a0mm (3/8″)', measured: 9 / 25.4, cost: 2.6, maxW: 48, maxL: 96, lbPerSqFt: 1.2 },
-      '0.472': { pf: 1.25, label: '12\u00a0mm (1/2″)', measured: 12.2 / 25.4, cost: 2.8175, maxW: 48, maxL: 96, lbPerSqFt: 1.6 },
-      '0.709': { pf: 1.25, label: '18\u00a0mm (3/4″)', measured: 18 / 25.4, cost: 3.795, maxW: 48, maxL: 96, lbPerSqFt: 2.4 },
-      '0.945': { pf: 1.25, label: '24\u00a0mm (1″)', cost: 6.72, maxW: 48, maxL: 96, lbPerSqFt: 3.2 },
+      '0.118': { pf: 1.15, label: '3\u00a0mm (1/8″)', measured: 2.9 / 25.4, cost: 0.7592, maxW: 59.5, maxL: 59.5, lbPerSqFt: 0.4, laser: true, laserOnly: true, sheet: [60, 60] },
+      '0.236': { pf: 1.25, label: '6\u00a0mm', cost: 1.61, maxW: 47.5, maxL: 95.5, lbPerSqFt: 0.8, laser: true, laserCost: 1.2652, laserSheet: [60, 60], wide: WIDE },
+      '0.25':  { pf: 1.25, label: '6.35\u00a0mm (1/4″)', cost: 1.61, maxW: 47.5, maxL: 95.5, lbPerSqFt: 0.85, laser: true, laserCost: 1.2652, laserSheet: [60, 60], wide: WIDE },
+      '0.354': { pf: 1.25, label: '9\u00a0mm (3/8″)', measured: 9 / 25.4, cost: 2.6, maxW: 47.5, maxL: 95.5, lbPerSqFt: 1.2, wide: WIDE },
+      '0.472': { pf: 1.25, label: '12\u00a0mm (1/2″)', measured: 12.2 / 25.4, cost: 2.8175, maxW: 47.5, maxL: 95.5, lbPerSqFt: 1.6, wide: WIDE },
+      '0.709': { pf: 1.25, label: '18\u00a0mm (3/4″)', measured: 18 / 25.4, cost: 3.795, maxW: 47.5, maxL: 95.5, lbPerSqFt: 2.4, wide: WIDE },
+      '0.945': { pf: 1.25, label: '24\u00a0mm (1″)', cost: 6.72, maxW: 47.5, maxL: 95.5, lbPerSqFt: 3.2, wide: WIDE },
     },
   },
   'baltic-birch-utility': {
@@ -157,7 +162,7 @@ export const MATERIALS = {
     edges: ['cut', 'sanded'], tones: ['#e6cfa6', '#cdb083'],
     thicknesses: {
       // Matt 2026-12-08: 30 sheets on hand, 5x5, true 12.3 mm because it isn't finish sanded. $45 a 5x5 sheet (Matt, Nov 2026).
-      '0.484': { pf: 1.25, label: '12.3 mm (1/2″)', cost: 1.8, maxW: 48, maxL: 60, lbPerSqFt: 1.6, sheet: [60, 60] },
+      '0.484': { pf: 1.25, label: '12.3 mm (1/2″)', cost: 1.8, maxW: 59.5, maxL: 59.5, lbPerSqFt: 1.6, sheet: [60, 60] },
     },
   },
   'acx': {
@@ -167,7 +172,7 @@ export const MATERIALS = {
     edges: ['cut', 'sanded'], tones: ['#e8cf9f', '#cfae74'],
     thicknesses: {
       // Home Depot 4x8 sheet, actual 23/32″ (0.703″). $60 a sheet is Claude's estimate (2026-12-05): check the receipt.
-      '0.703': { pf: 1.25, label: '3/4″ (23/32″)', cost: 1.88, maxW: 48, maxL: 96, lbPerSqFt: 2.2 },
+      '0.703': { pf: 1.25, label: '3/4″ (23/32″)', cost: 1.88, maxW: 47.5, maxL: 95.5, lbPerSqFt: 2.2 },
     },
   },
   'poplar-ply': {
@@ -176,8 +181,8 @@ export const MATERIALS = {
     blurb: 'Light, flat, smooth-faced plywood with a pale, even grain. Lighter and less costly than Baltic birch. Router-cut only.',
     edges: ['cut', 'sanded'], tones: ['#f1e3c6', '#dcc89f'],
     thicknesses: {
-      // 5x5 sheets, so parts up to 48″ × 60″. Priced at 80% of 12 mm Baltic birch (Matt, 2026-12-05).
-      '0.472': { pf: 1.25, label: '12\u00a0mm (1/2″)', cost: 2.48, maxW: 48, maxL: 60, lbPerSqFt: 1.1, sheet: [60, 60] },   // sheet: the stock sheet's size [X, Y] for the weekly batch; every other stock is 48 × 96
+      // 5x5 sheets, so parts up to 59.5″ × 59.5″. Priced at 80% of 12 mm Baltic birch (Matt, 2026-12-05).
+      '0.472': { pf: 1.25, label: '12\u00a0mm (1/2″)', cost: 2.48, maxW: 59.5, maxL: 59.5, lbPerSqFt: 1.1, sheet: [60, 60] },   // sheet: the stock sheet's size [X, Y] for the weekly batch; every other stock is 48 × 96
     },
   },
   'white-pine': {
@@ -199,9 +204,9 @@ export const MATERIALS = {
     blurb: 'Smooth, stable, and inexpensive. The best base for painted parts and templates.',
     edges: ['cut', 'sanded'], tones: ['#c9a77c', '#b38f64'],
     thicknesses: {
-      '0.25': { pf: 1.3, label: '1/4″ (6 mm)', cost: 1.0, maxW: 48, maxL: 96, lbPerSqFt: 1.0, laser: true },
-      '0.5':  { pf: 1.1, label: '1/2″ (12 mm)', cost: 1.4, maxW: 48, maxL: 96, lbPerSqFt: 2.0 },
-      '0.75': { pf: 1.1, label: '3/4″ (18 mm)', cost: 1.75, maxW: 48, maxL: 96, lbPerSqFt: 3.0 },
+      '0.25': { pf: 1.3, label: '1/4″ (6 mm)', cost: 1.0, maxW: 47.5, maxL: 95.5, lbPerSqFt: 1.0, laser: true },
+      '0.5':  { pf: 1.1, label: '1/2″ (12 mm)', cost: 1.4, maxW: 47.5, maxL: 95.5, lbPerSqFt: 2.0 },
+      '0.75': { pf: 1.1, label: '3/4″ (18 mm)', cost: 1.75, maxW: 47.5, maxL: 95.5, lbPerSqFt: 3.0 },
     },
   },
   'pvc': {
@@ -213,9 +218,9 @@ export const MATERIALS = {
     thicknesses: {
       // 4x8 sheets (Matt, 2026-12-05): Sintra 6 mm $95 and 12.7 mm $133 (better board, but not made
       // thicker than 1/2"); Palight 19 mm $245. Cost is the sheet price divided by 32 sq ft.
-      '0.25': { pf: 1.25, label: '1/4″ (6 mm) Sintra', cost: 2.97, maxW: 48, maxL: 96, lbPerSqFt: 0.7 },
-      '0.5':  { pf: 1.25, label: '1/2″ (12.7 mm) Sintra', cost: 4.16, maxW: 48, maxL: 96, lbPerSqFt: 1.4 },
-      '0.75': { pf: 1.25, label: '3/4″ (19 mm) Palight', cost: 7.66, maxW: 48, maxL: 96, lbPerSqFt: 1.9 },
+      '0.25': { pf: 1.25, label: '1/4″ (6 mm) Sintra', cost: 2.97, maxW: 47.5, maxL: 95.5, lbPerSqFt: 0.7 },
+      '0.5':  { pf: 1.25, label: '1/2″ (12.7 mm) Sintra', cost: 4.16, maxW: 47.5, maxL: 95.5, lbPerSqFt: 1.4 },
+      '0.75': { pf: 1.25, label: '3/4″ (19 mm) Palight', cost: 7.66, maxW: 47.5, maxL: 95.5, lbPerSqFt: 1.9 },
     },
   },
 };
@@ -467,7 +472,7 @@ export const SHIPPING = {
     label: 'Shipping',
     perLb: 0.6,              // flat rates only: per pound on top of the box price
     maxLb: 49,               // heaviest box, packed (Matt, 2026-12-22)
-    maxBoxes: 6,             // more than this is quoted as freight
+    maxBoxes: 6,             // more than this goes by freight
     // Four box sizes. Each holds parts up to l x w lying flat, h deep. The smallest box that fits is used.
     //   h, tareLb: inside depth and the weight of the box and packing, for live label prices (Matt, 2026-12-15)
     //   packing:   added to the live label price for the box and packing (Matt, 2026-12-15)
@@ -491,6 +496,10 @@ export const SHIPPING = {
     over: { on: true, name: 'Oversize box', limits: { l: 107, girth: 162, lb: 150 }, pad: 1, padH: 0.5, minH: 2, tareLb: 10, packing: 25, maxLb: 49 },
     days: [2, 5],            // transit days for flat rates, added to the lead time ("then 2–5 days to ship")
   },
+  // Offered instead of UPS when an order is over UPS's size limit, or too heavy for maxBoxes boxes (Matt, 2026-12-26). The
+  // parts are paid for at checkout. The shop then emails the freight price ($250 a pallet plus the carrier's charge), which is
+  // paid before the order ships. amount is always 0 and quoted marks it, so nothing shows it as free.
+  freight: { label: 'Freight, priced separately', perPallet: 250 },
   // Live label prices (Matt, 2026-12-15): the cart asks for the customer's ZIP, and the server (worker/shiprate.js) asks
   // EasyPost for the label price of the chosen box from the shop to that ZIP. The cheaper of the services below is
   // charged, plus the box's packing amount. Labels are bought on the order page (worker/labels.js). Needs the EASYPOST_API_KEY secret
@@ -542,9 +551,11 @@ export function normalize(raw) {
     if (mat.sign) { if (Math.min(w, h) < 0.25) errors.push('Parts must be at least 1/4″ across.'); return; }
     const lo = Math.min(w, h), hi = Math.max(w, h);
     const lim = maxSize(mat, th, process);
-    if (lo > lim.w || hi > lim.l) errors.push(process === 'laser' && !th.laserOnly && lo <= Math.min(th.maxW, ROUTER.maxW) && hi <= Math.min(th.maxL, ROUTER.maxL)
-      ? `The laser takes parts up to ${lim.w}″ × ${lim.l}″. Pick the router for this size.`
-      : `${th.label.split(' ')[0]} ${mat.short} goes up to ${lim.w}″ × ${lim.l}″ online. Larger parts are quoted: send us the drawing.`);
+    const on = (s) => !!s && lo <= s.w + 1e-6 && hi <= s.l + 1e-6, router = process === 'laser' && !th.laserOnly && maxSize(mat, th, 'router');
+    if (!on(lim) && on(lim.wide)) base.wide = true;   // cut from a 5′ × 5′ sheet
+    else if (!on(lim)) errors.push(router && (on(router) || on(router.wide))
+      ? `The laser takes parts up to ${sizeText(lim)}. Pick the router for this size.`
+      : `${th.label.split(' ')[0]} ${mat.short} goes up to ${sizeText(lim)} online. Larger parts are quoted: send us the drawing.`);
     if (lo < 0.25) errors.push('Parts must be at least 1/4″ across.');
   };
 
@@ -633,10 +644,18 @@ export function perimeter(it) {
 }
 
 // Largest part for a material, thickness, and machine.
+// { w, l }, plus wide: { w, l } where bigger squares come from a second stock size (Baltic birch on 5′ × 5′ sheets).
 export function maxSize(mat, th, process) {
-  const w = Math.min(th.maxW, ROUTER.maxW), l = Math.min(th.maxL, ROUTER.maxL);
-  return process === 'laser' ? { w: Math.min(w, LASER.maxW), l: Math.min(l, LASER.maxL) } : { w, l };
+  const [sw, sl] = [...stockSheet(th)].sort((a, b) => a - b);
+  const w = Math.min(th.maxW, sw - ROUTER.trim), l = Math.min(th.maxL, sl - ROUTER.trim);
+  if (process === 'laser') return { w: Math.min(w, LASER.maxW), l: Math.min(l, LASER.maxL) };
+  return { w, l, ...(th.wide ? { wide: { w: th.wide[0] - ROUTER.trim, l: th.wide[1] - ROUTER.trim } } : {}) };
 }
+// "47.5″ × 95.5″ or 59.5″ × 59.5″"
+export const sizeText = (s) => `${s.w}″ × ${s.l}″${s.wide ? ` or ${s.wide.w}″ × ${s.wide.l}″` : ''}`;
+// What we pay per sq ft for a 5′ × 5′ sheet of a thickness with `wide`: its own price where there is one (the laser's 1/4″), else
+// the same as the 4′ × 8′ sheet.
+export const wideCost = (th) => (th.laserCost && th.laserSheet && th.laserSheet[0] === 60 ? th.laserCost : th.cost);
 
 // How many passes the router takes to cut this deep in this material.
 export function passesFor(mat, depth) {
@@ -697,7 +716,7 @@ export function priceItem(it, floor = true) {
   // Big parts leave offcuts too narrow to reuse reliably (Matt, 2026-12-08). On a 4' x 8' sheet: a part over 36" x 36"
   // is charged the full 48" width times its length, and one over 72" x 36" is charged the whole sheet. Measured on the
   // part itself, laid with its long side along the sheet's long side. No waste factor then: the offcut is already paid for.
-  const [sw, sl] = th.sheet ? [Math.min(...th.sheet), Math.max(...th.sheet)] : [48, 96];
+  const own = it.wide && th.wide ? th.wide : th.sheet, [sw, sl] = own ? [Math.min(...own), Math.max(...own)] : [48, 96];
   const shortSide = Math.min(it.width, it.height), longSide = Math.max(it.width, it.height);
   let sqft = ((it.width + extra) * (it.height + extra)) / 144, waste = SHOP.waste, sheetUse = '';
   if (th.board) {
@@ -706,12 +725,13 @@ export function priceItem(it, floor = true) {
     const across = Math.max(1, Math.floor((sw - 1 + extra) / (shortSide + extra)));
     sqft = (sw / across) * (longSide + extra) / 144;
   }
-  else if (it.process !== 'laser' && shortSide > sw - SHOP.fullWidthStrip) {
-    if (longSide > sl - SHOP.fullSheetStrip) { sqft = (sw * sl) / 144; sheetUse = 'sheet'; }
+  else if (it.process !== 'laser' && (it.wide || shortSide > sw - SHOP.fullWidthStrip)) {
+    // A wide part always takes a whole 5′ × 5′ sheet.
+    if (it.wide || longSide > sl - SHOP.fullSheetStrip) { sqft = (sw * sl) / 144; sheetUse = 'sheet'; }
     else { sqft = (sw * Math.min(sl, longSide + extra)) / 144; sheetUse = 'width'; }
     waste = 0;
   }
-  const cost = costFor(th, it.process);
+  const cost = it.wide ? wideCost(th) : costFor(th, it.process);
   const markup = sheetUse === 'sheet' ? SHOP.fullSheetMarkup : sheetUse === 'width' ? SHOP.fullWidthMarkup : markupFor(cost);
   let material = sqft * cost * (1 + waste) * markup;
   // A full-width part never pays more for material than a whole sheet would.
@@ -720,7 +740,7 @@ export function priceItem(it, floor = true) {
   let cutLen, pierces, setupFee;
   let featureMin = 0, carving = false, clearBit = false;
   if (it.kind === 'file') {
-    cutLen = it.cutLength; pierces = it.pierces; setupFee = 0;   // the file setup is charged once per order, in priceCart
+    cutLen = it.cutLength; pierces = it.pierces; setupFee = 0;   // the file setup is charged once per material and thickness, in priceCart
     // Features set to pocket or engrave are not cut through: take them out of the through-cut, then add their own time.
     (it.groups || []).forEach((g, i) => {
       const o = (it.ops || [])[i];
@@ -1006,7 +1026,7 @@ export function withLiveRate(cart, q) {
   return cart;
 }
 
-// True when a part's order pays the file setup (once per order).
+// True when a part pays the file setup (once for each different material and thickness in the order).
 export const needsSetup = (it) => !!it && it.kind === 'file' && !isSign(it) && SHOP.fileSetup > 0;
 // True when a part pays the one-time drawing fee (see SHOP.drawingFeeFor). Uploaded drawings never do.
 export function needsDrawing(it) {
@@ -1028,7 +1048,7 @@ export function priceCart(rawItems) {
     const p = priceItem(n.item);
     const st = stockState(n.item);
     if (st === 'out' && STOCK.mode === 'block') { errors.push(`Part ${i + 1}: ${MATERIALS[n.item.material].thicknesses[n.item.thickness].label.split(' ')[0]} ${MATERIALS[n.item.material].short} is out of stock for now. Pick another material or thickness, or ask us for a quote.`); return; }
-    lines.push({ item: n.item, ...p, text: describe(n.item), lead: st === 'out' ? 'order' : MATERIALS[n.item.material].lead, ...(st === 'out' ? { outOfStock: true } : {}) });
+    lines.push({ item: n.item, ...p, text: describe(n.item), lead: st === 'out' || n.item.wide ? 'order' : MATERIALS[n.item.material].lead, ...(st === 'out' ? { outOfStock: true } : {}) });
     subtotal += p.total; weight += p.weightLb;
   });
   subtotal = round2(subtotal);
@@ -1036,8 +1056,10 @@ export function priceCart(rawItems) {
   const partsTotal = subtotal;
   const drawings = lines.filter((l) => needsDrawing(l.item)).length;
   const drawingFee = round2(drawings * SHOP.drawingFee);
-  // Uploaded drawings: one setup for the whole order, however many files or parts it has. Sign blanks include theirs.
-  const setupFee = round2(lines.some((l) => needsSetup(l.item)) ? SHOP.fileSetup : 0);
+  // Uploaded drawings: one setup for each different material and thickness, however many files or parts (Matt, 2026-12-26). Sign
+  // blanks include theirs.
+  const setups = new Set(lines.filter((l) => needsSetup(l.item)).map((l) => `${l.item.material}/${l.item.thickness}`)).size;
+  const setupFee = round2(setups * SHOP.fileSetup);
   // Small orders are charged the minimum instead of being turned away.
   // Sign blanks have their own minimum per order (Matt, 2026-12-16): small signs share a bigger blank, so two 12x12 signs
   // together meet it. Whichever minimum leaves the bigger shortfall is charged, once.
@@ -1056,7 +1078,8 @@ export function priceCart(rawItems) {
   const picked = SHIPPING.ups.enabled ? pickBoxes(lines) : null;
   const boxes = picked && picked.map((b) => ({ name: b.name, l: b.l, w: b.w, h: b.h, packedLb: b.packedLb, packing: b.packing, ...(b.cut ? { cut: true } : {}), ...(b.over ? { over: true } : {}), ...(picked.length > 1 ? { contents: b.contents } : {}) }));
   if (boxes) shipping.push({ id: 'ups', label: `${SHIPPING.ups.label} (${boxWords(boxes)})`, amount: round2(picked.reduce((t, b) => t + b.amount, 0)), box: boxes[0], boxes, ...(boxes.some((b) => b.over) ? { liveOnly: true } : {}), days: [lead.days[0] + SHIPPING.ups.days[0], lead.days[1] + SHIPPING.ups.days[1]] });
-  return { lines, errors, subtotal, weightLb: round2(weight), lead, shipping, upsEnabled: SHIPPING.ups.enabled, partsTotal, drawings, drawingFee, setupFee, minimumCharge, minimumKind, signTotal, belowMinimum: false };
+  else if (SHIPPING.ups.enabled && lines.length) shipping.push({ id: 'freight', label: SHIPPING.freight.label, amount: 0, quoted: true, days: lead.days });
+  return { lines, errors, subtotal, weightLb: round2(weight), lead, shipping, upsEnabled: SHIPPING.ups.enabled, partsTotal, drawings, drawingFee, setups, setupFee, minimumCharge, minimumKind, signTotal, belowMinimum: false };
 }
 
 // ---------- Prices you can change at /admin/prices ----------
@@ -1085,6 +1108,9 @@ export const stockSize = (th, laser = false) => { const [a, b] = stockSheet(th, 
 export const costFor = (th, process) => (process === 'laser' && th.laserCost ? th.laserCost : th.cost);
 const fracLabel = (n) => (n >= 1 ? '1″' : fmtFrac(n));
 
+// "2 materials", for the setup line of a cart or a saved order. An order from before 2026-12-26 paid it once.
+export const setupWords = (c) => (c.setups > 1 ? `${c.setups} materials` : c.setups ? '1 material' : 'once per order');
+
 // kind: money ($), num, pct (stored as a fraction, shown as a percent), sheet (stored as $ per sq ft, shown as the
 // sheet price), mm (stored in inches, shown in mm), thick (a measured thickness: stored in inches, shown in mm, blank = not measured), bool, int.
 export function pricingFields() {
@@ -1109,7 +1135,7 @@ export function pricingFields() {
   const g3 = 'Shop time and labor';
   add(g3, 'SHOP/machineRate', 'Machine rate ($ per hour of cutting)', 'money', 'claude', 'Charged only for estimated cutting minutes. Setup, file checks, handling, and cleanup are separate lines below.');
   add(g3, 'SHOP/setup', 'Setup per simple-shape part', 'money', 'claude', 'Spread over the quantity.');
-  add(g3, 'SHOP/fileSetup', 'File setup, per order', 'money', 'matt', 'Once per order with an uploaded drawing, however many files or parts. Its own line in the cart and at checkout. 0 = no fee.');
+  add(g3, 'SHOP/fileSetup', 'File setup, per material', 'money', 'matt', 'For each different material and thickness cut from uploaded drawings, however many files or parts. Its own line in the cart and at checkout. 0 = no fee.');
   add(g3, 'SHOP/handling', 'Handling per piece', 'money', 'claude', 'Sorting and packing.');
   add(g3, 'SHOP/handlingPerLb', 'Handling per pound', 'money', 'claude', 'Moving heavier sheets.');
   add(g3, 'SHOP/cleanup', 'Edge cleanup per sq in of cut edge', 'money', 'claude', 'Cut length × thickness.');
@@ -1143,7 +1169,7 @@ export function pricingFields() {
   add(g6, 'SHIPPING/live/enabled', 'Live label prices from EasyPost', 'bool', 'matt', 'Cheaper of UPS Ground and USPS Ground Advantage to the customer’s ZIP, plus packing. Needs the EASYPOST_API_KEY secret. Off = the flat box prices below.');
   add(g6, 'SHIPPING/ups/perLb', 'Flat rates: per pound, on top of the box', 'money', 'claude');
   add(g6, 'SHIPPING/ups/maxLb', 'Heaviest box, packed (lb)', 'num', 'matt', 'A heavier order goes in several boxes.');
-  add(g6, 'SHIPPING/ups/maxBoxes', 'Most boxes per order', 'int', 'claude', 'More than this is pickup only online, or quoted as freight.');
+  add(g6, 'SHIPPING/ups/maxBoxes', 'Most boxes per order', 'int', 'claude', 'More than this is pickup or freight.');
   SHIPPING.ups.boxes.forEach((b, i) => {
     add(g6, `SHIPPING/ups/boxes/${i}/packing`, `${b.name}: packing on top of the live label price`, 'money', 'matt');
     add(g6, `SHIPPING/ups/boxes/${i}/price`, `${b.name} (${b.l}″ × ${b.w}″): flat rate`, 'money', 'claude', 'Used when live prices are off or EasyPost doesn’t answer.');
@@ -1156,7 +1182,7 @@ export function pricingFields() {
   add(g6, 'SHIPPING/ups/wrap/price', 'Large flat box: flat rate', 'money', 'claude', 'Used when live prices are off or EasyPost doesn’t answer.');
   add(g6, 'SHIPPING/ups/wrap/tareLb', 'Large flat box: weight of the cardboard (lb)', 'num', 'claude', 'Added to the parts for live prices.');
   add(g6, 'SHIPPING/ups/wrap/maxLb', 'Large flat box: up to (lb of parts)', 'num', 'claude', 'With the cardboard, stay at 49 lb or less.');
-  add(g6, 'SHIPPING/ups/over/on', 'Oversize: ship parts up to UPS’s size limit', 'bool', 'matt', 'For parts over 46″ × 24″, at UPS’s live price, which includes its big-package fees. Off = pickup only.');
+  add(g6, 'SHIPPING/ups/over/on', 'Oversize: ship parts up to UPS’s size limit', 'bool', 'matt', 'For parts over 46″ × 24″, at UPS’s live price, which includes its big-package fees. Off = pickup or freight.');
   add(g6, 'SHIPPING/ups/over/packing', 'Oversize box: packing on top of the live label price', 'money', 'matt');
   add(g6, 'SHIPPING/ups/over/tareLb', 'Oversize box: weight of the packaging (lb)', 'num', 'matt', 'Added to the parts for live prices.');
   add(g6, 'SHIPPING/ups/over/maxLb', 'Oversize box: heaviest with several parts, packed (lb)', 'num', 'matt', 'One heavier part still ships by itself, up to 150 lb.');
@@ -1347,7 +1373,7 @@ function applyStock(st) {
 export function stockState(it) {
   const th = MATERIALS[it.material] && MATERIALS[it.material].thicknesses[it.thickness];
   const s = th && th.stock;
-  if (!s || s.free > 0.001) return 'in';
+  if (!s || s.free > 0.001 || it.wide) return 'in';   // wide: from 5′ × 5′ sheets, which aren't counted (priceCart gives it the ordered-in lead time)
   if (!(it.width > 0 && it.height > 0)) return thicknessOut(th) ? 'out' : 'in';
   const room = 1.5, a = Math.min(it.width, it.height) + room, b = Math.max(it.width, it.height) + room;
   // Every piece has to fit in an offcut, and all of them together in the offcuts they fit in (by area).

@@ -714,9 +714,10 @@ const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&l
 // stock is 4' x 8', the 12 mm poplar is 5' x 5'), 1/2" in from the edges. The laser nests on its 1000 x 800 mm bed
 // (Matt, 2026-12-14), 5 mm in from the edges: W x H is the blank a full stock sheet gives (the whole bed, unless the
 // stock is smaller), and cutBit is the router bit that cuts sheets and offcuts down to it.
-export function sheetFor(material, thickness, process) {
+// wide: a group of Baltic birch parts too wide for a 4' x 8' sheet, cut from 5' x 5' ones (Matt, 2026-12-26).
+export function sheetFor(material, thickness, process, wide = false) {
   const mat = MATERIALS[material], th = mat.thicknesses[thickness];
-  const stock = (process === 'laser' && th.laserSheet) || th.sheet || mat.sheet || [48, 96];   // laser: the 5x5 birch
+  const stock = (process === 'laser' && th.laserSheet) || (wide && th.wide) || th.sheet || mat.sheet || [48, 96];   // laser: the 5x5 birch
   const plan = routerPlan({ material, thickness, kind: 'shape', holes: 'none', width: 10, height: 10 });
   if (process === 'laser') {
     const bed = LASER.bedMm.map((n) => n / 25.4), f = laserFit({ xIn: stock[0], yIn: stock[1], grain: 'y' }, bed);
@@ -725,6 +726,12 @@ export function sheetFor(material, thickness, process) {
   const [W, H] = stock;
   // Room between parts: the bit plus 2 mm (Matt, 2026-12-06: 10 mm for an 8 mm bit, 8 mm for a 6 mm bit).
   return { W, H, stock, spacing: Math.round((plan.bit + 2 / 25.4) * 1000) / 1000, margin: 0.5, plan, bit: plan.bit, laser: false };
+}
+// The margin for a router group: 1/2", or 1/4" when a part only fits its sheet that way (47.5 x 95.5 on a 4' x 8', Matt 2026-12-26).
+export const TIGHT_MARGIN = 0.25;
+export function marginFor(sh, parts) {
+  const fits = (p, m) => [[p.w, p.h], [p.h, p.w]].some(([a, b]) => a <= sh.W - 2 * m + 1e-6 && b <= sh.H - 2 * m + 1e-6);
+  return !sh.laser && parts.some((p) => !fits(p, sh.margin) && fits(p, TIGHT_MARGIN)) ? TIGHT_MARGIN : sh.margin;
 }
 // Laser sheets that aren't offcuts come from full stock sheets, cut down on the CNC one blank at a time from the 0,0
 // corner of what's left (Matt, 2026-12-14). A stock sheet gives blanks until what's left can't give a whole one; that
