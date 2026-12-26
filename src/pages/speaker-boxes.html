@@ -27,6 +27,8 @@
 .sb-price b { display: block; margin: 6px 0; font: 600 clamp(1.9rem, 3vw, 2.4rem)/1 var(--f-sans); letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
 .sb-price .btn { --bg-b: #fff; --fg-b: var(--ink); } .sb-price .btn:hover { color: #fff; }
 .sb-price .btn[disabled] { opacity: .45; pointer-events: none; }
+#sb-fit { grid-column: 1 / -1; justify-self: start; min-height: 44px; padding: 0 16px; border: 1px solid #fff; border-radius: 999px; background: none; color: #fff; font: 500 1rem/1.2 var(--f-sans); cursor: pointer; } #sb-fit[hidden] { display: none; } #sb-fit:hover { background: #fff; color: var(--ink); }
+.sb-mini.bad b { font-size: 1.05rem; }
 #sb-err { grid-column: 1 / -1; margin: 0; color: #ffb4a6; font-size: 1rem; line-height: 1.4; } #sb-err:empty { display: none; }
 .sb-form { display: grid; gap: 30px; min-width: 0; }
 .sb-step { display: grid; gap: 14px; min-width: 0; border: 0; margin: 0; padding: 0; }
@@ -44,6 +46,10 @@
 .sb-hole { position: relative; margin: 0; padding: 14px 16px 16px; border: 1px solid var(--rule-2); border-radius: 16px; min-width: 0; }
 .sb-hole legend { float: left; width: 100%; margin: 0 0 12px; padding: 0; font: 600 1.05rem/1.3 var(--f-sans); } .sb-hole .sb-four { clear: both; }
 .sb-hole .x { position: absolute; right: 8px; top: 4px; min-height: 44px; padding: 0 10px; border: 0; background: none; color: var(--ink-2); font: 500 .95rem/1 var(--f-sans); text-decoration: underline; cursor: pointer; }
+.sb-pick select { width: 100%; min-height: 48px; padding: 0 12px; border: 1px solid #8b949a; border-radius: 12px; background: #fff; color: var(--ink); font: 500 1rem/1.2 var(--f-sans); text-overflow: ellipsis; }
+.sb-hole .sb-pick { clear: both; } .sb-hole details { margin-top: 10px; } .sb-hole summary { min-height: 44px; display: flex; align-items: center; gap: 8px; color: var(--ink-2); font-size: 1rem; line-height: 1.35; cursor: pointer; list-style: none; } .sb-hole summary::-webkit-details-marker { display: none; }
+.sb-hole summary::before { content: "+"; flex: none; width: 22px; height: 22px; display: grid; place-items: center; border: 1px solid #8b949a; border-radius: 50%; color: var(--ink); font: 500 1rem/1 var(--f-mono); } .sb-hole details[open] summary::before { content: "\2212"; } .sb-hole details .sb-four { margin-top: 8px; }
+.sb-row { display: grid; gap: 8px; } .sb-row[hidden] { display: none; } .sb-row > span { font: 500 .95rem/1.2 var(--f-sans); color: var(--ink-2); } #sb-bolt:empty { display: none; }
 .sb-more { display: flex; flex-wrap: wrap; gap: 10px; }
 .sb-more button { min-height: 44px; padding: 0 16px; border: 1px dashed #8b949a; border-radius: 999px; background: none; color: var(--ink); font: 500 1rem/1 var(--f-sans); cursor: pointer; }
 .sb-more button:hover { border-style: solid; } .sb-more button[hidden] { display: none; }
@@ -104,6 +110,7 @@
         <div><small>Your price</small><b id="sb-total" aria-live="polite">–</b><small id="sb-sub"></small></div>
         <button class="btn" type="button" id="sb-add">Add to order <span class="arr">→</span></button>
         <p id="sb-err" role="alert"></p>
+        <button type="button" id="sb-fit" hidden></button>
       </div>
       <p class="sb-lead" style="color:var(--ink-2)"><span id="sb-lead">Cut in the next weekly batch, 7–10 days after you order. Shipping adds 2–5 days.</span> Ships flat by UPS, priced to your ZIP code in the order. Free pickup in New Paltz, NY.</p>
       <ul id="sb-notes"></ul>
@@ -116,9 +123,11 @@
       </fieldset>
       <fieldset class="sb-step"><legend>Front</legend><div class="seg" id="sb-slope"></div></fieldset>
       <div class="sb-step"><div class="lab">Holes</div>
-        <p>Use the sizes on your driver’s spec sheet. Fill in the frame and recess depth to set the driver flush, or leave them empty to mount it on the surface.</p>
+        <p>Pick your speaker to fill in its sizes, or enter them from its spec sheet. A recess depth sets the frame flush with the front. Leave it empty to mount the speaker on the surface.</p>
         <div id="sb-drivers" style="display:grid;gap:12px"></div>
+        <div id="sb-per-row" class="sb-row"><span>Arrange them</span><div class="seg" id="sb-per"></div></div>
         <div class="sb-more"><button type="button" id="sb-add-driver">+ Add another driver</button><button type="button" id="sb-add-port">+ Add a round port</button></div>
+        <div id="sb-screw-row" class="sb-row"><span>Screw holes for the drivers</span><div class="seg" id="sb-screws"></div><div id="sb-bolt" style="max-width:300px"></div></div>
         <div id="sb-terminal" style="max-width:260px"></div>
       </div>
       <div class="sb-step"><div class="lab">Inside</div><label class="sb-tick"><input type="checkbox" id="sb-brace"><span>Window brace. A frame halfway back that stiffens the sides, top, and bottom.</span></label></div>
@@ -132,7 +141,7 @@
     <div class="acts"><label class="btn light"><input type="file" id="sb-file">Upload a drawing</label><a class="btn light" href="contact.html">Send plans for a quote</a></div>
     <p id="sb-file-err" role="alert"></p>
   </div>
-  <a class="sb-mini" id="sb-mini" href="#sb-price" hidden><b id="sb-mini-total">–</b><span>See price and order</span></a>
+  <a class="sb-mini" id="sb-mini" href="#sb-price" hidden><b id="sb-mini-total">–</b><span id="sb-mini-go">See price and order</span></a>
   <noscript><p>The builder needs JavaScript. Send us your sizes through the <a href="contact.html">project form</a> and we’ll quote it.</p></noscript>
 </div></section>
 
@@ -140,11 +149,11 @@
   <div class="sec-head rv"><div><span class="eyebrow">What you get</span><h2>A flat pack that lines itself up</h2></div><p class="lede">The two sides hold every other panel, so the box squares up as you clamp it.</p></div>
   <div class="sb-parts rv">
     <div><h3>Joints already cut</h3><p>Both sides have 1/4″ deep rabbets for the front, back, top, and bottom, sized to the sheet we cut from.</p></div>
-    <div><h3>Driver holes and recesses</h3><p>Holes at your diameter, with a recess around each one if you want the frame flush with the front.</p></div>
+    <div><h3>Driver holes and recesses</h3><p>Holes at your diameter, with a recess to set the frame flush and screw holes on the speaker’s own pattern if you want them.</p></div>
     <div><h3>Sloped fronts</h3><p>The front can lean back 15° or 30°, with the edges beveled so the panels meet flat. Ask us about other angles.</p></div>
     <div><h3>Ports and terminals</h3><p>Round holes on the front or back for your port tube and terminal cup. Slot ports are priced from a drawing.</p></div>
     <div><h3>A window brace</h3><p>An open frame that sits in a groove in each side and leaves room for the driver to breathe.</p></div>
-    <div><h3>What you add</h3><p>Glue, clamps, sealant, screws, damping, finish, and all the electronics. Mark the mounting screw holes from your driver.</p></div>
+    <div><h3>What you add</h3><p>Glue, clamps, sealant, screws, damping, finish, and all the electronics.</p></div>
   </div>
 </div></section>
 
@@ -171,7 +180,8 @@
   <div class="qa rv">
     <details open><summary>Does the cabinet come assembled?</summary><div><p>No. It ships as flat panels with the joints and holes cut, ready for you to glue and clamp. For assembly or finishing, <a href="contact.html">ask for a quote</a>.</p></div></details>
     <details><summary>Will it sound right with my driver?</summary><div><p>That’s up to your design. We cut the size you enter and don’t tune boxes. Compare the inside volume shown here with what your driver’s maker recommends, or with your WinISD model. The volume is for the empty box with its brace, before the driver and port take up space.</p></div></details>
-    <details><summary>Which driver sizes do I enter?</summary><div><p>Use the cutout diameter and the overall frame diameter from the spec sheet, and the frame thickness for the recess depth. The sizes we start you with are examples, so replace them with your own.</p></div></details>
+    <details><summary>Which driver sizes do I enter?</summary><div><p>If your speaker is on the list, pick it and we fill in the maker’s sizes with 1/32″ of room added to the hole and the recess. If it isn’t, use the cutout diameter and the overall frame diameter from the spec sheet, and the frame thickness for the recess depth. Either way, check them against the speaker you have.</p></div></details>
+    <details><summary>Do you cut the screw holes?</summary><div><p>Yes, if you want them. Pilot holes are 1/8″ wide and stop before they go through, for wood screws. Through holes are cut at the size you enter, for bolts or T-nuts. Both follow the speaker’s screw circle. Drive screws into MDF carefully, because it can split.</p></div></details>
     <details><summary>Can you cut angled or beveled cabinets?</summary><div><p>Yes. The builder makes fronts that lean back 15° or 30°. We can also bevel edges at 45°. For wedges, trapezoids, and other angles, <a href="contact.html">send your plans for a quote</a>.</p></div></details>
     <details><summary>Can you cut a plan I already have?</summary><div><p>Yes. Upload an SVG or DXF of the panels at full size, with pockets on their own layers, or <a href="contact.html">send us the plan</a> and we can draw it. If someone else designed it, please make sure you’re allowed to have it made.</p></div></details>
     <details><summary>How do you handle plywood being thinner than 3/4″?</summary><div><p>Our 3/4″ Baltic birch is really 18 mm. The builder sizes the joints and the inside volume to the real thickness.</p></div></details>

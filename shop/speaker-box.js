@@ -13,7 +13,9 @@ import { parseDrawing, measure, splitParts, partOps, withCarve, previewPath } fr
 
 export const JOINT = { deep: 0.25, room: 0.010, over: 0.17 };   // rabbet depth; extra rabbet width (Matt's slot clearance); how far pockets run off the part's edge: more than the 8 mm bit's radius, so no
 // round corners are left there, and never over 0.35" at a corner, because the next part on the sheet is 10 mm (0.394") away
-export const LIMITS = { w: [6, 36], h: [6, 47], d: [5, 30], top: 4, slopes: [0, 15, 30], recess: [1 / 16, 3 / 8], edge: 0.25, apart: 0.4 };
+export const LIMITS = { w: [6, 36], h: [6, 47], d: [5, 30], top: 4, slopes: [0, 15, 30], recess: [1 / 16, 3 / 8], edge: 0.25, apart: 0.4, drivers: 8 };
+// Screw holes for the drivers. Pilots are 1/8" (Matt's small bit), 3/8" deep below the recess and never through, so they can't leak air.
+export const SCREWS = { pilot: 0.125, deep: 0.375, leave: 0.125, bolt: 0.25 };
 const { deep: R, room: C, over: O } = JOINT;
 const rad = (a) => (a * Math.PI) / 180, r4 = (n) => Math.round(n * 1e4) / 1e4;
 export const inch = (n) => `${Math.round(n * 100) / 100}″`;
@@ -30,34 +32,57 @@ export function frame({ w, h, d, slope = 0, t }) {
     inW: w - 2 * t, inH: h - 2 * t, lo: t / c, hi: (h - t) / c };  // inside width and height; the clear stretch of the front, up its slope
 }
 
-// Where the round holes in the front go: their own height where one is given, else spread evenly, top to bottom in the order listed.
-// Heights are measured up the face of the front from its bottom edge to the hole's center.
-export function placeFront(f, list) {
-  const size = (o) => Math.max(o.cut || 0, o.recess || 0), auto = list.filter((o) => !(o.up > 0));
-  const gap = (f.hi - f.lo - list.reduce((n, o) => n + size(o), 0)) / (list.length + 1);
-  let y = f.hi - gap;
-  return list.map((o) => { const at = y - size(o) / 2; y -= size(o) + gap; return { ...o, up: o.up > 0 ? o.up : r4(at), auto: auto.includes(o) }; });
+// Where the round holes in the front go, in rows from the top: drivers in the order listed, `per` to a row, then the port in a row of its own.
+// Rows and holes are spread evenly. A hole with its own height keeps it. up is measured up the face of the front from its bottom edge to the
+// hole's center, and x across from the middle of the box.
+export const across = (o) => Math.max(o.cut || 0, o.recess || 0, o.circle > 0 ? o.circle + 0.3 : 0);   // the room a hole needs: its frame, whether or not that sits in a recess
+export function placeFront(f, list, per = 1) {
+  const rows = [], drivers = list.filter((o) => !o.port);
+  for (let i = 0; i < drivers.length; i += per) rows.push(drivers.slice(i, i + per));
+  for (const o of list.filter((q) => q.port)) rows.push([o]);
+  const high = rows.map((r) => Math.max(...r.map(across))), gap = (f.hi - f.lo - high.reduce((n, h) => n + h, 0)) / (rows.length + 1), where = new Map();
+  let y = f.hi;
+  rows.forEach((r, k) => {
+    y -= gap + high[k] / 2;
+    const side = (f.inW - r.reduce((n, o) => n + across(o), 0)) / (r.length + 1); let x = -f.inW / 2;
+    for (const o of r) { x += side + across(o) / 2; where.set(o, { x: r.length === 1 ? 0 : r4(x), up: o.up > 0 ? o.up : r4(y) }); x += across(o) / 2; }
+    y -= high[k] / 2;
+  });
+  return list.map((o) => ({ ...o, ...where.get(o) }));
 }
+// The screw holes around a driver: [[x, y] from its center]. The first sits half a step from straight up, which puts 4 on the diagonals.
+export const boltSpots = (o) => (o.bolts > 0 && o.circle > 0 ? Array.from({ length: o.bolts }, (_, k) => { const a = ((k + 0.5) * 2 * Math.PI) / o.bolts; return [(o.circle / 2) * Math.sin(a), (o.circle / 2) * Math.cos(a)]; }) : []);
 
 // { ok, errors, warnings, f (frame), holes, brace, volume (cubic inches, empty box), panels }
-// box: { w, h, d, slope, t, drivers: [{ name, cut, recess, deep, up }], port: { dia, side, up } | null, terminal: dia | 0, brace, say (how sizes read in messages) }
+// box: { w, h, d, slope, t, per (drivers to a row), drivers, port: { dia, side, up } | null, terminal: dia | 0, brace, screws: 'none' | 'pilot' | 'bolt', boltDia, say (how sizes read in messages) }
+// A driver: { name, cut, recess (its frame's outside diameter), deep (how far the frame is set in; 0 = on the surface), up, circle, bolts (screw circle and count), depth (front of the frame to the back of the magnet) }
 export function design(box) {
-  const say = box.say || inch, errors = [], warnings = [], f = frame(box), { w, h, d, t } = f, L = LIMITS;
+  const say = box.say || inch, errors = [], grow = new Set(), more = (k, msg) => { grow.add(k); errors.push(msg); }, warnings = [], f = frame(box), { w, h, d, t } = f, L = LIMITS;
   for (const [k, name] of [['w', 'Width'], ['h', 'Height'], ['d', 'Depth']]) if (!(box[k] >= L[k][0] && box[k] <= L[k][1])) errors.push(`${name} can be ${say(L[k][0])} to ${say(L[k][1])} here. For another size, send us the plan.`);
   if (errors.length) return { ok: false, errors, warnings, f, panels: [], holes: [] };
-  if (f.topDepth < L.top) return { ok: false, errors: [`With that slope the top is only ${say(Math.max(0, f.topDepth))} deep. Make the box deeper or shorter, or pick less slope.`], warnings, f, panels: [], holes: [] };
+  if (f.topDepth < L.top) return { ok: false, grow: ['d'], errors: [`With that slope the top is only ${say(Math.max(0, f.topDepth))} deep. Make the box deeper or shorter, or pick less slope.`], warnings, f, panels: [], holes: [] };
 
   const port = box.port && box.port.dia > 0 ? { ...box.port, name: 'Port', cut: box.port.dia, port: true } : null;
-  const front = placeFront(f, [...(box.drivers || []), ...(port && port.side !== 'back' ? [port] : [])]);
-  const out = (o) => Math.max(o.cut || 0, o.recess || 0), e = 1e-6;
+  const per = Math.max(1, box.per || 1), screws = box.screws === 'pilot' || box.screws === 'bolt' ? box.screws : 'none', dia = screws === 'bolt' ? box.boltDia || SCREWS.bolt : SCREWS.pilot;
+  const front = placeFront(f, [...(box.drivers || []).map((o) => ({ ...o, deep: o.deep > 0 ? o.deep : 0 })), ...(port && port.side !== 'back' ? [port] : [])], per);
+  const e = 1e-6, low = (o) => (/^Driver \d/.test(o.name) ? o.name.toLowerCase() : `the ${/^(Driver|Woofer|Tweeter|Midrange|Port)$/.test(o.name) ? o.name.toLowerCase() : o.name}`), The = (o) => low(o)[0].toUpperCase() + low(o).slice(1);
+  if ((box.drivers || []).length > L.drivers) errors.push(`Up to ${L.drivers} drivers here. For more, send us the plan.`);
   for (const o of front) {
-    if (!(o.cut >= 0.5)) { errors.push(`Enter the ${o.name.toLowerCase()} cutout diameter.`); continue; }
-    if (o.recess > 0 && o.recess < o.cut + 0.25) errors.push(`The ${o.name.toLowerCase()} frame has to be wider than its cutout.`);
-    if (o.recess > 0 && !(o.deep >= L.recess[0] - e && o.deep <= L.recess[1] + e)) errors.push(`Recesses can be ${say(L.recess[0])} to ${say(L.recess[1])} deep.`);
-    if (o.cut > f.inW - 2 * L.edge + e || out(o) > f.L - 2 * L.edge + e) errors.push(`The ${o.name.toLowerCase()} (${say(out(o))}) is too wide for a ${say(w)} box. The inside is ${say(f.inW)} wide.`);
-    else if (o.up - o.cut / 2 < f.lo + L.edge - e || o.up + o.cut / 2 > f.hi - L.edge + e || o.up - out(o) / 2 < L.edge - e || o.up + out(o) / 2 > f.face - L.edge + e) errors.push(front.length > 1 ? `The ${o.name.toLowerCase()} doesn’t fit on the front at that height.` : `The ${o.name.toLowerCase()} is too big for the front.`);
+    const n = low(o), wide = across(o), r = front.filter((q) => Math.abs(q.up - o.up) < e && !q.port && !o.port).length;
+    if (!(o.cut >= 0.5)) { errors.push(`Enter the cutout diameter for ${n}.`); continue; }
+    if (o.recess > 0 && o.recess < o.cut + 0.25) errors.push(`${The(o)} needs a frame wider than its cutout.`);
+    if (o.deep > 0 && !(o.recess > 0)) errors.push(`Enter the frame size for ${n}, or clear its recess depth.`);
+    if (o.deep > 0 && !(o.deep >= L.recess[0] - e && o.deep <= L.recess[1] + e)) errors.push(`Recesses can be ${say(L.recess[0])} to ${say(L.recess[1])} deep.`);
+    if (screws !== 'none' && !o.port && (o.bolts > 0) !== (o.circle > 0)) errors.push(`Enter both the screw circle and the number of screws for ${n}, or neither.`);
+    if (screws !== 'none' && !o.port && o.bolts > 0 && o.circle > 0) {
+      if (o.bolts > 16 || o.bolts < 3 || o.bolts % 1) errors.push('A driver can have 3 to 16 screws.');
+      else if (o.circle - dia < o.cut + 0.08) errors.push(`${The(o)} has a screw circle too close to its cutout.`);
+      else if (o.recess > 0 && o.circle + dia > o.recess - 0.02) errors.push(`${The(o)} has a screw circle outside its frame.`);
+    }
+    if (Math.abs(o.x) + o.cut / 2 > f.inW / 2 - L.edge + e || Math.abs(o.x) + wide / 2 > f.L / 2 - L.edge + e) more('w', r > 1 ? `These drivers are too wide to sit side by side. The box is ${say(f.inW)} wide inside.` : `${The(o)} is ${say(wide)} wide, and the box is only ${say(f.inW)} wide inside.`);
+    else if (o.up - o.cut / 2 < f.lo + L.edge - e || o.up + o.cut / 2 > f.hi - L.edge + e || o.up - wide / 2 < L.edge - e || o.up + wide / 2 > f.face - L.edge + e) more('h', front.length > 1 ? `${The(o)} doesn’t fit on the front at that height. Make the box taller, or move it.` : `${The(o)} is too big for the front.`);
   }
-  for (let i = 0; i < front.length; i++) for (let j = 0; j < i; j++) if (Math.abs(front[i].up - front[j].up) < (out(front[i]) + out(front[j])) / 2 + L.apart - e && !errors.length) errors.push(`The ${front[j].name.toLowerCase()} and ${front[i].name.toLowerCase()} are too close together. Make the box taller, or use smaller holes.`);
+  for (let i = 0; i < front.length; i++) for (let j = 0; j < i; j++) if (Math.hypot(front[i].up - front[j].up, front[i].x - front[j].x) < (across(front[i]) + across(front[j])) / 2 + L.apart - e && !errors.length) more(Math.abs(front[i].up - front[j].up) < e ? 'w' : 'h', `${The(front[j])} and ${low(front[i])} are too close together. Make the box bigger, or use smaller ones.`);
 
   // The brace: a window frame standing in a groove in each side, halfway between the front and the back.
   let brace = null;
@@ -67,6 +92,12 @@ export function design(box) {
     if (clear < 1) warnings.push('There’s no room for a brace in a box this shallow, so it’s left out.');
     else brace = { x, win: win[0] >= 2 && win[1] >= 2 ? win.map(r4) : null, clear: x - t / 2 - f.back(h / 2) };
   }
+  // Does the magnet clear? A driver's depth runs from the front of its frame, straight back from the face of the front.
+  for (const o of front) if (o.depth > 0 && !errors.length) {
+    const reach = f.toe[0] + f.s * o.up + f.c * o.depth, z = f.toe[1] + f.c * o.up - f.s * o.depth, half = o.cut / 2;
+    if (reach > d - t - 0.25) more('d', `${The(o)} is ${say(o.depth)} deep and would hit the back. Make the box deeper.`);
+    else if (brace && reach > brace.x - t / 2 - 0.25 && !(brace.win && Math.abs(o.x) + half < brace.win[0] / 2 && Math.abs(z - h / 2) + half < brace.win[1] / 2)) more('d', `${The(o)} is ${say(o.depth)} deep and would hit the brace. Leave the brace out, or make the box deeper.`);
+  }
   const backHoles = [];
   if (box.terminal > 0) backHoles.push({ name: 'Terminal hole', cut: box.terminal, up: r4(Math.max(t + L.edge + box.terminal / 2 + 0.5, h * 0.22)) });
   if (port && port.side === 'back') backHoles.push({ ...port, up: port.up > 0 ? port.up : r4(h * 0.68) });
@@ -75,13 +106,20 @@ export function design(box) {
 
   const area = (d - t - t * f.c) * f.inH - f.T * ((h - t) ** 2 - t * t) / 2;
   const solid = brace ? t * (f.inW * f.inH - (brace.win ? brace.win[0] * brace.win[1] : 0)) : 0;
-  const panels = errors.length ? [] : panelsOf(f, { front, brace, backHoles });
-  return { ok: !errors.length, errors: [...new Set(errors)], warnings, f, front, backHoles, brace, volume: area * f.inW - solid, panels };
+  const panels = errors.length ? [] : panelsOf(f, { front, brace, backHoles, screws, dia });
+  return { ok: !errors.length, errors: [...new Set(errors)], grow: [...grow], warnings, f, front, backHoles, brace, screws, dia, volume: area * f.inW - solid, panels };
+}
+
+// The smallest bigger box, in half inches, that holds what this one can't. null when size isn't the problem or no box here is big enough.
+export function growToFit(box) {
+  const b = { ...box, drivers: (box.drivers || []).map((o) => ({ ...o })) };
+  for (let i = 0; i < 200; i++) { const r = design(b); if (r.ok) return i ? { w: b.w, h: b.h, d: b.d } : null; if (!r.grow || !r.grow.length) return null; for (const k of r.grow) b[k] = Math.floor(b[k] * 2 + 1 + 1e-9) / 2; }
+  return null;
 }
 
 // Every panel, drawn with the face that is up on the router facing you: { name, n, w, h, cut: [path...], holes: [[x, y, dia]], pockets: { depth: [points | circle] }, bevel }
 // Points run in the panel's own inches, y down, from the top-left corner of its outline.
-function panelsOf(f, { front, brace, backHoles }) {
+function panelsOf(f, { front, brace, backHoles, screws, dia }) {
   const { h, d, t, L, slope } = f, out = [], rect = (w, hh) => [[0, 0], [w, 0], [w, hh], [0, hh]];
   // A side, front edge to the left. (x, z) -> (x, h - z).
   const y = (z) => h - z, u = [f.s, f.c], n = [f.c, -f.s];
@@ -101,8 +139,9 @@ function panelsOf(f, { front, brace, backHoles }) {
   else out.push({ name: 'Side', n: 2, ...side(false) });
 
   // The front, its front face up. Its outline is the back face, which is taller by the bevel along the top.
-  const fh = f.faceBack, up = (o) => [L / 2, fh - o.up, o.cut];
-  out.push({ name: 'Front', n: 1, w: L, h: fh, outline: rect(L, fh), holes: front.map(up), pockets: front.filter((o) => o.recess > 0).map((o) => ({ deep: r4(o.deep), circle: [L / 2, fh - o.up, o.recess] })), ...(slope ? { bevel: [[0, 0], [L, 0]] } : {}) });
+  const fh = f.faceBack, mid = (o) => [L / 2 + (o.x || 0), fh - o.up], spots = screws === 'none' ? [] : front.filter((o) => !o.port).flatMap((o) => boltSpots(o).map(([x, yy]) => ({ at: [mid(o)[0] + x, mid(o)[1] - yy], deep: o.deep })));
+  out.push({ name: 'Front', n: 1, w: L, h: fh, outline: rect(L, fh), holes: [...front.map((o) => [...mid(o), o.cut]), ...(screws === 'bolt' ? spots.map((b) => [...b.at, dia]) : [])],
+    pockets: [...front.filter((o) => o.recess > 0 && o.deep > 0).map((o) => ({ deep: r4(o.deep), circle: [...mid(o), o.recess] })), ...(screws === 'pilot' ? spots.map((b) => ({ deep: Math.round(Math.min(b.deep + SCREWS.deep, t - SCREWS.leave) * 1000) / 1000, circle: [...b.at, dia], pilot: true })) : [])], ...(slope ? { bevel: [[0, 0], [L, 0]] } : {}) });
   out.push({ name: 'Back', n: 1, w: L, h, outline: rect(L, h), holes: backHoles.map((o) => [L / 2, h - o.up, o.cut]), pockets: [] });
   // The top and bottom, their front edges at the top of the drawing.
   if (!slope) out.push({ name: 'Top and bottom', n: 2, w: L, h: d - 2 * t - C, outline: rect(L, d - 2 * t - C), holes: [], pockets: [] });
