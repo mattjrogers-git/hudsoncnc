@@ -173,6 +173,7 @@ function hints(des) {
     ...list.filter((s) => s.notch).map((s) => `${esc(s.maker)} ${esc(s.model)}: its wire terminals stick out past the body, so you may need to file a small notch in the hole for them.`)];
 }
 // ---------- everything that follows from the form ----------
+let prices = 'wait';   // no price shows until the shop's current ones are in (Matt 2026-12-26): 'wait', then 'ok', or 'none' if they can't be loaded
 function update() {
   readForm();
   const thickness = STOCKS[box.material], t = actualThickness(box.material, thickness), names = namesOf(box.drivers);
@@ -187,7 +188,7 @@ function update() {
     const order = orderLines(des, { material: box.material, thickness, qty: box.qty });
     cart = priceCart(order.lines.map((l) => l.item));
     errors = cart.errors.length ? cart.errors : order.lines.some((l) => STOCK.mode === 'block' && stockState(normalize(l.item).item) === 'out') ? ['This material is out of stock right now. Pick the other one, or ask us.'] : [];
-    if (!errors.length) last = { des, order, cart };
+    if (!errors.length && prices === 'ok') last = { des, order, cart };
     $('sb-stage').innerHTML = view === 'box' ? drawBox(des) : drawPanels(des);
   }
   $('sb-stage').classList.toggle('stale', !des.ok);
@@ -195,10 +196,11 @@ function update() {
   $('sb-err').textContent = errors[0] || '';
   const fit = des.ok ? null : growToFit({ ...box, t, drivers: box.drivers.map((o, i) => ({ ...o, name: names[i] })) });
   $('sb-fit').hidden = !fit; if (fit) { $('sb-fit').textContent = `Make the box fit: ${size(fit.w)} × ${size(fit.h)} × ${size(fit.d)}`; $('sb-fit').dataset.to = JSON.stringify(fit); }
-  $('sb-mini-go').textContent = last ? 'See price and order' : 'See what to fix'; $('sb-mini').classList.toggle('bad', !last);
+  const held = !errors.length && !last, wait = held && prices === 'wait';   // the box is fine, but its price isn't here yet
+  $('sb-mini-go').textContent = last || held ? 'See price and order' : 'See what to fix'; $('sb-mini').classList.toggle('bad', !last);
   $('sb-price').classList.toggle('empty', !last);
-  $('sb-total').textContent = last ? money(cart.subtotal) : '–'; $('sb-mini-total').textContent = last ? money(cart.subtotal) : 'Doesn’t fit yet';
-  $('sb-sub').textContent = last ? `${box.qty > 1 ? `${box.qty} cabinets, ${money(cart.subtotal / box.qty)} each` : 'One cabinet, cut and ready to glue'}. Before tax and shipping.` : 'Fix the note below to see a price.';
+  $('sb-total').textContent = last ? money(cart.subtotal) : '–'; $('sb-mini-total').textContent = last ? money(cart.subtotal) : wait ? 'Loading price…' : held ? 'No price yet' : 'Doesn’t fit yet';
+  $('sb-sub').textContent = last ? `${box.qty > 1 ? `${box.qty} cabinets, ${money(cart.subtotal / box.qty)} each` : 'One cabinet, cut and ready to glue'}. Before tax and shipping.` : wait ? 'Loading the current price…' : held ? 'We can’t load our prices right now. Refresh the page to try again, or call 845‑384‑2994.' : 'Fix the note below to see a price.';
   $('sb-add').disabled = !last;
   if (des.ok) {
     const cu = des.volume / 1728, n = des.panels.reduce((a, p) => a + p.n, 0);
@@ -309,5 +311,13 @@ if ('IntersectionObserver' in window) {
 }
 
 render(); update();
-// Then with the shop's current prices, stock, and measured sheet thicknesses.
-fetchSettings().then(() => { if (!STOCKS[box.material] || !offered(MATERIALS[box.material])) box.material = Object.keys(STOCKS).find((m) => offered(MATERIALS[m])) || box.material; const had = document.activeElement && document.activeElement.id; if (!had || !form.contains(document.activeElement)) render(); update(); document.querySelectorAll('[data-min]').forEach((el) => { el.textContent = '$' + SHOP.orderMinimum; }); });
+// The price waits for the shop's current prices, stock, and measured sheet thicknesses. A slow or dropped connection gets three tries.
+(async () => {
+  let got = null;
+  for (const ms of [5000, 10000, 15000]) { got = await fetchSettings(undefined, ms); if (got) break; await new Promise((r) => { setTimeout(r, 1000); }); }
+  prices = got ? 'ok' : 'none';
+  if (!STOCKS[box.material] || !offered(MATERIALS[box.material])) box.material = Object.keys(STOCKS).find((m) => offered(MATERIALS[m])) || box.material;
+  if (!form.contains(document.activeElement)) render();
+  update();
+  if (got) document.querySelectorAll('[data-min]').forEach((el) => { el.textContent = '$' + SHOP.orderMinimum; });
+})();
