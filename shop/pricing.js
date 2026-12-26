@@ -1087,6 +1087,16 @@ export function priceCart(rawItems) {
   return { lines, errors, subtotal, weightLb: round2(weight), lead, shipping, upsEnabled: SHIPPING.ups.enabled, partsTotal, drawings, drawingFee, setups, setupFee, minimumCharge, minimumKind, signTotal, belowMinimum: false };
 }
 
+// What to tell a customer whose order is topped up to a minimum (Matt, 2026-12-26: say so clearly, and to add more). null when it isn't.
+// Everything up to `room` is free to add, because the order is charged the minimum either way.
+export function minimumNote(c) {
+  if (!c || !c.minimumCharge) return null;
+  const usd = (n) => `$${n.toFixed(2)}`.replace(/\.00$/, ''), sign = c.minimumKind === 'sign', min = sign ? SIGN.minimum : SHOP.orderMinimum;
+  const has = sign ? c.signTotal : round2(c.partsTotal + c.drawingFee + c.setupFee), what = sign ? 'signs' : 'parts';
+  return { min, room: c.minimumCharge, label: `Added to reach the ${usd(min)} ${sign ? 'sign ' : ''}minimum`, head: `You’re at the ${usd(min)} ${sign ? 'sign order minimum' : 'minimum order'}`,
+    body: `Your ${what}${!sign && c.drawingFee + c.setupFee > 0 ? ' and setup' : ''} come to ${usd(has)}. Add more to your order: the next ${usd(c.minimumCharge)} in ${what} costs nothing extra.` };
+}
+
 // ---------- Prices you can change at /admin/prices ----------
 // Every number above that goes into a price can be changed on the shop's admin page without touching this file.
 // The admin page saves only the changes (R2 settings/pricing.json); the quote page and the server both load them

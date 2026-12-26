@@ -1,6 +1,6 @@
 // Custom Cut page: reads an uploaded drawing (or builds a simple shape), draws it to scale,
 // prices it live from pricing.js, and keeps the order in this browser until checkout.
-import { SHOP, SHIPPING, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, LASER_BACK, laserPaused, startMachine, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, actualThickness, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, sizeText, setupWords, maxPocket, fetchSettings, needsDrawing, needsSetup, maxBreak, activeSale, SIGN, blankDims, blankUsable, blankSqFt, blankFor, shown as offered, shownThicknesses, stockState, wideInStock, thicknessOut, STOCK } from './pricing.js';
+import { SHOP, SHIPPING, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, LASER_BACK, laserPaused, startMachine, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, actualThickness, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, sizeText, setupWords, minimumNote, maxPocket, fetchSettings, needsDrawing, needsSetup, maxBreak, activeSale, SIGN, blankDims, blankUsable, blankSqFt, blankFor, shown as offered, shownThicknesses, stockState, wideInStock, thicknessOut, STOCK } from './pricing.js';
 // Reads "3/16", "1 1/2", "2", or "0.25" as inches.
 function inches(v) {
   const t = String(v || '').trim().replace(/["″]|in(ch(es)?)?$/i, '').trim();
@@ -326,6 +326,7 @@ function update() {
 
   const spec = readSpec();
   renderBreaks(spec, q);
+  minimum(null);
   if (!spec) {
     emptyBoard('Your drawing appears here');
     $('p-err').textContent = '';
@@ -356,22 +357,22 @@ function update() {
     $('add').disabled = !sp.ok; setPriced(sp.ok);
     if (sp.ok) {
       tick($('p-total'), sp.total); $('m-total').textContent = money(sp.total);
-      $('p-unit').textContent = `${sp.pieces * q} parts${q > 1 ? ` (${q} sets of ${sp.pieces})` : ''}, each priced on its own size${fileNote}`
-        + (sp.total + file < SHOP.orderMinimum ? ` · orders under ${money(SHOP.orderMinimum).replace('.00', '')} are charged ${money(SHOP.orderMinimum).replace('.00', '')}, so add more parts at no extra cost` : '');
+      $('p-unit').textContent = `${sp.pieces * q} parts${q > 1 ? ` (${q} sets of ${sp.pieces})` : ''}, each priced on its own size${fileNote}`;
+      minimum(sp.list.map((x) => x.n.item));
     } else $('p-unit').textContent = '';
     return;
   }
   $('p-err').textContent = n.ok ? '' : n.errors.join(' ');
   $('add').disabled = !n.ok;
+  if (n.ok) minimum([it]);
   setPriced(n.ok);
   if (n.ok) {
     tick($('p-total'), p.total);
     $('m-total').textContent = money(p.total);
     const fee = needsDrawing(it) ? SHOP.drawingFee : 0;
     const next = p.sign ? null : SHOP.breaks.slice().reverse().find(([b]) => it.qty < b);
-    $('p-unit').textContent = `${money(p.unit)} each × ${it.qty}` + (p.sign ? ` · ${p.sign.sqft} sq ft × ${money(p.sign.rate)}, carving and cutting included${p.total < SIGN.minimum ? ` · sign orders under ${money(SIGN.minimum).replace('.00', '')} are charged ${money(SIGN.minimum).replace('.00', '')}, so add more signs at no extra cost` : ''}` : '') + (p.discount ? ` · ${Math.round(p.discount * 100)}% off` : '') + (next ? ` · ${next[0]}+ saves ${Math.round(next[1] * 100)}%` : '')
+    $('p-unit').textContent = `${money(p.unit)} each × ${it.qty}` + (p.sign ? ` · ${p.sign.sqft} sq ft × ${money(p.sign.rate)}, carving and cutting included` : '') + (p.discount ? ` · ${Math.round(p.discount * 100)}% off` : '') + (next ? ` · ${next[0]}+ saves ${Math.round(next[1] * 100)}%` : '')
       + (fee ? ` · plus ${money(fee)} drawing setup, once` : '') + fileNote
-      + (p.total + fee + file < SHOP.orderMinimum ? ` · orders under ${money(SHOP.orderMinimum).replace('.00', '')} are charged ${money(SHOP.orderMinimum).replace('.00', '')}, so add more parts at no extra cost` : '')
       + (p.sale ? ` · sale price, ${Math.round(p.sale.off * 100)}% off ${MATERIALS[it.material].thicknesses[it.thickness].label.split(' ')[0]} ${MATERIALS[it.material].short.toLowerCase()}${p.sale.until ? ` through ${saleDate(p.sale.until)}` : ''}` : '');
   } else $('p-unit').textContent = '';
 }
@@ -380,6 +381,9 @@ function update() {
 // at the bottom shows the price while the customer is in the form, and hides when the real price box is on screen.
 // touched: the customer has done something, so a default shape's price doesn't pop up on its own.
 let priced = false, buildIn = false, priceIn = false, touched = false;
+// The $40 (or sign) minimum, said plainly. By the price, it counts the part on the board together with what's already in the order.
+function showMinimum(el, low) { el.hidden = !low; if (low) { el.querySelector('b').textContent = low.head; el.querySelector('span').textContent = low.body; } }
+function minimum(items) { showMinimum($('p-min'), items && items.length && cart.length + items.length <= 25 ? minimumNote(priceCart([...cart, ...items])) : null); }
 function setPriced(on) { priced = on; $('price').classList.toggle('empty', !on); miniBar(); }
 function miniBar() { $('mini').hidden = !(priced && touched && buildIn && !priceIn); }
 $('cc-form').addEventListener('input', () => { touched = true; });
@@ -597,7 +601,8 @@ function renderCart() {
   $('s-draw-note').textContent = c.drawingFee ? `Parts built here with holes include a one-time ${money(SHOP.drawingFee)} drawing setup per design: we lay out and check the cut file before cutting. Plain shapes and your own SVG or DXF skip it.` : '';
   $('s-min-row').hidden = !c.minimumCharge;
   $('s-min').textContent = money(c.minimumCharge);
-  $('s-min-lab').textContent = c.minimumKind === 'sign' ? 'Sign order minimum' : 'Small-order minimum';
+  const low = minimumNote(c);
+  $('s-min-lab').textContent = low ? low.label : '';
   $('s-way-lab').textContent = w.id === 'pickup' ? 'Pickup' : w.quoted ? 'Freight' : 'Shipping';
   $('s-tot-lab').textContent = w.quoted ? 'Total before tax and freight' : 'Total before tax';
   $('s-way').textContent = w.quoted ? 'Priced later' : w.pending ? (zipOk ? '…' : 'Enter ZIP') : w.amount ? money(w.amount) : 'Free';
@@ -607,8 +612,7 @@ function renderCart() {
   $('qm').hidden = !c.lines.length;
   $('c-err').textContent = '';
   if (c.lines.length) seen.order({ subtotal: c.subtotal, way: w.id, ship: ups && !ups.pending && ups.amount ? ups.amount : null });
-  $('s-min-note').hidden = !c.minimumCharge;
-  $('s-min-note').textContent = c.minimumCharge ? (c.minimumKind === 'sign' ? `ColorCore and ColorBoard signs have a ${money(SIGN.minimum)} minimum per order. Add more signs at no extra cost until you reach it.` : `Orders under ${money(SHOP.orderMinimum)} in parts are charged ${money(SHOP.orderMinimum)}. Add more parts at no extra cost until you reach it.`) : '';
+  showMinimum($('s-min-note'), low);
   return c;
 }
 // Ask the server for the live shipping price of this cart's box to the ZIP. A late answer for an old cart or ZIP is dropped.
@@ -937,7 +941,7 @@ async function showQuote(id, past = '') {   // past: the private id of a paid or
       ${row('Parts', c.partsTotal)}
       ${c.drawingFee ? row('Drawing setup', c.drawingFee) : ''}
       ${c.setupFee ? row(`Setup (${setupWords(c)})`, c.setupFee) : ''}
-      ${c.minimumCharge ? row(c.minimumKind === 'sign' ? 'Sign order minimum' : 'Small-order minimum', c.minimumCharge) : ''}
+      ${c.minimumCharge ? row(minimumNote(c).label, c.minimumCharge) : ''}
       ${row('Today’s total, before tax and shipping', c.subtotal, 'tot')}
     </div>
     <p>${esc(c.lead.text)}</p>

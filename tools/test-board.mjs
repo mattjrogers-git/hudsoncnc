@@ -3,7 +3,7 @@
 //   node --import ./tools/no-cloudflare.mjs tools/test-board.mjs [boards]
 import { design, orderLines, boltRows, readSpots, toSvg, INSERTS, TRACKS, TRACK_ROOM } from '../shop/board.js';
 import { BOARDS } from '../shop/boards.js';
-import { priceCart, actualThickness, normalize } from '../shop/pricing.js';
+import { priceCart, actualThickness, normalize, minimumNote, SHOP } from '../shop/pricing.js';
 import { parseDrawing, measure, splitParts, withCarve } from '../shop/drawing.js';
 import { preflight, checkShapes, UPLOAD_LIMITS } from '../worker/drawing-guard.js';
 import { itemGeometry, sheetFor, marginFor, nest, toDxf } from '../worker/nest.js';
@@ -33,6 +33,11 @@ check(boltRows({ w: 24, h: 24 }, { nx: 3, ny: 3, ring: true }).length === 8 && b
 check(design({ w: 24, h: 24, t: 0.5, mount: { ...bolts(24, 24), deep: 0.25 } }).ok && design({ w: 24, h: 24, t: 0.48, mount: { ...bolts(24, 24), deep: 0.25 } }).ok && !design({ w: 24, h: 24, t: 0.5, mount: { ...bolts(24, 24), deep: 0.28 } }).ok && design({ w: 24, h: 24, t: T, mount: { ...bolts(24, 24), deep: 0.375 } }).ok, 'counterbores go 1/4" deep at most in a 1/2" sheet, and 3/8" is fine in 3/4"');
 { const p = orderLines(design({ w: 20, h: 30, t: T }), mdf), cc = price(p); check(p.text === null && p.lines[0].item.kind === 'shape' && cc.setupFee === 0 && cc.drawingFee === 0, 'a plain board needs no drawing and pays no setup'); }
 { const p = orderLines(design({ w: 24, h: 24, t: T, vac: vac() }), { ...mdf, tops: 2, qty: 3 }), cc = price(p); check(p.lines.length === 2 && p.lines[1].item.qty === 6 && p.lines[1].item.thickness === '0.5' && !cc.errors.length && cc.setups === 1, 'top sheets are ordered with the vacuum board', [p.lines.map((l) => l.item.qty), cc.errors]); }
+
+// Orders under the minimum say so, with the right numbers.
+{ const rect = (w, h, more = {}) => ({ kind: 'shape', shape: 'rect', width: w, height: h, material: 'mdf', thickness: '0.75', process: 'router', edge: 'cut', holes: 'none', qty: 1, ...more }), small = priceCart([rect(4, 4)]), n = minimumNote(small);
+  check(n && small.subtotal === SHOP.orderMinimum && n.head === `You’re at the $${SHOP.orderMinimum} minimum order` && Math.abs(small.partsTotal + n.room - SHOP.orderMinimum) < 0.005 && minimumNote(priceCart([rect(40, 40)])) === null && minimumNote(priceCart([])) === null, 'an order under the minimum says so, and a bigger one doesn’t', n);
+  const sign = priceCart([{ kind: 'shape', shape: 'rect', width: 11, height: 11, material: 'colorcore', thickness: '0.5', blank: '12x12', qty: 1 }]), q = minimumNote(sign); check(!sign.errors.length && q && q.head.includes('$120 sign') && q.body.startsWith('Your signs come to $60. Add more to your order: the next $60 in signs costs nothing extra.'), 'and so does a sign order', [sign.errors, q]); }
 
 // A pocket clears its shape less the islands left standing in it. Fixed with this builder: a gasket groove used to be priced as if all of its inside were cleared.
 { const ring = (inner) => measure(parseDrawing(`<svg xmlns="http://www.w3.org/2000/svg" width="12in" height="12in" viewBox="0 0 12 12"><g id="CUT"><rect x="1" y="1" width="10" height="10"/></g><g id="POCKET_0.25in"><rect x="2" y="2" width="8" height="8"/>${inner}</g></svg>`, 'a.svg'), 'auto', { rev: 2 }).groups[0].area;

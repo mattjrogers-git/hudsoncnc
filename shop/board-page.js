@@ -1,6 +1,6 @@
 // The builder on the spoilboard page (src/pages/cnc-spoilboard.html): reads the form, draws the board, prices it with the price tool's own
 // code, and puts it in the same order as custom-cut.html. The geometry is in board.js, and the machine menu in boards.js.
-import { MATERIALS, SHOP, priceCart, normalize, fetchSettings, actualThickness, shown as offered, STOCK, stockState, fmtFrac } from './pricing.js';
+import { MATERIALS, SHOP, priceCart, normalize, fetchSettings, actualThickness, shown as offered, STOCK, stockState, fmtFrac, minimumNote } from './pricing.js';
 import { design, orderLines, boltRows, readSpots, inch, INSERTS, TRACKS, PIPES, SHALLOW } from './board.js';
 import { BOARDS } from './boards.js';
 import * as seen from './priced.js';
@@ -178,6 +178,7 @@ function drawCuts(D) {
   return `<div class="bb-cuts">${cards.join('') || '<p>This board has no holes or slots.</p>'}</div>`;
 }
 
+const inOrder = () => { try { const c = JSON.parse(localStorage.getItem(CART) || '[]'); return Array.isArray(c) ? c : []; } catch { return []; } };
 // ---------- everything that follows from the form ----------
 function update() {
   readForm();
@@ -194,8 +195,11 @@ function update() {
   $('sb-mini-go').textContent = last ? 'See price and order' : 'See what to fix'; $('sb-mini').classList.toggle('bad', !last);
   $('sb-price').classList.toggle('empty', !last);
   const noun = s.mode === 'spoil' && byId.get(s.machine) && /slat/i.test(byId.get(s.machine).name) ? 'slat' : s.mode === 'mft' ? 'top' : 'board';
-  $('sb-total').textContent = last ? money(cart.subtotal) : '–'; $('sb-mini-total').textContent = last ? money(cart.subtotal) : 'Needs a fix';
-  $('sb-sub').textContent = last ? `${s.qty > 1 ? `${s.qty} ${noun}s, ${money(cart.subtotal / s.qty)} each` : `One ${noun}`}${s.mode === 'vac' && s.vac.tops > 0 ? `${s.qty > 1 ? ', each' : ''} with ${s.vac.tops} top sheet${s.vac.tops > 1 ? 's' : ''}` : ''}. Before tax and shipping.` : 'Fix the note below to see a price.';
+  // The minimum counts this board together with what's already in the order; when that's over it, the board shows its own price.
+  const had = inOrder(), low = last ? minimumNote(priceCart([...had, ...order.lines.map((l) => l.item)])) : null, total = last ? (low && !had.length ? cart.subtotal : cart.subtotal - (had.length ? cart.minimumCharge : 0)) : 0;
+  $('sb-min').hidden = !low; if (low) { $('sb-min').querySelector('b').textContent = low.head; $('sb-min').querySelector('span').textContent = low.body; }
+  $('sb-total').textContent = last ? money(total) : '–'; $('sb-mini-total').textContent = last ? money(total) : 'Needs a fix';
+  $('sb-sub').textContent = last ? `${s.qty > 1 ? `${s.qty} ${noun}s, ${money(total / s.qty)} each` : `One ${noun}`}${s.mode === 'vac' && s.vac.tops > 0 ? `${s.qty > 1 ? ', each' : ''} with ${s.vac.tops} top sheet${s.vac.tops > 1 ? 's' : ''}` : ''}. Before tax and shipping.` : 'Fix the note below to see a price.';
   $('sb-add').disabled = !last;
   if (D.ok) {
     const g = D.grid, z = D.zones;

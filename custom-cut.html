@@ -453,6 +453,7 @@
       <div class="amt"><small id="p-lab">Price</small><b id="p-total">$0.00</b><span id="p-unit"></span><span class="lead" id="p-lead"></span></div>
       <button class="btn" type="submit" form="cc-form" id="add">Add to order <span class="arr">→</span></button>
       <p class="cc-err" id="p-err"></p>
+      <div class="min-note" id="p-min" hidden><b></b><span></span></div>
     </div>
     <p class="cc-ship"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M3 7h11v9H3zM14 10h4l3 3v3h-7z"/><circle cx="7" cy="17.5" r="1.6"/><circle cx="17" cy="17.5" r="1.6"/></svg><span>Ships anywhere in the US by UPS or USPS, priced to your ZIP code. Free pickup in New Paltz.</span></p>
   </div>
@@ -626,12 +627,12 @@
         <div><span id="s-way-lab">Pickup</span><span id="s-way">$0.00</span></div>
         <div class="tot"><span id="s-tot-lab">Total before tax</span><span id="s-tot">$0.00</span></div>
       </div>
+      <div class="min-note" id="s-min-note" role="status" hidden><b></b><span></span><a href="#build">Add more parts</a></div>
       <div class="agree-row"><label class="agree"><input type="checkbox" id="agree" aria-describedby="agree-err"><span>I agree to the <a href="terms" target="_blank" rel="noopener">terms and conditions</a>.</span></label>
         <p class="agree-err" id="agree-err" role="alert"></p></div>
       <button class="btn" type="button" id="checkout" disabled>Check out securely <span class="arr">→</span></button>
       <div class="right"><b>Right, or we make it right</b><p>If we make a mistake or your parts arrive damaged, send photos within 14 days and we’ll remake them or refund you. You can cancel for a full refund any time before we cut. <a href="terms">Terms</a></p></div>
       <p class="fine" id="s-draw-note" hidden></p>
-      <p class="fine" id="s-min-note" hidden></p>
       <p class="cc-err" id="c-err" style="color:#b4321f"></p>
       <div class="fallback" id="fallback" hidden>
         <p><b>Online payment isn't switched on yet.</b> Email this order to the shop instead<span id="fb-attach"></span>, and we'll confirm it and send a payment link, usually within one business day.</p>
