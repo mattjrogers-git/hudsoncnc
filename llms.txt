@@ -103,7 +103,7 @@ One link holds one part. Use digits, not words, for numbers. Ask the customer to
 - [PVC arch window trim](https://hudsoncnc.com/arch-trim): arched casing for round-top windows and doors
 - [Custom corbels and brackets](https://hudsoncnc.com/carved-trim): carved architectural trim matched to a sample
 - [CNC routing templates](https://hudsoncnc.com/templates-and-jigs): jigs, fixtures, and curved forms
-- [Custom speaker cabinets](https://hudsoncnc.com/speaker-boxes): pick one of more than 100 common speakers or enter the box size and driver holes, see the price, and order a flat pack in 3/4" Baltic birch or MDF, with a straight front or one that leans back 15, 30, or 45 degrees
+- [Custom speaker cabinets](https://hudsoncnc.com/speaker-boxes): pick one of more than 100 common speakers or enter the box size and driver holes, see the price, and order a flat pack in 3/4" Baltic birch or MDF, with a straight front or one that leans back 10, 15, 30, or 45 degrees
 - [Arcade cabinet parts](https://hudsoncnc.com/arcade-cabinets): full-size and bartop cabinets cut from plans
 - [CNC furniture parts](https://hudsoncnc.com/flat-pack-furniture-parts): prototypes and flat-pack runs for designers
 

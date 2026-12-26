@@ -37,7 +37,7 @@ export function readMark(name) {
   const s = String(name || '').trim().toLowerCase().replace(/v[-_ ]?carv(e|ing)/g, 'vcarve');
   if (!s) return null;
   if (/(^|[^a-z])no[-_ ]?cut([^a-z]|$)/.test(s) || /^sheet([-_ ]?\d+(\.\d+)?\s*x\s*\d.*)?$/.test(s) || /^(defpoints|dimensions?|dims?|notes?|labels?|construction|annotations?)$/.test(s)) return { k: 'skip' };
-  const bev = /^bevel[-_ ]?(15|30|45)(?:[-_ ]?(?:deg|degrees?)|°)?$/.exec(s);   // the angles in BEVEL (pricing.js); any other is read as a plain cut line
+  const bev = /^bevel[-_ ]?(10|15|30|45)(?:[-_ ]?(?:deg|degrees?)|°)?$/.exec(s);   // the angles in BEVEL (pricing.js); any other is read as a plain cut line
   if (bev) return { k: 'b', a: +bev[1] };
   const w = /(^|[^a-z])(pocket|recess|dado|rabbet|vcarve|engrave|engraving|etch|score)s?([^a-z]|$)/.exec(s);
   if (!w) { const t = /^([\d./ ]+(?:mm|cm|inches|inch|in|"|\u2033))\s*deep$/.exec(s), d = t && readDepth(t[1]); return d && d.d > 0 ? { k: 'p', ...d } : null; }

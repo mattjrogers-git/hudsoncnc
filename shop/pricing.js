@@ -328,9 +328,12 @@ export function thicknessLabel(raw, key, measured) {
 export function maxVcarve(thickness) { return Math.min(VCARVE.max, Math.floor(parseFloat(thickness) * VCARVE.flatAt * 64 + 1e-6) / 64); }
 // Beveled edges (Matt, 2026-12-26: he has 30, 60, and 90 degree V bits). A V bit cuts half its angle off square, so those give 15, 30, and 45
 // degree edges. The bit runs once around at full depth in steps, with its tip on the line, which is the edge of the part's bottom face; the
-// slope runs up into the part, so the face that is up comes out shorter. Drawn as a line on a layer named BEVEL_15, BEVEL_30, or BEVEL_45.
-export const BEVEL = { ipm: 200, stepDown: 0.25, angles: [15, 30, 45] };
+// slope runs up into the part, so the face that is up comes out shorter. Drawn as a line on a layer named BEVEL_10, BEVEL_15, BEVEL_30, or BEVEL_45.
+// 10 degrees comes from a 20 degree edge cutting bit that is too wide to plunge along the line (Matt, 2026-12-26): a strip beside the edge is pocketed
+// all the way through first so the bit can get in. clear: how wide that strip is, in inches. It runs half that far past each end of the edge.
+export const BEVEL = { ipm: 200, stepDown: 0.25, angles: [10, 15, 30, 45], clear: { 10: 1 } };
 export const bevelOf = (o) => (typeof o === 'string' && o[0] === 'b' && BEVEL.angles.includes(+o.slice(1)) ? +o.slice(1) : null);
+export const bevelClear = (o) => BEVEL.clear[bevelOf(o)] || 0;
 export const vDepth = (o) => (typeof o === 'string' && o[0] === 'v' ? parseFloat(o.slice(1)) || VCARVE.def : null);
 // The flat-bottomed part of one V-carved shape cut to depth d: its area, and how wide it is at the widest. g.wide comes from
 // withCarve() in drawing.js: the area more than i/64 inch from the edge. null when the V bit does it all.
@@ -610,6 +613,13 @@ export function normalize(raw) {
     if (badV) errors.push(`V-carving in ${th.label.split(' ')[0]} stock can go ${fmtFrac(POCKET.min)} to ${fmtFrac(badV)} deep.`);
     if (laserV) errors.push('V-carving is done on the router. Pick the router, or set those features to score or cut through.');
     if (laserBevel) errors.push('Beveled edges are cut on the router. Pick the router.');
+    // A strip cleared beside a bevel, on either side of the part, has to be on the sheet too.
+    const room = 2 * Math.max(0, ...ops.map(bevelClear));
+    if (room) {
+      const lo = Math.min(width, height), hi = Math.max(width, height), lim = maxSize(mat, th, process), on = (s) => !!s && lo <= s.w - room + 1e-6 && hi <= s.l - room + 1e-6;
+      if (!on(lim) && on(lim.wide)) base.wide = true;
+      else if (!on(lim)) errors.push(`With a ${bevelOf(ops.find(bevelClear))}° bevel, parts go up to ${sizeText({ w: lim.w - room, l: lim.l - room })} online. Larger parts are quoted: send us the drawing.`);
+    }
     if (laserPocket) errors.push('Pockets are cut on the router. Pick the router, or set those features to cut through.');
     // rev 2: the drawing's layer names were read, and part is which of the file's separate parts this is (splitParts in drawing.js).
     const rev = r.rev === 2 ? { rev: 2 } : {}, part = Math.floor(num(r.part)), parts = Math.floor(num(r.parts));
@@ -745,6 +755,9 @@ export function priceItem(it, floor = true) {
   const cost = it.wide ? wideCost(th) : costFor(th, it.process);
   const markup = sheetUse === 'sheet' ? SHOP.fullSheetMarkup : sheetUse === 'width' ? SHOP.fullWidthMarkup : markupFor(cost);
   let material = sqft * cost * (1 + waste) * markup;
+  // The strips cleared beside some beveled edges use up sheet too.
+  const strips = it.kind === 'file' ? (it.groups || []).reduce((n, g, i) => { const c = bevelClear((it.ops || [])[i]); return n + (c ? g.n * c * (g.len + c) : 0); }, 0) : 0;
+  if (strips && sheetUse !== 'sheet') material += strips / 144 * cost * (1 + SHOP.waste) * markup;
   // A full-width part never pays more for material than a whole sheet would.
   if (sheetUse === 'width' || th.board) material = Math.min(material, (sw * sl) / 144 * cost * SHOP.fullSheetMarkup);   // nor a board part more than the whole board
   // Machine time: every pass around every cut path, slower in hard or thick stock, plus pierces.
@@ -758,7 +771,10 @@ export function priceItem(it, floor = true) {
       if (o === undefined || o === 't') return;
       cutLen -= (g.len + (vDepth(o) ? g.inner || 0 : 0)) * g.n;
       if (o === 'e') { featureMin += g.n * (g.len / ENGRAVE.ipm * SHOP.moveFactor + ENGRAVE.startMin); carving = true; }
-      else if (bevelOf(o)) { featureMin += g.n * (g.len * Math.ceil(actualThickness(it.material, it.thickness) / BEVEL.stepDown - 1e-9) / BEVEL.ipm * SHOP.moveFactor + ENGRAVE.startMin); carving = true; }
+      else if (bevelOf(o)) { featureMin += g.n * (g.len * Math.ceil(actualThickness(it.material, it.thickness) / BEVEL.stepDown - 1e-9) / BEVEL.ipm * SHOP.moveFactor + ENGRAVE.startMin); carving = true;
+        const c = bevelClear(o), long = g.len + c;   // clearing the strip for a wide edge bit: a pocket through the sheet
+        if (c) featureMin += g.n * ((c * long / (pocketBit(plan, { w: c, h: long }) * POCKET.stepover) + 2 * (c + long)) * pocketPasses(mat, t) / mat.router.ipm * SHOP.moveFactor + SHOP.pierceMin);
+      }
       else if (vDepth(o)) {
         const passes = Math.ceil(vDepth(o) / VCARVE.stepDown - 1e-9);
         const vLen = g.len + (g.inner || 0);

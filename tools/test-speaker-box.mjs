@@ -1,11 +1,11 @@
 // Checks the speaker cabinet builder (shop/speaker-box.js): the drawing it makes is read as the right panels, priced like an upload, priced the same
 // by the server from the stored file, and laid out in the weekly batch with room for the V bit beside beveled edges.
 //   node --import ./tools/no-cloudflare.mjs tools/test-speaker-box.mjs [boxes]
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { design, orderLines, growToFit, boltSpots, SCREWS } from '../shop/speaker-box.js';
 import { SPEAKERS, COMMON } from '../shop/speakers.js';
 import { check as checkRow, parseCsv, common, makerBoxes } from './build-speakers.mjs';
-import { priceCart, actualThickness, bevelOf, describe, priceItem, BEVEL } from '../shop/pricing.js';
+import { priceCart, normalize, actualThickness, bevelOf, describe, priceItem, BEVEL } from '../shop/pricing.js';
 import { parseDrawing, measure, splitParts, withCarve, readMark } from '../shop/drawing.js';
 import { preflight, checkShapes, UPLOAD_LIMITS } from '../worker/drawing-guard.js';
 import { itemGeometry, sheetFor, spacingFor, marginFor, nest, toDxf } from '../worker/nest.js';
@@ -21,7 +21,7 @@ check(o.lines.map((l) => l.name).join() === 'Side,Front,Back,Top and bottom,Wind
 check(Math.abs(D.volume / 1728 - 1.583) < 0.01, 'inside volume', D.volume / 1728);
 check(!o.lines.some((l) => l.item.ops.some(bevelOf)), 'no bevels on a square box');
 const square = c.partsTotal;
-for (const slope of [15, 30, 45]) {
+for (const slope of [10, 15, 30, 45]) {
   D = design(sub({ slope, d: 20 })); o = orderLines(D, birch); c = priceCart(o.lines.map((l) => l.item));
   const bev = o.lines.flatMap((l) => l.item.ops.filter(bevelOf));
   check(D.ok && !c.errors.length && o.lines.length === 7 && bev.join() === `b${slope},b${slope},b${slope}`, `${slope} degrees: 7 different panels, 3 beveled edges`, [D.errors, c.errors, bev]);
@@ -66,7 +66,7 @@ const far = ([x, y], P) => { let c = false, m = Infinity; for (let i = 0, j = P.
 // Random boxes: page and server agree, and the batch keeps every neighbor out of the V bit's way.
 const N = +process.argv[2] || 150, files = new Map(); let made = 0, batch = [];
 for (let k = 0; made < N && k < N * 20; k++) {
-  const slope = [0, 15, 30, 45][k % 4], [material, thickness] = (k >> 2) % 2 ? ['mdf', '0.75'] : ['baltic-birch', '0.709'], w = eighth(u(6, 36)), h = eighth(u(6, 47)), n = Math.floor(rnd() * 4);
+  const slope = [0, 10, 15, 30, 45][k % 5], [material, thickness] = Math.floor(k / 5) % 2 ? ['mdf', '0.75'] : ['baltic-birch', '0.709'], w = eighth(u(6, 36)), h = eighth(u(6, 47)), n = Math.floor(rnd() * 4);
   const box = { w, h, d: eighth(u(5, 30)), slope, t: actualThickness(material, thickness), terminal: rnd() < 0.7 ? 3 : 0, brace: rnd() < 0.6, port: rnd() < 0.5 ? { dia: u(1.5, 4), side: rnd() < 0.5 ? 'back' : 'front' } : null,
     drivers: Array.from({ length: n }, (_, i) => { const cut = u(2, Math.min(w - 2.5, h / (n + 0.5)) * 0.8), rec = rnd() < 0.6; return { name: `Driver ${i + 1}`, cut, recess: rec ? cut + u(0.3, 1.3) : 0, deep: rec ? u(0.1, 0.375) : 0 }; }) };
   D = design(box); if (!D.ok) continue; made++;
@@ -94,4 +94,14 @@ check(made === N, `${made} random boxes read, priced, and priced again by the se
   check(spacingFor(sh, [{ contours: [{ layer: 'BEVEL_30' }] }], 'mdf', '0.75') === 0.473, 'and 0.473" apart beside a 30 degree one');
   const lay = nest(parts, sh.W, sh.H, room, marginFor(sh, parts), { effort: 2e7 });
   check(lay.sheets.reduce((t, s) => t + s.placed.length, 0) === parts.length, `${parts.length} panels on ${lay.sheets.length} sheets`); }
+// The 10 degree edge bit needs a 1" strip pocketed beside each bevel: it's priced, it's on the sheet, and no other part is in it.
+{ const cut = (slope, material, thickness, more) => { const d = design(sub({ slope, d: 20, t: actualThickness(material, thickness), ...more })), l = orderLines(d, { material, thickness }); return { d, l, c: priceCart(l.lines.map((q) => q.item)) }; };
+  for (const [m, th] of [['baltic-birch', '0.709'], ['mdf', '0.75']]) { const a = cut(10, m, th), b = cut(15, m, th); check(!a.c.errors.length && a.c.partsTotal > b.c.partsTotal + 3, `10 degrees costs more than 15 in ${m}: ${a.c.partsTotal} and ${b.c.partsTotal}`); }
+  const { l } = cut(10, 'mdf', '0.75'), get = async () => l.text, geo = [], sh = sheetFor('mdf', '0.75', 'router'); let i = 0;
+  for (const q of l.lines) geo.push({ q, g: await itemGeometry({ ...q.item, fileId: 'x' }, get) });
+  const strips = geo.flatMap(({ q, g }) => g.contours.filter((c) => c.clear).map((c) => ({ q, g, c }))), box = (p, a) => Math.max(...p.map((x) => x[a])) - Math.min(...p.map((x) => x[a]));
+  check(strips.length === 3 && strips.every(({ c, g, q }) => c.layer === 'POCKET_3-4in' && Math.abs(Math.min(box(c.pts, 0), box(c.pts, 1)) - 1) < 1e-6 && Math.abs(Math.max(box(c.pts, 0), box(c.pts, 1)) - (q.item.width + 1)) < 0.02 && Math.abs(g.h - q.item.height - 1) < 0.02 && Math.abs(g.own.w - q.item.width) < 0.02), 'three strips, 1" wide and 1/2" past each end, outside the parts', strips.map(({ g, q, c }) => [g.w, g.h, q.item.width, q.item.height, c.layer]));
+  const parts = geo.map(({ g }) => ({ label: `S${++i}`, w: g.w, h: g.h, contours: g.contours, qty: 2 })), lay = nest(parts, sh.W, sh.H, spacingFor(sh, parts, 'mdf', '0.75'), 0.5, { effort: 2e7 });
+  check(lay.sheets.reduce((t, s) => t + s.placed.length, 0) === 2 * parts.length, 'two cabinets with strips are laid out'); if (process.env.DXF) writeFileSync(process.env.DXF, toDxf(lay, 'test'));
+  check(normalize({ ...l.lines[0].item, ops: ['b10'], groups: [{ closed: false, n: 1, len: 47 }], width: 47, height: 60 }).errors.some((x) => x.includes('45.5')) && !normalize({ ...l.lines[0].item, ops: ['b15'], groups: [{ closed: false, n: 1, len: 47 }], width: 47, height: 60 }).errors.length, 'a part too big for its strip is quoted'); }
 console.log(bad ? `${bad} failed` : 'all passed'); process.exit(bad ? 1 : 0);
