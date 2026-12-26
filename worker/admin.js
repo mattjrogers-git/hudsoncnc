@@ -425,8 +425,8 @@ async function nestSaved(env, key, parts, size, opts, quick) {
 // ---------- sheet stock ----------
 // What a group takes from stock: the full sheets its layout uses (offcuts go first, so those aren't counted). For a
 // laser group, the full sheets its blanks are cut from (Matt, 2026-12-14: what's left of each goes back as an offcut).
+const stockKey = (it) => `${it.material}/${it.thickness}${it.wide ? '/5x5' : ''}`;   // wide parts come off the 5' x 5' count
 function sheetsUsed(g, lay) {
-  if (g.item.wide) return 0;   // 5' x 5' sheets: not the ones counted on the Stock page
   if ((g.item.process || 'router') === 'laser') return (lay.stockCuts || []).length;
   return lay.sheets.filter((x) => !x.offcut).length;
 }
@@ -444,7 +444,7 @@ export async function recomputeStock(env) {
   const groups = await openGroups(env, ['new', 'hold']);
   const need = {}, usedOffcuts = new Set();
   for (const g of groups) {
-    const k = `${g.item.material}/${g.item.thickness}`;
+    const k = stockKey(g.item);
     if (!MATERIALS[g.item.material] || !MATERIALS[g.item.material].thicknesses[g.item.thickness]) continue;
     const { lay } = await groupLayout(env, g, inv, { quick: true });
     lay.sheets.forEach((x) => { if (x.offcut) usedOffcuts.add(x.offcut); });
@@ -452,9 +452,9 @@ export async function recomputeStock(env) {
   }
   const avail = {};
   for (const [k, count] of Object.entries(st.counts || {})) {
-    const [mk, tk] = k.split('/');
+    const [mk, tk, five] = k.split('/');
     const free = quarter((+count || 0) - (need[k] || 0));
-    const offcuts = available(inv, mk, tk).filter((o) => !usedOffcuts.has(o.id)).flatMap(offcutRects).map(([w, h]) => [Math.round(w * 8) / 8, Math.round(h * 8) / 8]);
+    const offcuts = five ? [] : available(inv, mk, tk).filter((o) => !usedOffcuts.has(o.id)).flatMap(offcutRects).map(([w, h]) => [Math.round(w * 8) / 8, Math.round(h * 8) / 8]);
     avail[k] = { free, reserved: quarter(need[k] || 0), offcuts };
   }
   const next = await saveStock(env, { ...st, avail, need: Object.fromEntries(Object.entries(need).map(([k, v]) => [k, quarter(v)])) });
@@ -468,13 +468,13 @@ async function stockPage(env, msg = '') {
   const st = await loadStock(env, true);
   const inv = await loadInventory(env);
   const need = st.need || {};
-  const rows = Object.entries(MATERIALS).filter(([, m]) => !m.deleted).map(([mk, m]) => Object.entries(m.thicknesses).map(([tk, th]) => {
-    const k = `${mk}/${tk}`, tracked = k in (st.counts || {}), a = (st.avail || {})[k] || {};
-    const offs = available(inv, mk, tk), offArea = offs.reduce((t, o) => t + offcutArea(o), 0) / 144;
+  const rows = Object.entries(MATERIALS).filter(([, m]) => !m.deleted).map(([mk, m]) => Object.entries(m.thicknesses).flatMap(([tk, th]) => (th.wide ? [[tk, th], [tk, th, true]] : [[tk, th]])).map(([tk, th, five]) => {
+    const k = `${mk}/${tk}${five ? '/5x5' : ''}`, tracked = k in (st.counts || {}), a = (st.avail || {})[k] || {};
+    const offs = five ? [] : available(inv, mk, tk), offArea = offs.reduce((t, o) => t + offcutArea(o), 0) / 144;
     const free = tracked ? a.free ?? st.counts[k] : null;
     const out = tracked && free <= 0.001 && !(a.offcuts || []).some(([w, h]) => Math.min(w, h) >= 6);
-    const state = !tracked ? '<span class="muted">Not tracked: always in stock</span>' : out ? `<span class="pill s-cancelled">Out of stock</span><div class="muted">${st.mode === 'block' ? 'Can’t be ordered' : 'Orders show 2–3 weeks'}</div>` : free <= 0.001 ? '<span class="pill s-hold">Offcuts only</span><div class="muted">Parts that fit a free offcut</div>' : free < 1 ? '<span class="pill s-hold">Low</span>' : '<span class="pill s-ready">In stock</span>';
-    return `<tr class="${!shown(m) || th.hidden ? 'off' : ''}"><td><b>${esc(m.name)}</b><div>${esc(th.label)}</div><div class="muted">${stockSize(th)}s${th.laserSheet ? ` (laser: ${th.laserSheet[0] / 12}′ × ${th.laserSheet[1] / 12}′)` : ''}${th.hidden || !shown(m) ? ' · hidden on the quote page' : ''}</div></td>
+    const state = five && (!tracked || free <= 0.001) ? '<span class="pill s-hold">Ordered in</span><div class="muted">Parts over 47.5″ wide show 2–3 weeks</div>' : !tracked ? '<span class="muted">Not tracked: always in stock</span>' : out ? `<span class="pill s-cancelled">Out of stock</span><div class="muted">${st.mode === 'block' ? 'Can’t be ordered' : 'Orders show 2–3 weeks'}</div>` : free <= 0.001 ? '<span class="pill s-hold">Offcuts only</span><div class="muted">Parts that fit a free offcut</div>' : free < 1 ? '<span class="pill s-hold">Low</span>' : '<span class="pill s-ready">In stock</span>';
+    return `<tr class="${!shown(m) || th.hidden ? 'off' : ''}"><td><b>${esc(m.name)}</b><div>${esc(th.label)}</div><div class="muted">${five ? `<b>5′ × 5′ sheets</b>, for parts over 47.5″ wide` : `${stockSize(th)}s`}${!five && th.laserSheet ? ` (laser: ${th.laserSheet[0] / 12}′ × ${th.laserSheet[1] / 12}′)` : ''}${th.hidden || !shown(m) ? ' · hidden on the quote page' : ''}</div></td>
       <td><input type="text" inputmode="decimal" name="c:${esc(k)}" value="${tracked ? esc(st.counts[k]) : ''}" placeholder="not tracked" style="width:110px;text-align:right"></td>
       <td><span class="row" style="flex-wrap:nowrap">+ <input type="text" inputmode="decimal" name="r:${esc(k)}" value="" placeholder="0" style="width:70px;text-align:right"></span></td>
       <td class="mono">${need[k] ? `${need[k]} sheet${need[k] === 1 ? '' : 's'}` : '—'}</td>
@@ -495,7 +495,7 @@ async function stockPage(env, msg = '') {
     </form>
     ${logRows ? `<h2>Recent changes</h2><table><tr><th>When</th><th>Material</th><th>Sheets</th><th>Why</th></tr>${logRows}</table>` : ''}`, 'stock');
 }
-const stockName = (k) => { const [mk, tk] = String(k || '').split('/'); const m = MATERIALS[mk]; return m && m.thicknesses[tk] ? `${m.thicknesses[tk].label.split(' ')[0]} ${m.short}` : k; };
+const stockName = (k) => { const [mk, tk, five] = String(k || '').split('/'); const m = MATERIALS[mk]; return m && m.thicknesses[tk] ? `${m.thicknesses[tk].label.split(' ')[0]} ${m.short}${five ? ', 5′ × 5′' : ''}` : k; };
 async function saveStockForm(request, env) {
   const form = await request.formData();
   const st = await loadStock(env, true);
@@ -503,8 +503,7 @@ async function saveStockForm(request, env) {
   let n = 0;
   const mode = form.get('mode') === 'block' ? 'block' : 'order';
   if (mode !== (st.mode || 'order')) { n++; log.unshift({ at, key: 'mode', from: st.mode || 'order', to: mode, why: 'when something runs out' }); }
-  for (const [mk, m] of Object.entries(MATERIALS)) for (const tk of Object.keys(m.thicknesses)) {
-    const k = `${mk}/${tk}`;
+  for (const [mk, m] of Object.entries(MATERIALS)) for (const [t0, th] of Object.entries(m.thicknesses)) for (const k of th.wide ? [`${mk}/${t0}`, `${mk}/${t0}/5x5`] : [`${mk}/${t0}`]) {
     if (!form.has(`c:${k}`)) continue;
     const raw = String(form.get(`c:${k}`) || '').trim(), rec = String(form.get(`r:${k}`) || '').trim();
     const before = k in counts ? counts[k] : null;
@@ -642,7 +641,7 @@ async function batchPage(env) {
     const go = people && env.CUSTOMER_MAILER ? ` onclick="return confirm('This starts the batch and emails ${people} customer${people > 1 ? 's' : ''} that their order is in process. Download the cut file?')"` : '';
     const lb = (i, one) => (sh.laser ? `<a class="btn"${go} href="/admin/batch/lbrn2?g=${k}&amp;sheet=${i + 1}">${one ? 'LightBurn file' : `Sheet ${i + 1} LightBurn`}</a>` : '');
     return `<div class="card"><div class="row" style="justify-content:space-between"><div><h2 style="margin:0">${esc(groupTitle(g.item))}</h2>
-        <p class="sub" style="margin:4px 0 0">${pieces} piece${pieces > 1 ? 's' : ''} from ${orders} order${orders > 1 ? 's' : ''} · ${sheetSummary(lay, sh.laser)}${g.item.wide ? ' · <b>needs 5′ × 5′ sheets, which the Stock page doesn’t count</b>' : ordered ? ' · <b>ordered-in material: check it has arrived</b>' : ''}</p></div>
+        <p class="sub" style="margin:4px 0 0">${pieces} piece${pieces > 1 ? 's' : ''} from ${orders} order${orders > 1 ? 's' : ''} · ${sheetSummary(lay, sh.laser)}${g.item.wide ? ' · <b>from 5′ × 5′ sheets: check they’re on the shelf</b>' : ordered ? ' · <b>ordered-in material: check it has arrived</b>' : ''}</p></div>
         <div class="row">${lay.sheets.length > 1 ? lay.sheets.map((_, i) => `<a class="btn"${go} href="/admin/batch/dxf?g=${k}&amp;sheet=${i + 1}">Sheet ${i + 1} DXF</a>${lb(i)}`).join('') + `<a class="btn light"${go} href="/admin/batch/dxf?g=${k}">All sheets</a>` : `<a class="btn"${go} href="/admin/batch/dxf?g=${k}&amp;sheet=1">Download DXF</a>${lb(0, true)}`}
         <a class="btn light" href="/admin/batch/finish?g=${k}">Mark all cut…</a></div></div>
       ${waiting.length ? waitingCard(g, waiting, rounds.length) : ''}
@@ -830,7 +829,7 @@ async function markGroupCut(env, g, inv) {
   for (const c of lay.stockCuts || []) for (const r of c.rests) added.push(makeOffcut(inv, { ...m, w: r.w, h: r.h, shape: r, grainX: c.restGrainX, from: `rest of a full sheet after ${c.blanks.length} laser blank${c.blanks.length > 1 ? 's' : ''}, batch ${day} ${title}` }).id);
   if (lay.sheets.some((s) => s.offcut) || added.length) await saveInventory(env, inv);
   // Take the full sheets this group used off the shelf (only for tracked stock).
-  const st = await loadStock(env, true), sk = `${g.item.material}/${g.item.thickness}`;
+  const st = await loadStock(env, true), sk = stockKey(g.item);
   if (sk in (st.counts || {})) {
     const used = sheetsUsed(g, lay), before = st.counts[sk], after = Math.max(0, quarter(before - used));
     if (used > 0) await saveStock(env, { ...st, counts: { ...st.counts, [sk]: after }, log: [{ at: new Date().toISOString(), key: sk, from: before, to: after, why: `batch ${day} ${title}: ${used} sheet${used === 1 ? '' : 's'} used` }, ...(st.log || [])] });

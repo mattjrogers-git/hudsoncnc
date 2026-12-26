@@ -527,7 +527,7 @@ async function quoteResult(env, site, earlier, added, { read_from_file, warnings
       features: features(it), thickness_label: m.thicknesses[it.thickness].label,
     };
   });
-  if (cart.lines.some((l) => l.item.wide)) warnings.push('A part here is too wide for a 4 x 8 ft sheet, so it’s cut from a 5 x 5 ft one that’s ordered in: about 2–3 weeks.');
+  if (cart.lines.some((l) => l.wideOut)) warnings.push('A part here is too wide for a 4 x 8 ft sheet, so it’s cut from a 5 x 5 ft one that’s ordered in: about 2–3 weeks.');
   if (cart.lines.some((l) => l.outOfStock)) warnings.push('A material here is out of stock, so it’s ordered in: about 2–3 weeks.');
   const out = {
     quote_id: id,

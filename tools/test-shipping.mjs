@@ -1,6 +1,6 @@
 // Checks the boxes an order ships in, and the wraps cut from a cardboard sheet for bigger parts (shop/pricing.js, pickBoxes):
 // node tools/test-shipping.mjs
-import { priceCart, pickRates, tooBig, SHIPPING, SHOP, MATERIALS } from '../shop/pricing.js';
+import { priceCart, pickRates, tooBig, SHIPPING, SHOP, MATERIALS, applySettings } from '../shop/pricing.js';
 let bad = 0;
 const check = (ok, what, more) => { if (!ok) bad++; console.log(ok ? 'ok  ' : 'FAIL', what, ok ? '' : JSON.stringify(more)); };
 const part = (width, height, qty = 1, material = 'mdf', thickness = '0.75') => ({ kind: 'shape', shape: 'rect', holes: 'none', width, height, qty, material, thickness, process: 'router' });
@@ -32,6 +32,8 @@ for (const [m, mat] of Object.entries(MATERIALS)) for (const [k, th] of Object.e
   check(!!err(95.5, 47.5, 1, m, k) === five && err(95.6, 47.5, 1, m, k) && err(95.5, 47.6, 1, m, k) && !!err(59.5, 59.5, 1, m, k) === !(five || birch) && err(59.6, 59.5, 1, m, k), `${m} ${k} sizes`);
 }
 { const c = priceCart([part(50, 50, 1, 'baltic-birch', '0.709')]), l = c.lines[0], s = priceCart([part(47.5, 50, 1, 'baltic-birch', '0.709')]).lines[0]; check(l.item.wide && l.sheetUse === 'sheet' && c.lead.label !== s.lead && l.lead === 'order' && s.lead === 'stock' && !s.item.wide && l.unit > s.unit, 'wide birch: a whole 5 x 5 sheet, ordered in', [l.unit, s.unit]); }
+{ applySettings({ stock: { mode: 'order', avail: { 'baltic-birch/0.709/5x5': { free: 2 } } } }); const lead = (...q) => priceCart(q.map((n) => part(50, 50, n, 'baltic-birch', '0.709'))).lines.map((l) => l.lead).join();
+  check(lead(2) === 'stock' && lead(3) === 'order' && lead(1, 1) === 'stock,stock' && lead(1, 2) === 'order,order' && priceCart([part(50, 50, 1, 'baltic-birch', '0.472')]).lines[0].lead === 'order', 'wide birch: in stock while there are 5 x 5 sheets free'); applySettings(null); }
 { const f = (m, k, name) => ({ kind: 'file', material: m, thickness: k, width: 10, height: 10, cutLength: 40, pierces: 1, qty: 1, groups: [], ops: [], fileName: name }), fee = (...x) => { const c = priceCart(x); return [c.setups, c.setupFee].join(); };
   check(fee(f('mdf', '0.5', 'a.svg'), f('mdf', '0.5', 'b.svg')) === '1,15' && fee(f('mdf', '0.5', 'a.svg'), f('mdf', '0.25', 'a.svg')) === '2,30' && fee(f('mdf', '0.5', 'a.svg'), f('acx', '0.703', 'a.svg'), f('mdf', '0.5', 'c.svg')) === '2,30' && fee(part(5, 5)) === '0,0', 'setup: $15 for each material and thickness'); }
 b = ship(part(76, 38)); check(b.length === 1 && b[0].packedLb > 49 && upsTakes(b[0]), 'one heavy part ships by itself', b);

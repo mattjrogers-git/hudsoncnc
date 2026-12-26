@@ -1,6 +1,6 @@
 // Custom Cut page: reads an uploaded drawing (or builds a simple shape), draws it to scale,
 // prices it live from pricing.js, and keeps the order in this browser until checkout.
-import { SHOP, SHIPPING, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, LASER_BACK, laserPaused, startMachine, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, actualThickness, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, sizeText, setupWords, maxPocket, fetchSettings, needsDrawing, needsSetup, maxBreak, activeSale, SIGN, blankDims, blankUsable, blankSqFt, blankFor, shown as offered, shownThicknesses, stockState, thicknessOut, STOCK } from './pricing.js';
+import { SHOP, SHIPPING, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, LASER_BACK, laserPaused, startMachine, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, actualThickness, vDepth, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, sizeText, setupWords, maxPocket, fetchSettings, needsDrawing, needsSetup, maxBreak, activeSale, SIGN, blankDims, blankUsable, blankSqFt, blankFor, shown as offered, shownThicknesses, stockState, wideInStock, thicknessOut, STOCK } from './pricing.js';
 // Reads "3/16", "1 1/2", "2", or "0.25" as inches.
 function inches(v) {
   const t = String(v || '').trim().replace(/["″]|in(ch(es)?)?$/i, '').trim();
@@ -312,7 +312,7 @@ function update() {
   $('t-4l').textContent = state.mode === 'file' ? 'Cut paths' : 'Weight';
   // The lead time for this part: out of stock means ordered in (or can't be ordered), even for a stocked material.
   const pr = normalize(readSpec() || {}).item, out = pr && stockState(pr) === 'out';
-  const lead = out || (pr && pr.wide) ? 'order' : m.lead;
+  const lead = out || (pr && pr.wide && !wideInStock(pr)) ? 'order' : m.lead;
   $('p-lead').className = `lead lead-${lead}`;
   $('p-lead').textContent = out ? (STOCK.mode === 'block' ? 'Out of stock' : 'Out of stock · ordered in, about 2–3 weeks') : lead === 'order' ? 'Ordered in · about 2–3 weeks' : 'In stock · next weekly batch';
 

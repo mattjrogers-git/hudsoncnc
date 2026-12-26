@@ -87,7 +87,8 @@ export const startMachine = (m, th) => (th && th.laserOnly || (m.group === 'Acry
 // left on every side. Anything bigger is quoted. trim: what comes off a stock sheet's size.
 export const ROUTER = { maxW: 47.5, maxL: 95.5, trim: 0.5, minRadius: 1 / 16 };
 // Baltic birch is cut from 4′ × 8′ sheets, and parts too wide for those from 5′ × 5′ ones (Matt, 2026-12-26). A thickness with
-// `wide` takes them. Those sheets aren't counted on /admin/stock, so such a part has the ordered-in lead time.
+// `wide` takes them. Those sheets have their own count on /admin/stock (th.wideFree: how many are free), and a part that needs more
+// than that, or a thickness with no count, has the ordered-in lead time.
 const WIDE = [60, 60];
 
 // Each material: router feed (inches per minute) and passes ([up to this thickness, number of passes]).
@@ -1048,9 +1049,11 @@ export function priceCart(rawItems) {
     const p = priceItem(n.item);
     const st = stockState(n.item);
     if (st === 'out' && STOCK.mode === 'block') { errors.push(`Part ${i + 1}: ${MATERIALS[n.item.material].thicknesses[n.item.thickness].label.split(' ')[0]} ${MATERIALS[n.item.material].short} is out of stock for now. Pick another material or thickness, or ask us for a quote.`); return; }
-    lines.push({ item: n.item, ...p, text: describe(n.item), lead: st === 'out' || n.item.wide ? 'order' : MATERIALS[n.item.material].lead, ...(st === 'out' ? { outOfStock: true } : {}) });
+    lines.push({ item: n.item, ...p, text: describe(n.item), lead: st === 'out' ? 'order' : MATERIALS[n.item.material].lead, ...(st === 'out' ? { outOfStock: true } : {}) });
     subtotal += p.total; weight += p.weightLb;
   });
+  // Wide parts take a 5′ × 5′ sheet each: ordered in when the cart needs more of a thickness than are free.
+  for (const l of lines) if (l.item.wide && !wideInStock(l.item, lines.reduce((t, x) => t + (x.item.wide && x.item.material === l.item.material && x.item.thickness === l.item.thickness ? x.item.qty : 0), 0))) { l.lead = 'order'; l.wideOut = true; }
   subtotal = round2(subtotal);
   // Parts made without a drawing pay a one-time fee per design for drawing and checking the cut file.
   const partsTotal = subtotal;
@@ -1366,6 +1369,8 @@ function applyStock(st) {
     const a = avail[`${mk}/${tk}`];
     if (a && isNum(+a.free)) th.stock = { free: +a.free, offcuts: Array.isArray(a.offcuts) ? a.offcuts.filter((r) => Array.isArray(r) && r.length === 2).slice(0, 200) : [] };
     else delete th.stock;
+    const w = th.wide && avail[`${mk}/${tk}/5x5`];
+    if (w && isNum(+w.free)) th.wideFree = +w.free; else delete th.wideFree;
   }
 }
 // Whether a part can be cut from stock: 'in' (or not tracked), or 'out' when no full sheet is free and it doesn't fit in
@@ -1373,13 +1378,15 @@ function applyStock(st) {
 export function stockState(it) {
   const th = MATERIALS[it.material] && MATERIALS[it.material].thicknesses[it.thickness];
   const s = th && th.stock;
-  if (!s || s.free > 0.001 || it.wide) return 'in';   // wide: from 5′ × 5′ sheets, which aren't counted (priceCart gives it the ordered-in lead time)
+  if (!s || s.free > 0.001 || it.wide) return 'in';   // wide: from 5′ × 5′ sheets, which have their own count (wideInStock)
   if (!(it.width > 0 && it.height > 0)) return thicknessOut(th) ? 'out' : 'in';
   const room = 1.5, a = Math.min(it.width, it.height) + room, b = Math.max(it.width, it.height) + room;
   // Every piece has to fit in an offcut, and all of them together in the offcuts they fit in (by area).
   const fit = s.offcuts.filter(([w, h]) => Math.min(w, h) >= a && Math.max(w, h) >= b);
   return fit.length && fit.reduce((t, [w, h]) => t + w * h, 0) >= a * b * (it.qty || 1) ? 'in' : 'out';
 }
+// Whether there are enough free 5′ × 5′ sheets for this many wide parts (item.wide), one sheet each.
+export const wideInStock = (it, n = it.qty) => { const th = MATERIALS[it.material] && MATERIALS[it.material].thicknesses[it.thickness]; return !!th && (th.wideFree || 0) >= n; };
 // The whole thickness is out: no free sheet and no free offcut big enough to be worth offering (6" x 6").
 export const thicknessOut = (th) => !!(th && th.stock && th.stock.free <= 0.001 && !th.stock.offcuts.some(([w, h]) => Math.min(w, h) >= 6));
 
