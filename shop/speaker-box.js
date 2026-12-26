@@ -6,14 +6,15 @@
 // have pockets, each on one face, so no panel is ever turned over. That holds for a sloped front too:
 //   - the front's top edge is beveled from its front face, level with the top; its bottom edge stays square, and the sides' toes are trimmed to match
 //   - the bottom is beveled from its inside face and the top from its outside face, so each lies flat against the back of the front
-// A slope is the V bit's half angle: 15 degrees from the 30 degree bit, 30 from the 60 (pricing.js, BEVEL).
+// A slope is the V bit's half angle: 15 degrees from the 30 degree bit, 30 from the 60, 45 from the 90 (pricing.js, BEVEL). A bit too narrow
+// for the whole edge cuts it in steps (Matt, 2026-12-26).
 //
 // All sizes in inches. t is the sheet's real thickness (actualThickness in pricing.js), so the rabbets follow what Matt measures.
 import { parseDrawing, measure, splitParts, partOps, withCarve, previewPath } from './drawing.js';
 
 export const JOINT = { deep: 0.25, room: 0.010, over: 0.17 };   // rabbet depth; extra rabbet width (Matt's slot clearance); how far pockets run off the part's edge: more than the 8 mm bit's radius, so no
 // round corners are left there, and never over 0.35" at a corner, because the next part on the sheet is 10 mm (0.394") away
-export const LIMITS = { w: [6, 36], h: [6, 47], d: [5, 30], top: 4, slopes: [0, 15, 30], recess: [1 / 16, 3 / 8], edge: 0.25, apart: 0.4, drivers: 8 };
+export const LIMITS = { w: [6, 36], h: [6, 47], d: [5, 30], top: 4, slopes: [0, 15, 30, 45], recess: [1 / 16, 3 / 8], edge: 0.25, apart: 0.4, drivers: 8 };
 // Screw holes for the drivers. Pilots are 1/8" (Matt's small bit), 3/8" deep below the recess and never through, so they can't leak air.
 export const SCREWS = { pilot: 0.125, deep: 0.375, leave: 0.125, bolt: 0.25 };
 const { deep: R, room: C, over: O } = JOINT;

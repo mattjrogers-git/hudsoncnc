@@ -66,7 +66,7 @@ function render() {
   $('sb-start').innerHTML = radios('start', Object.entries(START).map(([k, v]) => [k, v.name]), box.start);
   $('sb-unit').innerHTML = radios('unit', [['in', 'Inches'], ['mm', 'Millimeters']], box.unit);
   $('sb-size').innerHTML = field('w', 'Width', box.w) + field('h', 'Height', box.h) + field('d', 'Depth', box.d);
-  $('sb-slope').innerHTML = radios('slope', [[0, 'Straight'], [15, 'Leans back 15°'], [30, 'Leans back 30°']], box.slope);
+  $('sb-slope').innerHTML = radios('slope', [[0, 'Straight'], [15, 'Leans back 15°'], [30, 'Leans back 30°'], [45, 'Leans back 45°']], box.slope);
   const names = namesOf(box.drivers);
   $('sb-drivers').innerHTML = box.drivers.map((o, i) => `<fieldset class="sb-hole"><legend>${names[i]}</legend><button type="button" class="x" data-drop="${i}" aria-label="Remove the ${names[i].toLowerCase()}">Remove</button>
       <label class="fld sb-pick"><span>Speaker</span><select id="k${i}" data-pick="${i}">${menu(o.ref)}</select></label>

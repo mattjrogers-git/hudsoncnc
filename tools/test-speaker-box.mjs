@@ -21,7 +21,7 @@ check(o.lines.map((l) => l.name).join() === 'Side,Front,Back,Top and bottom,Wind
 check(Math.abs(D.volume / 1728 - 1.583) < 0.01, 'inside volume', D.volume / 1728);
 check(!o.lines.some((l) => l.item.ops.some(bevelOf)), 'no bevels on a square box');
 const square = c.partsTotal;
-for (const slope of [15, 30]) {
+for (const slope of [15, 30, 45]) {
   D = design(sub({ slope, d: 20 })); o = orderLines(D, birch); c = priceCart(o.lines.map((l) => l.item));
   const bev = o.lines.flatMap((l) => l.item.ops.filter(bevelOf));
   check(D.ok && !c.errors.length && o.lines.length === 7 && bev.join() === `b${slope},b${slope},b${slope}`, `${slope} degrees: 7 different panels, 3 beveled edges`, [D.errors, c.errors, bev]);
@@ -58,7 +58,7 @@ const far = ([x, y], P) => { let c = false, m = Infinity; for (let i = 0, j = P.
 // Random boxes: page and server agree, and the batch keeps every neighbor out of the V bit's way.
 const N = +process.argv[2] || 150, files = new Map(); let made = 0, batch = [];
 for (let k = 0; made < N && k < N * 20; k++) {
-  const slope = [0, 15, 30][k % 3], [material, thickness] = k % 2 ? ['mdf', '0.75'] : ['baltic-birch', '0.709'], w = eighth(u(6, 36)), h = eighth(u(6, 47)), n = Math.floor(rnd() * 4);
+  const slope = [0, 15, 30, 45][k % 4], [material, thickness] = (k >> 2) % 2 ? ['mdf', '0.75'] : ['baltic-birch', '0.709'], w = eighth(u(6, 36)), h = eighth(u(6, 47)), n = Math.floor(rnd() * 4);
   const box = { w, h, d: eighth(u(5, 30)), slope, t: actualThickness(material, thickness), terminal: rnd() < 0.7 ? 3 : 0, brace: rnd() < 0.6, port: rnd() < 0.5 ? { dia: u(1.5, 4), side: rnd() < 0.5 ? 'back' : 'front' } : null,
     drivers: Array.from({ length: n }, (_, i) => { const cut = u(2, Math.min(w - 2.5, h / (n + 0.5)) * 0.8), rec = rnd() < 0.6; return { name: `Driver ${i + 1}`, cut, recess: rec ? cut + u(0.3, 1.3) : 0, deep: rec ? u(0.1, 0.375) : 0 }; }) };
   D = design(box); if (!D.ok) continue; made++;
@@ -75,7 +75,7 @@ for (let k = 0; made < N && k < N * 20; k++) {
   const split = splitParts(drawing, 'auto'), again = priceCart(o.lines.map((l) => { const m = split[l.item.part].m; return { ...l.item, width: m.width, height: m.height, cutLength: m.cutLength, pierces: m.pierces, insideRadius: m.insideRadius, groups: withCarve(m, l.item.ops) }; }));
   check(again.subtotal === c.subtotal && !again.errors.length, '# the server gets the same price', [box, c.subtotal, again.subtotal, again.errors]);
   const m2 = measure(drawing, 'auto', { rev: 2 }); check(!m2.openPaths && !m2.duplicates && !m2.noDepth && !m2.tiny && !m2.marksDropped && !m2.skipped && !drawing.warnings.length, '# a clean drawing', [box, m2.openPaths, m2.duplicates, m2.noDepth, m2.tiny]);
-  files.set(`f${made}`, o.text); if (batch.length < 6 && material === 'mdf' && slope) batch.push(...o.lines.slice(0, 7).map((l) => ({ ...l.item, fileId: `f${made}`, id: made })));
+  files.set(`f${made}`, o.text); if (batch.length < 6 && material === 'mdf' && slope === 45) batch.push(...o.lines.slice(0, 7).map((l) => ({ ...l.item, fileId: `f${made}`, id: made })));
 }
 check(made === N, `${made} random boxes read, priced, and priced again by the server`);
 
