@@ -405,6 +405,20 @@ section.sec { padding-block: clamp(72px, 10vw, 140px); }
   .hero .sheet { aspect-ratio: 5 / 3; }
   .hero .sheet-cap { display: none; }
 }
+/* links to the design-it-yourself pages, under the carving panel; phones get just the names, side by side */
+.design { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin-top: 18px; }
+.design a { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px 12px; padding: 16px 18px; border: 1px solid var(--rule-2); border-radius: 14px; background: #fff; text-decoration: none; transition: border-color .25s, transform .35s var(--ease), box-shadow .35s var(--ease); }
+.design a:hover { border-color: var(--ink); transform: translateY(-2px); box-shadow: 0 10px 24px -16px rgba(15,19,22,.5); }
+.design b { font: 600 1.1rem/1.2 var(--f-sans); letter-spacing: -.01em; }
+.design svg { width: 16px; height: 16px; color: var(--accent); transition: transform .35s var(--ease); }
+.design a:hover svg { transform: translateX(3px); }
+.design span { grid-column: 1 / -1; color: var(--ink-2); font-size: .9375rem; line-height: 1.4; }
+@media (max-width: 760px) {
+  .design { gap: 6px; margin-top: 12px; }
+  .design a { min-height: 48px; padding: 8px 12px; gap: 6px; border-radius: 12px; }
+  .design b { font-size: 1rem; }
+  .design span { display: none; }
+}
 .sheet .tag i { transition: background .2s, box-shadow .2s; }
 .sheet .tag.chg i { background: #e0a21b; box-shadow: 0 0 0 4px rgba(224,162,27,.2); }
 .sheet .tag.laser i { background: #ff4a24; box-shadow: 0 0 0 4px rgba(255,74,36,.2); }
