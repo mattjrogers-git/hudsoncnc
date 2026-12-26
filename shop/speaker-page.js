@@ -147,7 +147,7 @@ function panelRows(list, wide, fs) {
 // What the list says about box size, next to what this box holds.
 function hints(des) {
   const list = [...new Set(box.drivers.map((o) => o.ref))].map((id) => byId.get(id)).filter((s) => s && (s.sealed || s.ported));
-  return list.map((s) => `${s.maker} ${s.model}: ${s.by === 'shop' ? 'one shop suggests' : 'its maker suggests'} ${[s.sealed ? `${s.sealed} cu ft sealed` : '', s.ported ? `${s.ported} cu ft with a port` : ''].filter(Boolean).join(', or ')}${box.drivers.length > 1 ? ', for each one' : ''}. This box holds ${(des.volume / 1728).toFixed(2)} cu ft empty.`);
+  return list.map((s) => `${s.maker} ${s.model}: ${s.by === 'shop' ? 'one shop suggests' : 'its maker suggests'} ${[s.sealed ? `${s.sealed} cu ft sealed` : '', s.ported ? `${s.ported} cu ft with a port` : ''].filter(Boolean).join(', or ')}${box.drivers.filter((o) => o.ref === s.id).length > 1 ? ', for each one' : ''}. This box holds ${(des.volume / 1728).toFixed(2)} cu ft empty.`);
 }
 // ---------- everything that follows from the form ----------
 function update() {
