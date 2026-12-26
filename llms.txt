@@ -104,7 +104,7 @@ One link holds one part. Use digits, not words, for numbers. Ask the customer to
 - [Custom corbels and brackets](https://hudsoncnc.com/carved-trim): carved architectural trim matched to a sample
 - [CNC spoilboards, MFT-style tops, and vacuum boards](https://hudsoncnc.com/cnc-spoilboard): pick a CNC machine or enter a size, add insert holes, T-track slots, dog holes, or vacuum grooves, see the price, and order in MDF or Baltic birch
 - [CNC routing templates](https://hudsoncnc.com/templates-and-jigs): jigs, fixtures, and curved forms
-- [CNC cut speaker box panels](https://hudsoncnc.com/speaker-boxes): cut from your plans in Baltic birch or MDF
+- [Custom speaker cabinets](https://hudsoncnc.com/speaker-boxes): pick one of more than 100 common speakers or enter the box size and driver holes, see the price, and order a flat pack in 3/4" Baltic birch or MDF, with a straight front or one that leans back 10, 15, 30, or 45 degrees
 - [Arcade cabinet parts](https://hudsoncnc.com/arcade-cabinets): full-size and bartop cabinets cut from plans
 - [CNC furniture parts](https://hudsoncnc.com/flat-pack-furniture-parts): prototypes and flat-pack runs for designers
 

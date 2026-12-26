@@ -24,13 +24,13 @@
 //   /admin/file/<id>        an uploaded drawing, as the customer sent it
 //
 // Sign-in is one password (the ADMIN_PASSWORD secret), kept in a signed cookie for 30 days.
-import { actualThickness, MATERIALS, SHOP, LASER, ROUTER_BITS, describe, fmtFrac, fmtBit, vDepth, shown, stockSize, SHIPPING } from '../shop/pricing.js';
+import { actualThickness, MATERIALS, SHOP, LASER, ROUTER_BITS, describe, fmtFrac, fmtBit, vDepth, bevelOf, bevelClear, shown, stockSize, SHIPPING } from '../shop/pricing.js';
 import { pricesPage, savePrices, addPage, saveAdd, removePage, saveRemove, saveRestore, renamePage, saveRename } from './prices.js';
 import { lastCleanup } from './cleanup.js';
 import { loadStock, saveStock, quarter } from './stock.js';
 import { usePricing } from './settings.js';
 import { labelCard, labelPost, printPage, manyBoxes, labelsOf } from './labels.js';
-import { itemGeometry, piecesIn, layout, nest, fromPlan, NEST, toDxf, partSvg, layoutSvg, sheetFor, LAYERS, marginFor, zonesUsed, ZONES, offcutArea, recutSheet, stockCuts } from './nest.js';
+import { itemGeometry, piecesIn, pocketLayer, layout, nest, fromPlan, NEST, toDxf, partSvg, layoutSvg, sheetFor, LAYERS, marginFor, spacingFor, zonesUsed, ZONES, offcutArea, recutSheet, stockCuts } from './nest.js';
 import { toLbrn2 } from './lbrn2.js';
 import { trackLink } from './track.js';
 import { mailCustomer, mailOnStatus, mailCard, mailPost } from './customer-mail.js';
@@ -187,7 +187,7 @@ function opsSummary(it) {
   if (it.kind !== 'file' || !it.groups || !it.groups.length) return '';
   const rows = it.groups.map((g, i) => {
     const op = (it.ops || [])[i];
-    const what = typeof op === 'number' ? `Pocket ${fmtFrac(op)} deep` : op === 'e' ? 'Engrave line' : vDepth(op) ? `V-carve, up to ${fmtFrac(vDepth(op))} deep` : 'Cut through';
+    const what = typeof op === 'number' ? `Pocket ${fmtFrac(op)} deep` : op === 'e' ? 'Engrave line' : bevelOf(op) ? `Bevel ${bevelOf(op)}° (${2 * bevelOf(op)}° ${bevelClear(op) ? `edge bit, with a ${bevelClear(op)}″ strip pocketed through beside it first` : 'V bit'})` : vDepth(op) ? `V-carve, up to ${fmtFrac(vDepth(op))} deep` : 'Cut through';
     return `<tr><td>${g.n} × ${g.closed ? 'shape' : 'line'}</td><td class="mono">${g.closed ? `${g.w}″ × ${g.h}″` : `${g.len}″ long`}</td><td>${what}</td></tr>`;
   }).join('');
   return `<table style="margin-top:8px"><tr><th>Features</th><th>Size</th><th>Do</th></tr>${rows}</table>`;
@@ -369,8 +369,8 @@ async function groupLayout(env, g, inv, { quick = false } = {}) {
     const add = (geo, label, qty) => {
       // Small router parts are held with tabs. (The older layout also gave them SHOP.tabExtra of room; now every part is
       // one spacing apart, so tabs on neighbors line up across the gap.)
-      const tabs = !sh.laser && Math.max(geo.w, geo.h) < SHOP.tabsUnder;
-      parts.push({ label, line: e.label, w: geo.w, h: geo.h, contours: geo.contours, qty, gap: tabs && older ? SHOP.tabExtra : 0, tabs, second, grain: older ? olderGrain(g.item.material, geo) : needsGrain(g.item.material, geo), tight: !!it.tight });
+      const own = geo.own || geo, tabs = !sh.laser && Math.max(own.w, own.h) < SHOP.tabsUnder;
+      parts.push({ label, line: e.label, w: geo.w, h: geo.h, contours: geo.contours, qty, gap: tabs && older ? SHOP.tabExtra : 0, tabs, second, grain: older ? olderGrain(g.item.material, own) : needsGrain(g.item.material, own), tight: !!it.tight });
     };
     const apart = older ? null : await piecesIn2(env, it).catch(() => null);
     e.apart = apart && apart.map((p) => ({ letter: p.letter, n: e.pieces ? e.pieces[p.letter] || 0 : p.n * e.qty })).filter((p) => p.n);
@@ -378,6 +378,7 @@ async function groupLayout(env, g, inv, { quick = false } = {}) {
     const geo = await itemGeometry(it, fileText(env)).catch(() => null);
     if (geo) add(geo, e.label, e.qty); else missing.push(e.label);
   }
+  if (!sh.laser) sh.spacing = spacingFor(sh, parts, g.item.material, g.item.thickness);
   // A locked group keeps the margin it was laid out with.
   sh.margin = g.lock ? g.lock.margin || sh.margin : marginFor(sh, parts);
   const mat = g.item.material, fitOpts = { bit: sh.cutBit, keep: keeper(mat), side: offcutMin(mat).side };
@@ -548,6 +549,8 @@ function batchNotes(it, lay, sh, only = 0) {
   if (layers.has('CUT_INSIDE')) n.push(`CUT_INSIDE: cut through ${t}", inside the line (holes and cutouts).`);
   for (const l of [...layers].filter((x) => x.startsWith('POCKET_')).sort()) n.push(`${l}: pocket ${l.slice(7).replace('-', '/').replace('_', ' ').replace('in', '"')} deep.`);
   for (const l of [...layers].filter((x) => x.startsWith('VCARVE_')).sort()) n.push(`${l}: V-carve, no deeper than ${l.slice(11).replace('-', '/').replace('_', ' ').replace('in', '"')}.`);
+  for (const a of [...layers].filter((x) => x.startsWith('BEVEL_')).map((x) => +x.slice(6)).sort()) if (bevelClear(`b${a}`)) n.push(`BEVEL_${a}: ${2 * a} degree edge cutting bit, ${t}" deep, after the ${bevelClear(`b${a}`)}" strip beside the line is pocketed all the way through (${pocketLayer(t)}). The line is the edge of the bottom face; the slope runs up into the part.`);
+    else n.push(`BEVEL_${a}: ${2 * a} degree V bit, tip on the line, ${t}" deep. The line is the edge of the bottom face; the slope runs up into the part.`);
   if (layers.has('ENGRAVE')) n.push(sh.laser ? 'ENGRAVE: score on the line.' : 'ENGRAVE: engrave on the line, shallow.');
   const second = [...new Set(sheets.flatMap((s) => s.placed.filter((c) => c.part.second).map((c) => `${c.part.label} (${fmtBit(c.part.second).replace('″', '"')}${c.part.tight ? ', customer asked for tight corners' : ''})`)))];
   if (!sh.laser) n.push(`Inside corners: the ${fmtBit(sh.plan.bit).replace('″', '"')} bit's own radius unless listed below.`);

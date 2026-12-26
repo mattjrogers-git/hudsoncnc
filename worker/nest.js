@@ -2,7 +2,7 @@
 // pockets by depth, engraving), every copy laid out on sheets, and written as one DXF per material.
 // VCarve and LightBurn both read the layers and colors, so toolpaths can be set per layer.
 import { parseDrawing, measureItem, splitParts } from '../shop/drawing.js';
-import { MATERIALS, vDepth, HOLE_LAYOUTS, routerPlan, fmtFrac, holeSpots, shapePoints, LASER } from '../shop/pricing.js';
+import { MATERIALS, vDepth, bevelOf, BEVEL, actualThickness, HOLE_LAYOUTS, routerPlan, fmtFrac, holeSpots, shapePoints, LASER } from '../shop/pricing.js';
 import { Table } from './pack.js';
 import { shapeGrid, gridPiece, orientPiece, cornerGone, laserFit, pieceOf } from './offcuts.js';
 
@@ -13,7 +13,7 @@ import { shapeGrid, gridPiece, orientPiece, cornerGone, laserFit, pieceOf } from
 export const LAYERS = { CUT_OUTSIDE: 1, CUT_INSIDE: 6, ENGRAVE: 5, VCARVE: 4, TRIM: 2, CUT_BLANK: 30, OFFCUT_NEW: 8, SHEET: 8, LABELS: 8, NOTES: 8, DONE_NOCUT: 9 };
 // A depth that isn't a common fraction (6 mm = 0.236″) keeps three decimals, so the layer name gives the depth to cut.
 export const pocketLayer = (d) => `POCKET_${(/\.\d/.test(fmtFrac(d)) ? `${Math.round(d * 1000) / 1000}″` : fmtFrac(d)).replace('″', 'in').replace(/[ /]/g, (c) => (c === '/' ? '-' : '_'))}`;
-const layerColor = (name) => LAYERS[name] || (name.startsWith('POCKET') ? 3 : name.startsWith('VCARVE') ? 4 : name.startsWith('SHEET') ? 8 : 7);
+const layerColor = (name) => LAYERS[name] || (name.startsWith('POCKET') ? 3 : name.startsWith('VCARVE') ? 4 : name.startsWith('BEVEL') ? 40 : name.startsWith('SHEET') ? 8 : 7);
 export const sheetLayer = (s) => (s.offcut ? `SHEET_OFFCUT_${s.offcut}` : 'SHEET');
 const fmtKeep = (n) => String(Math.floor(n * 8 + 1e-6) / 8);
 
@@ -51,13 +51,35 @@ function fileGeometry(it, text, numbered = false) {
     let layer;
     if (role === 'outline' || g < 0) layer = 'CUT_OUTSIDE';
     else if (typeof op === 'number') layer = pocketLayer(op);
+    else if (bevelOf(op)) layer = `BEVEL_${bevelOf(op)}`;
     else if (op === 'e' || vDepth(op)) { if (role !== 'feature') return; layer = vDepth(op) ? `VCARVE_MAX_${fmtFrac(vDepth(op)).replace('″', 'in').replace(/[ /]/g, (c) => (c === '/' ? '-' : '_'))}` : 'ENGRAVE'; }
     else layer = role === 'island' ? 'CUT_OUTSIDE' : c.closed ? 'CUT_INSIDE' : 'ENGRAVE';
     const pts = c.pts.map(([x, y]) => [(x - b.x) * k, (b.y + b.h - y) * k]);
     if (c.closed && pts.length > 2) { const a = pts[0], z = pts[pts.length - 1]; if (Math.hypot(a[0] - z[0], a[1] - z[1]) < 1e-6) pts.pop(); }
     cs.push({ pts, closed: c.closed, layer, ...(numbered ? { i } : {}) });
   });
-  return { contours: cs, w: m.width, h: m.height };
+  const strips = clearings(cs, actualThickness(it.material, it.thickness));
+  if (!strips.length) return { contours: cs, w: m.width, h: m.height };
+  // With strips, the room the part takes on the sheet is bigger than the part (own: the part's own size).
+  const all = [...cs, ...strips], xs = all.flatMap((c) => c.pts.map((q) => q[0])), ys = all.flatMap((c) => c.pts.map((q) => q[1])), x0 = Math.min(...xs), y0 = Math.min(...ys);
+  return { contours: all.map((c) => ({ ...c, pts: c.pts.map(([x, y]) => [x - x0, y - y0]) })), w: Math.max(...xs) - x0, h: Math.max(...ys) - y0, own: { w: m.width, h: m.height } };
+}
+// The strips to pocket out beside edges beveled with a wide edge bit (BEVEL.clear in pricing.js), on the outside of the part and half the bit's room past
+// each end, on the pocket layer for the full thickness. clear marks them, so other parts stay out of them (ringsOf).
+function clearings(cs, t) {
+  const rings = cs.filter((c) => c.layer === 'CUT_OUTSIDE' && c.closed).map((c) => c.pts), out = [];
+  const inside = ([x, y]) => rings.some((P) => { let on = false; for (let i = 0, j = P.length - 1; i < P.length; j = i++) if ((P[i][1] > y) !== (P[j][1] > y) && x < ((P[j][0] - P[i][0]) * (y - P[i][1])) / (P[j][1] - P[i][1]) + P[i][0]) on = !on; return on; });
+  for (const c of cs) {
+    const wide = c.layer.startsWith('BEVEL_') ? BEVEL.clear[+c.layer.slice(6)] : 0; if (!wide) continue;
+    const pts = c.closed ? [...c.pts, c.pts[0]] : c.pts;
+    for (let k = 1; k < pts.length; k++) {
+      const [ax, ay] = pts[k - 1], [bx, by] = pts[k], len = Math.hypot(bx - ax, by - ay); if (len < 0.05) continue;
+      const u = [(bx - ax) / len, (by - ay) / len], flip = inside([(ax + bx) / 2 - u[1] * 0.03, (ay + by) / 2 + u[0] * 0.03]) ? -1 : 1, n = [-u[1] * flip, u[0] * flip], e = wide / 2;
+      const p = [ax - u[0] * e, ay - u[1] * e], q = [bx + u[0] * e, by + u[1] * e];
+      out.push({ pts: [p, q, [q[0] + n[0] * wide, q[1] + n[1] * wide], [p[0] + n[0] * wide, p[1] + n[1] * wide]], closed: true, layer: pocketLayer(t), clear: true, ...('i' in c ? { i: c.i } : {}) });
+    }
+  }
+  return out;
 }
 // The separate parts in one drawing (Matt, 2026-12-24: they're nested one by one, not as one block), biggest first:
 // [{ letter, n (how many are the same), contours, w, h }], or null when it's one part, or can't be taken apart safely (loose
@@ -70,7 +92,8 @@ export function piecesIn(it, text) {
   return sp.map((p) => {
     const own = new Set(p.from), cs = all.filter((c) => own.has(c.i)), pts = cs.flatMap((c) => c.pts);
     const x0 = Math.min(...pts.map((q) => q[0])), y0 = Math.min(...pts.map((q) => q[1]));
-    return { n: p.n, w: Math.max(...pts.map((q) => q[0])) - x0, h: Math.max(...pts.map((q) => q[1])) - y0, contours: cs.map(({ i, ...c }) => ({ ...c, pts: c.pts.map(([x, y]) => [x - x0, y - y0]) })) };
+    const span = (list, a) => Math.max(...list.map((q) => q[a])) - Math.min(...list.map((q) => q[a])), bare = cs.filter((c) => !c.clear).flatMap((c) => c.pts);
+    return { n: p.n, w: span(pts, 0), h: span(pts, 1), ...(bare.length < pts.length ? { own: { w: span(bare, 0), h: span(bare, 1) } } : {}), contours: cs.map(({ i, ...c }) => ({ ...c, pts: c.pts.map(([x, y]) => [x - x0, y - y0]) })) };
   }).sort((a, b) => b.w * b.h - a.w * a.h).map((p, i) => ({ letter: letterOf(i), ...p }));
 }
 export const letterOf = (i) => (i >= 26 ? String.fromCharCode(96 + Math.floor(i / 26)) : '') + String.fromCharCode(97 + (i % 26));
@@ -292,9 +315,9 @@ export function fromPlan(plan, parts, W, H, spacing, margin = 0.5, opts = {}) {
 }
 const r6 = (n) => Math.round(n * 1e6) / 1e6;
 const sheetArea = (s) => s.W * s.H - (s.cutouts || []).reduce((t, c) => t + c[2] * c[3], 0);
-// The outlines a part is nested by: its outside cuts, any loose lines, or its box when it has neither.
+// The outlines a part is nested by: its outside cuts, the strips cleared beside its bevels, any loose lines, or its box when it has neither.
 function ringsOf(p) {
-  const out = p.contours.filter((c) => (c.closed ? c.layer === 'CUT_OUTSIDE' : true) && c.pts.length > 1);
+  const out = p.contours.filter((c) => (c.closed ? c.layer === 'CUT_OUTSIDE' || c.clear : true) && c.pts.length > 1);
   return out.some((c) => c.closed) ? out : [{ closed: true, pts: [[0, 0], [p.w, 0], [p.w, p.h], [0, p.h]] }];
 }
 const ringArea = (p) => { const a = ringsOf(p).filter((c) => c.closed).map((c) => Math.abs(c.pts.reduce((t, q, i) => { const r = c.pts[(i + 1) % c.pts.length]; return t + q[0] * r[1] - r[0] * q[1]; }, 0)) / 2); return Math.min(p.w * p.h, a.reduce((t, x) => t + x, 0)); };
@@ -624,8 +647,9 @@ const STYLE = {
   ENGRAVE: 'fill="none" stroke="#1d4fd0" stroke-width="1" stroke-dasharray="4 3"',
   POCKET: 'fill="rgba(39,174,96,.28)" stroke="#27ae60" stroke-width="1"',
   VCARVE: 'fill="rgba(0,165,184,.18)" stroke="#00a5b8" stroke-width="1"',
+  BEVEL: 'fill="none" stroke="#e67e22" stroke-width="3"',
 };
-const styleFor = (layer) => STYLE[layer] || (layer.startsWith('POCKET') ? STYLE.POCKET : layer.startsWith('VCARVE') ? STYLE.VCARVE : STYLE.CUT_OUTSIDE);
+const styleFor = (layer) => STYLE[layer] || (layer.startsWith('POCKET') ? STYLE.POCKET : layer.startsWith('VCARVE') ? STYLE.VCARVE : layer.startsWith('BEVEL') ? STYLE.BEVEL : STYLE.CUT_OUTSIDE);
 const pathD = (pts, closed, tx) => 'M' + pts.map((p) => tx(p).map((n) => n.toFixed(3)).join(',')).join('L') + (closed ? 'Z' : '');
 
 export function partSvg(g, size = 220) {
@@ -726,6 +750,12 @@ export function sheetFor(material, thickness, process, wide = false) {
   const [W, H] = stock;
   // Room between parts: the bit plus 2 mm (Matt, 2026-12-06: 10 mm for an 8 mm bit, 8 mm for a 6 mm bit).
   return { W, H, stock, spacing: Math.round((plan.bit + 2 / 25.4) * 1000) / 1000, margin: 0.5, plan, bit: plan.bit, laser: false };
+}
+// Room between the parts of a group with beveled edges. At the top of the sheet a V bit is as wide as the thickness times the tangent of the bevel
+// on each side of its line, so a neighbor closer than that would lose its corner. 1 mm is left over.
+export function spacingFor(sh, parts, material, thickness) {
+  const angle = Math.max(0, ...parts.flatMap((p) => p.contours.map((c) => (c.layer.startsWith('BEVEL_') ? +c.layer.slice(6) : 0))));
+  return angle ? Math.max(sh.spacing, Math.ceil((actualThickness(material, thickness) * Math.tan((angle * Math.PI) / 180) + 1 / 25.4) * 1000) / 1000) : sh.spacing;
 }
 // The margin for a router group: 1/2", or 1/4" when a part only fits its sheet that way (47.5 x 95.5 on a 4' x 8', Matt 2026-12-26).
 export const TIGHT_MARGIN = 0.25;
