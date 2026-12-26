@@ -74,7 +74,7 @@ export function design(box) {
     if (o.recess > 0 && o.recess < o.cut + 0.25) errors.push(`${The(o)} needs a frame wider than its cutout.`);
     if (o.deep > 0 && !(o.recess > 0)) errors.push(`Enter the frame size for ${n}, or clear its recess depth.`);
     if (o.deep > 0 && !(o.deep >= L.recess[0] - e && o.deep <= L.recess[1] + e)) errors.push(`Recesses can be ${say(L.recess[0])} to ${say(L.recess[1])} deep.`);
-    if (screws !== 'none' && !o.port && (o.bolts > 0) !== (o.circle > 0)) errors.push(`Enter both the screw circle and the number of screws for ${n}, or neither.`);
+    if (screws !== 'none' && !o.port && (o.bolts > 0) !== (o.circle > 0)) errors.push(o.circle > 0 ? `Enter the number of screws for ${n}, or clear its screw circle.` : `Enter the screw circle for ${n}, or clear its number of screws.`);
     if (screws !== 'none' && !o.port && o.bolts > 0 && o.circle > 0) {
       if (o.bolts > 16 || o.bolts < 3 || o.bolts % 1) errors.push('A driver can have 3 to 16 screws.');
       else if (o.circle - dia < o.cut + 0.08) errors.push(`${The(o)} has a screw circle too close to its cutout.`);

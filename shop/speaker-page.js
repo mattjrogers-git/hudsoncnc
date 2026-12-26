@@ -17,24 +17,26 @@ const step = (name) => { if (counted.has(name)) return; counted.add(name); try {
 const own = (label, cut, recess, deep) => ({ label, cut, recess, deep });
 const START = {
   sub: { name: 'Subwoofer', w: 15.5, h: 15.5, d: 15.5, drivers: [own('Woofer', 11.125, 12.375, 0.25)], terminal: 3, brace: true },
+  car: { name: 'Car subwoofer', w: 15, h: 15, d: 13, drivers: [{ ref: 'size-12-sub' }], terminal: 3 },
   shelf: { name: 'Bookshelf', w: 8.5, h: 14, d: 11, drivers: [own('Tweeter', 3, 4.125, 0.1875), own('Woofer', 5.75, 7, 0.25)], terminal: 3 },
   tower: { name: 'Tower', w: 8.5, h: 38, d: 12, drivers: [own('Tweeter', 3, 4.125, 0.1875), own('Woofer', 5.75, 7, 0.25), own('Woofer', 5.75, 7, 0.25)], terminal: 3, brace: true },
   g1: { name: 'Guitar 1 × 12', w: 20, h: 20, d: 12, drivers: [{ ref: 'celestion-vintage-30' }] },
   g2: { name: 'Guitar 2 × 12', w: 30, h: 20, d: 12, per: 2, drivers: Array(2).fill({ ref: 'celestion-vintage-30' }) },
   g4: { name: 'Guitar 4 × 12', w: 30, h: 30, d: 14, per: 2, drivers: Array(4).fill({ ref: 'celestion-vintage-30' }) },
+  b4: { name: 'Bass 4 × 10', w: 24, h: 24, d: 16, per: 2, drivers: Array(4).fill({ ref: 'size-10-stage' }), terminal: 3, brace: true },
+  wedge: { name: 'Stage wedge', w: 18, h: 15, d: 20, slope: 30, drivers: [{ ref: 'size-12-stage-8' }], terminal: 3 },
   blank: { name: 'Plain box', w: 12, h: 18, d: 12, drivers: [] },
 };
 // A speaker from the list, with 1/32″ of room added to its hole and its recess. Frames thicker than the deepest recess, or not round, mount on the surface.
-const ROOM = 1 / 32, byId = new Map(SPEAKERS.map((s) => [s.id, s]));
+const ROOM = 1 / 32, byId = new Map(SPEAKERS.map((s) => [s.id, s])), typical = new Map(COMMON.map((c) => [c.id, c]));
 function pick(o, id) {
-  const s = byId.get(id), c = /^size-/.test(id || '') && COMMON.find((q) => `size-${q.size}` === id);
-  if (s) return { ref: id, label: o.label, cut: s.cut + ROOM, recess: s.frame + ROOM, deep: s.thick >= LIMITS.recess[0] && s.thick <= LIMITS.recess[1] ? s.thick : 0, circle: s.circle || 0, bolts: s.bolts || 0, depth: s.depth || 0, up: o.up || 0 };
-  if (c) return { ref: id, label: o.label, cut: c.cut + ROOM, recess: c.frame + ROOM, deep: 0, circle: 0, bolts: 0, depth: 0, up: o.up || 0 };
-  return { ...o, ref: '', open: true };
+  const s = byId.get(id), c = typical.get(id), q = s || c;
+  if (!q) return { ...o, ref: '', open: true };
+  return { ref: id, label: o.label, cut: q.cut + ROOM, recess: (q.shape ? Math.max(q.frame, (q.circle || 0) + 0.3) : q.frame) + ROOM, deep: q.thick >= LIMITS.recess[0] && q.thick <= LIMITS.recess[1] ? q.thick : 0, circle: q.circle || 0, bolts: q.bolts || 0, depth: q.depth || 0, up: o.up || 0 };
 }
 const STOCKS = { 'baltic-birch': '0.709', mdf: '0.75' };
 const fresh = (k) => { const b = { start: k, unit: 'in', slope: 0, material: 'baltic-birch', qty: 1, per: 1, screws: 'none', boltDia: SCREWS.bolt, port: null, terminal: 0, brace: false, ...structuredClone(START[k]) }; b.drivers = b.drivers.map((o) => (o.ref ? pick(o, o.ref) : o)); return b; };
-let box = fresh('sub'), touched = false, view = 'box', last = null, group = seen.newGroup();
+let box = fresh('sub'), quiet = false, touched = false, view = 'box', last = null, group = seen.newGroup();
 try { const was = JSON.parse(sessionStorage.getItem(KEEP) || 'null'); if (was && START[was.start] && Array.isArray(was.drivers)) { box = { ...fresh(was.start), ...was }; touched = true; } } catch { /* start fresh */ }
 { const q = new URLSearchParams(location.search).get('box'); if (START[q]) box = fresh(q); }
 
@@ -57,10 +59,29 @@ const radios = (name, list, now) => list.map(([v, l]) => `<label><input type="ra
 // data-is keeps the exact size behind what's shown, so 1/4″ doesn't become 6.4 mm (and a deeper pocket) just by switching units.
 const field = (id, label, n, hint = '') => `<label class="fld"><span>${label}</span><div class="in"><input id="${id}" data-num data-is="${n > 0 ? n : ''}" data-as="${show(n)}" inputmode="decimal" autocomplete="off" value="${show(n)}"${hint ? ` placeholder="${esc(hint)}"` : ''}><em>${box.unit === 'mm' ? 'mm' : 'in'}</em></div></label>`;
 const count = (id, label, n) => `<label class="fld"><span>${label}</span><div class="in"><input id="${id}" data-num data-is="${n || ''}" data-as="${n || ''}" inputmode="numeric" autocomplete="off" value="${n || ''}" placeholder="none"></div></label>`;
-// The speaker menu: grouped by what they're for. "Common sizes" is for someone who hasn't bought one yet.
-const menu = (now) => { const uses = [...new Set(SPEAKERS.map((s) => s.use))], opt = (v, l) => `<option value="${esc(v)}"${v === (now || '') ? ' selected' : ''}>${esc(l)}</option>`;
-  return opt('', 'Enter my own sizes') + (COMMON.length ? `<optgroup label="Common sizes">${COMMON.map((c) => opt(`size-${c.size}`, `Typical ${c.size}″ speaker`)).join('')}</optgroup>` : '')
-    + uses.map((u) => `<optgroup label="${esc(u)}">${SPEAKERS.filter((s) => s.use === u).map((s) => opt(s.id, `${s.maker} ${s.model}${s.size ? ` (${s.size}″)` : ''}`)).join('')}</optgroup>`).join(''); };
+// The speaker finder: type part of a name or a size, or scroll the whole list. Common sizes come first, for someone who hasn't bought one yet.
+const flat = (t) => t.toLowerCase().replace(/[″"]/g, ' inch ').replace(/[^a-z0-9.]+/g, ' ').trim(), tight = (t) => t.toLowerCase().replace(/[^a-z0-9]+/g, '');
+const FIND = [{ id: '', group: '', name: 'Enter my own sizes', hay: '' },
+  ...COMMON.map((c) => ({ id: c.id, group: 'Common sizes, if you don’t have your speaker yet', name: c.name, size: c.size, hay: flat(`common typical ${c.name.replace(/, \d+ screws$/, '')}`) })),
+  ...[...new Set(SPEAKERS.map((s) => s.use))].flatMap((u) => SPEAKERS.filter((s) => s.use === u).map((s) => ({ id: s.id, group: u, name: `${s.maker} ${s.model}`, size: s.size, small: `${s.size ? `${s.size}″ ` : ''}${s.kind.toLowerCase()}`, hay: flat(`${s.maker} ${s.model} ${s.size}″ ${s.size}in ${s.kind} ${u}`), run: tight(`${s.maker}${s.model}`) })))];
+const nameOf = (id) => (id ? (FIND.find((f) => f.id === id) || {}).name || '' : '');
+// A number that is a speaker size means the size ("12 kicker"), unless that finds nothing ("eight 15"). Letters and numbers run together match too ("rs180", "12w6").
+const SIZES = new Set(FIND.map((f) => f.size));
+function matches(q) {
+  const words = flat(q).split(' ').filter(Boolean), run = tight(q); if (!words.length) return FIND;
+  const by = (sized) => FIND.filter((f) => f.id && (words.every((w) => (sized && SIZES.has(+w) ? f.size === +w : ` ${f.hay}`.includes(/^\d/.test(w) ? ` ${w}` : w))) || (run.length > 2 && /[a-z]/.test(run) && f.run && f.run.includes(run))));
+  const first = by(true); return first.length ? first : by(false);
+}
+function openFind(i, q = '') {
+  const input = $(`k${i}`), box2 = $(`l${i}`), list = matches(q); let group = null, n = 0;
+  box2.innerHTML = list.length ? list.map((f) => { const head = f.group && f.group !== group ? `<div class="g" role="presentation">${esc(f.group)}</div>` : ''; group = f.group; return `${head}<div role="option" id="o${i}-${n++}" data-id="${esc(f.id)}" aria-selected="${f.id === (box.drivers[i].ref || '')}">${esc(f.name)}${f.small ? `<small>${esc(f.small)}</small>` : ''}</div>`; }).join('') : '<p>That one isn’t on our list yet. Enter its sizes from the spec sheet below.</p>';
+  box2.hidden = false; input.setAttribute('aria-expanded', 'true'); input.removeAttribute('aria-activedescendant');
+  const now = !q && box2.querySelector('[aria-selected=true]'); box2.scrollTop = now && now.dataset.id ? now.offsetTop - 60 : 0;
+}
+function shutFind(i) { const input = $(`k${i}`), box2 = $(`l${i}`); if (!input || box2.hidden) return; box2.hidden = true; input.setAttribute('aria-expanded', 'false'); input.removeAttribute('aria-activedescendant'); input.value = nameOf(box.drivers[i].ref); }
+function choose(i, id) { readForm(); box.drivers[i] = pick(box.drivers[i], id); $('sb-ok').checked = false; touched = true; if (id) step('speaker picked'); render(); update(); quiet = true; $(`k${i}`).focus({ preventScroll: true }); quiet = false; }
+// The box a speaker's own maker suggests, offered when it's the only speaker.
+const makers = () => { const s = box.drivers.length === 1 && byId.get(box.drivers[0].ref); return s && s.box && !(Math.abs(s.box.w - box.w) + Math.abs(s.box.h - box.h) + Math.abs(s.box.d - box.d) < 0.01) ? s : null; };
 const summary = (o) => [o.cut > 0 ? `${size(o.cut)} hole` : 'No hole size yet', o.recess > 0 ? `${size(o.recess)} frame` : '', o.deep > 0 ? `set in ${size(o.deep)}` : 'on the surface', o.circle > 0 && o.bolts > 0 ? `${o.bolts} screws` : ''].filter(Boolean).join(' · ');
 function render() {
   $('sb-start').innerHTML = radios('start', Object.entries(START).map(([k, v]) => [k, v.name]), box.start);
@@ -69,9 +90,9 @@ function render() {
   $('sb-slope').innerHTML = radios('slope', [[0, 'Straight'], [15, 'Leans back 15°'], [30, 'Leans back 30°'], [45, 'Leans back 45°']], box.slope);
   const names = namesOf(box.drivers);
   $('sb-drivers').innerHTML = box.drivers.map((o, i) => `<fieldset class="sb-hole"><legend>${names[i]}</legend><button type="button" class="x" data-drop="${i}" aria-label="Remove the ${names[i].toLowerCase()}">Remove</button>
-      <label class="fld sb-pick"><span>Speaker</span><select id="k${i}" data-pick="${i}">${menu(o.ref)}</select></label>
-      <details data-more="${i}"${o.ref && !o.open ? '' : ' open'}><summary id="m${i}">${summary(o)}</summary>
-      <div class="sb-four">${field(`c${i}`, 'Cutout', o.cut)}${field(`r${i}`, 'Frame', o.recess, 'none')}${field(`p${i}`, 'Recess depth', o.deep, 'none')}${field(`z${i}`, 'Driver depth', o.depth, 'not set')}${field(`s${i}`, 'Screw circle', o.circle, 'none')}${count(`n${i}`, 'Screws', o.bolts)}${field(`u${i}`, 'Center height', o.up, 'auto')}</div></details></fieldset>`).join('')
+      <div class="fld sb-pick"><label for="k${i}">Speaker</label><div class="in"><input id="k${i}" class="sb-find" data-find="${i}" role="combobox" aria-expanded="false" aria-controls="l${i}" aria-autocomplete="list" autocomplete="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" placeholder="Search ${SPEAKERS.length} speakers, or type a size" value="${esc(nameOf(o.ref))}"></div><div class="sb-list" id="l${i}" role="listbox" aria-label="Speakers" data-list="${i}" hidden></div></div>
+      <details data-more="${i}"${o.ref && !o.open && !(box.screws !== 'none' && o.circle > 0 && !o.bolts) ? '' : ' open'}><summary id="m${i}">${summary(o)}</summary>
+      <div class="sb-four">${field(`c${i}`, 'Cutout', o.cut)}${field(`r${i}`, 'Frame', o.recess, 'none')}${field(`p${i}`, 'Recess depth', o.deep, 'none')}${field(`z${i}`, 'Driver depth', o.depth, 'not set')}${field(`s${i}`, 'Screw circle', o.circle, 'none')}${count(`n${i}`, 'Screws', o.bolts)}${field(`u${i}`, 'Center height', o.up, 'auto')}</div></details>${i === 0 ? '<button type="button" class="sb-own" id="sb-own" hidden></button>' : ''}</fieldset>`).join('')
     + (box.port ? `<fieldset class="sb-hole"><legend>Port</legend><button type="button" class="x" data-drop="port" aria-label="Remove the port">Remove</button>
       <div class="sb-four">${field('pd', 'Diameter', box.port.dia)}${field('pu', 'Center height', box.port.up, 'auto')}</div><div class="seg" style="margin-top:12px">${radios('side', [['front', 'On the front'], ['back', 'On the back']], box.port.side)}</div></fieldset>` : '');
   $('sb-add-driver').hidden = box.drivers.length >= LIMITS.drivers; $('sb-add-port').hidden = !!box.port;
@@ -144,10 +165,12 @@ function panelRows(list, wide, fs) {
   return { w, h, svg: `<svg viewBox="${-m} ${-m} ${w} ${h}" role="img" aria-label="The ${list.length} panels, laid flat"><g stroke="#6b4f2a" stroke-width="${fs * 0.07}" font-size="${fs}">${out.join('').replace(/<text /g, '<text stroke="none" ')}</g></svg>` };
 }
 
-// What the list says about box size, next to what this box holds.
+// What the list says about box size, next to what this box holds, and anything else to know about the speakers picked.
 function hints(des) {
-  const list = [...new Set(box.drivers.map((o) => o.ref))].map((id) => byId.get(id)).filter((s) => s && (s.sealed || s.ported));
-  return list.map((s) => `${s.maker} ${s.model}: ${s.by === 'shop' ? 'one shop suggests' : 'its maker suggests'} ${[s.sealed ? `${s.sealed} cu ft sealed` : '', s.ported ? `${s.ported} cu ft with a port` : ''].filter(Boolean).join(', or ')}${box.drivers.filter((o) => o.ref === s.id).length > 1 ? ', for each one' : ''}. This box holds ${(des.volume / 1728).toFixed(2)} cu ft empty.`);
+  const refs = [...new Set(box.drivers.map((o) => o.ref))], list = refs.map((id) => byId.get(id)).filter(Boolean), sizes = refs.map((id) => typical.get(id)).filter(Boolean);
+  return [...list.filter((s) => s.sealed || s.ported).map((s) => `${esc(s.maker)} ${esc(s.model)}: ${s.by === 'shop' ? 'one shop suggests' : 'its maker suggests'} ${[s.sealed ? `${s.sealed} cu ft sealed` : '', s.ported ? `${s.ported} cu ft with a port` : ''].filter(Boolean).join(', or ')}${box.drivers.filter((o) => o.ref === s.id).length > 1 ? ', for each one' : ''}. This box holds ${(des.volume / 1728).toFixed(2)} cu ft empty.`),
+    ...sizes.map((c) => `${c.name}: this hole${c.circle ? ' and screw circle fit' : ' fits'} ${c.fits === c.of ? `all ${c.of}` : `${c.fits} of the ${c.of}`} speakers of that size on our list. ${c.circle ? 'Check' : 'Screw patterns differ, so check'} yours before you order.`),
+    ...list.filter((s) => s.notch).map((s) => `${esc(s.maker)} ${esc(s.model)}: its wire terminals stick out past the body, so you may need to file a small notch in the hole for them.`)];
 }
 // ---------- everything that follows from the form ----------
 function update() {
@@ -168,6 +191,7 @@ function update() {
     $('sb-stage').innerHTML = view === 'box' ? drawBox(des) : drawPanels(des);
   }
   $('sb-stage').classList.toggle('stale', !des.ok);
+  { const s = makers(), b = $('sb-own'); if (b) { b.hidden = !s; if (s) b.textContent = `Use ${s.maker}’s sealed box for it: ${size(s.box.w)} × ${size(s.box.h)} × ${size(s.box.d)}`; } }
   $('sb-err').textContent = errors[0] || '';
   const fit = des.ok ? null : growToFit({ ...box, t, drivers: box.drivers.map((o, i) => ({ ...o, name: names[i] })) });
   $('sb-fit').hidden = !fit; if (fit) { $('sb-fit').textContent = `Make the box fit: ${size(fit.w)} × ${size(fit.h)} × ${size(fit.d)}`; $('sb-fit').dataset.to = JSON.stringify(fit); }
@@ -190,25 +214,45 @@ function update() {
 }
 
 form.addEventListener('input', (e) => {
-  const t = e.target; if (!t.matches('[data-num], #sb-q')) return;
+  const t = e.target; if (t.dataset.find) { openFind(t.dataset.find, t.value); return; }
+  if (!t.matches('[data-num], #sb-q')) return;
   const own = /^([crpzsn])(\d)$/.exec(t.id); if (own && box.drivers[own[2]].ref) { box.drivers[own[2]].ref = ''; box.drivers[own[2]].open = true; $(`k${own[2]}`).value = ''; }   // changed by hand, so it's no longer that speaker
   touched = true; update();
 });
 form.addEventListener('change', (e) => {
   const t = e.target; if (t.id === 'sb-ok') { $('sb-ok-err').textContent = ''; return; }
+  if (t.dataset.find) return;
   touched = true;
-  if (t.name === 'start') { readForm(); box = { ...fresh(t.value), unit: box.unit, material: box.material, qty: box.qty, slope: box.slope }; if (box.slope && box.d < 14) box.d += 5; $('sb-ok').checked = false; group = seen.newGroup(); render(); }
+  if (t.name === 'start') { readForm(); const n = fresh(t.value), slope = n.slope || (START[box.start].slope ? 0 : box.slope); if (slope && !n.slope && n.d < 14) n.d += 5; box = { ...n, unit: box.unit, material: box.material, qty: box.qty, slope }; $('sb-ok').checked = false; group = seen.newGroup(); render(); }
   else if (t.name === 'unit') { readForm(); box.unit = t.value; render(); }
   else if (t.name === 'slope') { readForm(); box.slope = +t.value; }
   else if (t.name === 'side') box.port.side = t.value;
   else if (t.name === 'per') box.per = +t.value;
   else if (t.name === 'screws') { readForm(); box.screws = t.value; render(); }
-  else if (t.dataset.pick) { readForm(); const i = +t.dataset.pick; box.drivers[i] = pick(box.drivers[i], t.value); $('sb-ok').checked = false; if (t.value) step('speaker picked'); render(); $(`k${i}`).focus({ preventScroll: true }); }
   else if (t.name === 'mat') box.material = t.value;
   update();
 });
+form.addEventListener('focusin', (e) => { const i = e.target.dataset.find; if (i !== undefined && $(`l${i}`).hidden) { e.target.select(); if (!quiet) openFind(i);
+  // On a phone the keyboard takes half the screen, so the box goes to the top of what's left and the list gets the rest.
+  if (!quiet && matchMedia('(max-width: 980px)').matches) setTimeout(() => { if (document.activeElement === e.target) e.target.closest('.sb-pick').scrollIntoView({ block: 'start', behavior: reduce ? 'auto' : 'smooth' }); }, 260); } });
+form.addEventListener('focusout', (e) => { if (e.target.dataset.find) shutFind(e.target.dataset.find); });
+form.addEventListener('mousedown', (e) => { if (e.target.closest('.sb-list')) e.preventDefault(); });   // keeps the focus in the box while the list is used
+form.addEventListener('keydown', (e) => {
+  const i = e.target.dataset.find; if (i === undefined) return;
+  const list = $(`l${i}`), opts = [...list.querySelectorAll('[role=option]')], at = opts.findIndex((o) => o.classList.contains('on'));
+  if (e.key === 'Escape') shutFind(i);
+  else if (e.key === 'Enter') { e.preventDefault(); const o = opts[at] || (e.target.value && !list.hidden && opts.length === 1 && opts[0]); if (o) choose(+i, o.dataset.id); }
+  else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+    e.preventDefault(); if (list.hidden) { openFind(i); return; } if (!opts.length) return;
+    const n = (at + (e.key === 'ArrowDown' ? 1 : at < 0 ? 0 : -1) + opts.length) % opts.length; if (opts[at]) opts[at].classList.remove('on');
+    opts[n].classList.add('on'); opts[n].scrollIntoView({ block: 'nearest' }); e.target.setAttribute('aria-activedescendant', opts[n].id);
+  }
+});
 form.addEventListener('click', (e) => {
+  const o = e.target.closest('[role=option]'); if (o) { choose(+o.closest('.sb-list').dataset.list, o.dataset.id); return; }
+  if (e.target.dataset.find && $(`l${e.target.dataset.find}`).hidden) { openFind(e.target.dataset.find); return; }
   const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'sb-own') { const s = makers(); if (!s) return; readForm(); Object.assign(box, s.box, { slope: 0, brace: false, port: null }); step('maker box'); touched = true; $('sb-ok').checked = false; render(); update(); return; }
   if (b.id === 'sb-add-driver') { readForm(); const was = box.drivers.at(-1); box.drivers.push(was ? { ...was, up: 0 } : own('', 4, 0, 0)); if (box.drivers.length === 2 && box.w > box.h * 1.2) box.per = 2; }
   else if (b.id === 'sb-add-port') { readForm(); box.port = { dia: 2, side: 'back' }; }
   else if (b.dataset.drop) { readForm(); if (b.dataset.drop === 'port') box.port = null; else box.drivers.splice(+b.dataset.drop, 1); }

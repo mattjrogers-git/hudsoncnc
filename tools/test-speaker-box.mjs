@@ -3,8 +3,8 @@
 //   node --import ./tools/no-cloudflare.mjs tools/test-speaker-box.mjs [boxes]
 import { readFileSync } from 'node:fs';
 import { design, orderLines, growToFit, boltSpots, SCREWS } from '../shop/speaker-box.js';
-import { SPEAKERS } from '../shop/speakers.js';
-import { check as checkRow, parseCsv, common } from './build-speakers.mjs';
+import { SPEAKERS, COMMON } from '../shop/speakers.js';
+import { check as checkRow, parseCsv, common, makerBoxes } from './build-speakers.mjs';
 import { priceCart, actualThickness, bevelOf, describe, priceItem, BEVEL } from '../shop/pricing.js';
 import { parseDrawing, measure, splitParts, withCarve, readMark } from '../shop/drawing.js';
 import { preflight, checkShapes, UPLOAD_LIMITS } from '../worker/drawing-guard.js';
@@ -48,8 +48,16 @@ check(BEVEL.angles.every((a) => bevelOf(`b${a}`) === a && readMark(`BEVEL_${a}`)
   check(!checkRow(row).problems.length && checkRow(row).speaker.bolts === 6, 'a good row is kept', checkRow(row));
   check([{ 'Hole to cut (mm)': '160' }, { 'Hole to cut (in)': '7.1', 'Hole to cut (mm)': '180.3' }, { 'Bolt circle (in)': '7.5', 'Bolt circle (mm)': '190.5' }, { 'Sizes come from': 'Shop page' }, { 'Sizes come from': 'Sources disagree' }, { 'Outside of frame (in)': '', 'Outside of frame (mm)': '' }].every((x) => checkRow({ ...row, ...x }).problems.length), 'bad rows are left out');
   check(parseCsv('a,b\n"x, ""y""",2\r\n').length === 1 && parseCsv('a,b\n"x, ""y""",2\r\n')[0].a === 'x, "y"', 'commas and quotes in the sheet are read right');
-  check(common(Array(4).fill({ size: 12, cut: 11, frame: 12.2, kind: 'Woofer' })).length === 1 && !common(Array(3).fill({ size: 12, cut: 11, frame: 12.2 })).length, 'a common size needs at least 4 speakers');
-  let bad = []; for (const s of SPEAKERS) { const o = { name: s.model, cut: s.cut + 1 / 32, recess: s.frame + 1 / 32, deep: s.thick >= 1 / 16 && s.thick <= 3 / 8 ? s.thick : 0, circle: s.circle || 0, bolts: s.bolts || 0, depth: s.depth || 0 }, b = { w: 10, h: 10, d: 10, slope: 0, t: 0.75, drivers: [o], terminal: 0, brace: false, screws: 'pilot' }, f = design(b).ok ? {} : growToFit(b); if (!f || !design({ ...b, ...f }).ok || priceCart(orderLines(design({ ...b, ...f }), { material: 'mdf', thickness: '0.75' }).lines.map((l) => l.item)).errors.length) bad.push([s.id, design(b).errors]); }
+  { const g = (more) => ({ use: 'Guitar cabinet', kind: 'Guitar speaker', size: 12, cut: 11, frame: 12.2, ...more }), four = Array(4).fill(g()), [a] = common(four);
+    check(a.cut === 11 && a.fits === 4 && !a.bolts && !common(four.slice(1)).length, 'a common size needs at least 4 speakers');
+    const both = common([...Array(3).fill(g({ circle: 11.69, bolts: 4 })), ...Array(3).fill(g({ circle: 11.59, bolts: 8, cut: 10.9 })), g({ circle: 11.9, bolts: 8 })]); check(both.map((c) => [c.bolts, c.circle, c.fits, c.of].join()).join(' ') === '4,11.69,3,7 8,11.59,3,7', 'screw patterns that several speakers share', both);
+    check(!common([g({ cut: 9, frame: 10 }), g({ cut: 9, frame: 10 }), g({ cut: 11 }), g({ cut: 11 })]).length, 'no common hole when it would fit too few'); }
+  { const lay = (more) => ({ 'Box builder can cut it now': 'Yes', Port: 'None (sealed)', 'Designed for': 'A B', 'Published by': 'A', 'Outside height (in)': '14', 'Outside width (in)': '18', 'Outside depth (in)': '10', ...more }), list = [{ id: 'a-b', maker: 'A', model: 'B', cut: 9, frame: 10, depth: 5 }];
+    check(JSON.stringify([...makerBoxes([lay()], list)]) === '[["a-b",{"w":18,"h":14,"d":10}]]' && ![{ 'Published by': 'Celestion' }, { Port: 'Round tube' }, { 'Outside height (in)': '9' }, { 'Box builder can cut it now': 'Not yet' }].some((x) => makerBoxes([lay(x)], list).size), 'only a sealed box from the speaker\u2019s own maker is offered'); }
+  for (const s of SPEAKERS.filter((q) => q.box)) { const d = design({ ...s.box, slope: 0, t: 0.75, terminal: 3, brace: false, drivers: [{ name: s.model, cut: s.cut + 1 / 32, recess: s.frame + 1 / 32, deep: 0, depth: s.depth }] }); if (!d.ok) check(false, `${s.id} fits its maker's box`, d.errors); }
+  check(SPEAKERS.filter((q) => q.box).length > 10, 'the makers\u2019 boxes hold their speakers');
+  { const page = readFileSync('shop/speaker-page.js', 'utf8'), ids = new Set([...SPEAKERS, ...COMMON].map((q) => q.id)), refs = [...page.matchAll(/ref: '([^']+)'/g)].map((m) => m[1]); check(refs.length >= 5 && refs.every((id) => ids.has(id)), 'every starting point uses a speaker that is on the list', refs.filter((id) => !ids.has(id))); }
+  let bad = []; for (const s of SPEAKERS) { const o = { name: s.model, cut: s.cut + 1 / 32, recess: (s.shape ? Math.max(s.frame, (s.circle || 0) + 0.3) : s.frame) + 1 / 32, deep: s.thick >= 1 / 16 && s.thick <= 3 / 8 ? s.thick : 0, circle: s.circle || 0, bolts: s.bolts || 0, depth: s.depth || 0 }, b = { w: 10, h: 10, d: 10, slope: 0, t: 0.75, drivers: [o], terminal: 0, brace: false, screws: s.circle && !s.bolts ? 'none' : 'pilot' }, f = design(b).ok ? {} : growToFit(b); if (!f || !design({ ...b, ...f }).ok || priceCart(orderLines(design({ ...b, ...f }), { material: 'mdf', thickness: '0.75' }).lines.map((l) => l.item)).errors.length) bad.push([s.id, design(b).errors]); }
   check(SPEAKERS.length > 0 && !bad.length && new Set(SPEAKERS.map((s) => s.id)).size === SPEAKERS.length, `all ${SPEAKERS.length} speakers in the menu make a box`, bad); }
 
 // How far a point is outside a panel's outline (0 inside it).
