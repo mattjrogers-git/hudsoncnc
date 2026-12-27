@@ -7,7 +7,7 @@
 // speed, so nothing cuts through by mistake: set each layer from the LightBurn material library before running.
 // The sheet outline, OFFCUT_NEW and a recut's DONE_NOCUT go on a REFERENCE layer with output off. Part labels are
 // left out (they are in the DXF and on the batch page).
-import { place } from './nest.js';
+import { place, withArcs } from './nest.js';
 
 const TOOL_T1 = 30;
 const PLACEHOLDER = { speed: 100, power: 10 };   // mm/s and %: set the real numbers from the material library
@@ -24,6 +24,30 @@ const FIXED = {
 const fmt = (n) => { const v = Number(Number(n).toFixed(4)); return Object.is(v, -0) ? '0' : String(v); };
 const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/\r?\n/g, '&#10;');
 const MM = 25.4;
+// Runs of short segments go back to true curves, like the DXF (withArcs in nest.js). LightBurn has no arcs, only bezier curves
+// between two points (B a b), shaped by the first point's c0 handle and the second's c1. Each one is at most an eighth of a circle,
+// which keeps it round to about 0.00002" on a 5" corner. Returns [{ x, y, c0, c1, curve }] in inches; curve: the way on from
+// this point is a curve.
+function curvePoints(pts, closed) {
+  const A = withArcs(pts, closed), v = [];
+  let c1 = null;   // the handle an arc leaves for the point after it
+  A.forEach(([x, y, b], i) => {
+    const p = { x, y }; if (c1) p.c1 = c1; c1 = null; v.push(p);
+    if (!b) return;
+    const [ex, ey] = A[(i + 1) % A.length], th = 4 * Math.atan(b), dx = ex - x, dy = ey - y, r = Math.hypot(dx, dy) / (2 * Math.sin(th / 2));
+    const h = (r * Math.cos(th / 2)) / Math.hypot(dx, dy), cx = (x + ex) / 2 - dy * h, cy = (y + ey) / 2 + dx * h, R = Math.abs(r);
+    const n = Math.max(1, Math.ceil(Math.abs(th) / (Math.PI / 4) - 1e-3)), d = th / n, k = (4 / 3) * Math.tan(d / 4), a0 = Math.atan2(y - cy, x - cx);
+    for (let j = 0; j < n; j++) {
+      const a = a0 + d * j, z = a + d, from = v[v.length - 1];
+      from.curve = true;
+      from.c0 = [cx + R * (Math.cos(a) - k * Math.sin(a)), cy + R * (Math.sin(a) + k * Math.cos(a))];
+      c1 = [cx + R * (Math.cos(z) + k * Math.sin(z)), cy + R * (Math.sin(z) - k * Math.cos(z))];
+      if (j < n - 1) { v.push({ x: cx + R * Math.cos(z), y: cy + R * Math.sin(z), c1 }); c1 = null; }
+    }
+  });
+  if (c1) v[0].c1 = c1;
+  return v;
+}
 
 // s: a sheet from nest.js layout (or a recut view). opts: { bed: [W, H] mm, notes: [lines] }.
 export function toLbrn2(s, { bed = [1000, 800], notes = [] } = {}) {
@@ -41,7 +65,7 @@ export function toLbrn2(s, { bed = [1000, 800], notes = [] } = {}) {
     const p = pts.slice();
     if (closed && p.length > 2 && p[0][0] === p[p.length - 1][0] && p[0][1] === p[p.length - 1][1]) p.pop();
     if (p.length < 2) return;
-    into.push({ layer: layerFor(layer), pts: p.map(([x, y]) => [x * MM, y * MM]), closed });
+    into.push({ layer: layerFor(layer), pts: curvePoints(p, closed), closed });
   };
   const rect = (x, y, w, h, layer) => path([[x, y], [x + w, y], [x + w, y + h], [x, y + h]], true, layer);
   const W = s.W, H = s.H;
@@ -80,7 +104,10 @@ export function toLbrn2(s, { bed = [1000, 800], notes = [] } = {}) {
   }
   x += `    <CutSetting type="Tool">\n        <index Value="${TOOL_T1}"/>\n        <name Value="T1"/>\n        <frame Value="0"/>\n        <priority Value="0"/>\n    </CutSetting>\n`;
   x += `    <Shape Type="Rect" CutIndex="${TOOL_T1}" Locked="1" W="${fmt(bed[0])}" H="${fmt(bed[1])}" Cr="0">\n        <XForm>1 0 0 1 ${fmt(bed[0] / 2)} ${fmt(bed[1] / 2)}</XForm>\n    </Shape>\n`;
-  const shapeXml = (it, ind) => `${ind}<Shape Type="Path" CutIndex="${it.layer}">\n${ind}    <XForm>1 0 0 1 0 0</XForm>\n${ind}    <VertList>${it.pts.map(([px, py]) => `V${fmt(px)} ${fmt(py)}c0x1c1x1`).join('')}</VertList>\n${ind}    <PrimList>${it.closed ? 'LineClosed' : it.pts.slice(1).map((_, i) => `L${i} ${i + 1}`).join('')}</PrimList>\n${ind}</Shape>\n`;
+  const handle = (n, c) => (c ? `c${n}x${fmt(c[0] * MM)}c${n}y${fmt(c[1] * MM)}` : `c${n}x1`);
+  const verts = (it) => it.pts.map((q) => `V${fmt(q.x * MM)} ${fmt(q.y * MM)}${handle(0, q.c0)}${handle(1, q.c1)}`).join('');
+  const prims = ({ pts, closed }) => (closed && !pts.some((q) => q.curve) ? 'LineClosed' : pts.slice(0, closed ? pts.length : -1).map((q, i) => `${q.curve ? 'B' : 'L'}${i} ${(i + 1) % pts.length}`).join(''));
+  const shapeXml = (it, ind) => `${ind}<Shape Type="Path" CutIndex="${it.layer}">\n${ind}    <XForm>1 0 0 1 0 0</XForm>\n${ind}    <VertList>${verts(it)}</VertList>\n${ind}    <PrimList>${prims(it)}</PrimList>\n${ind}</Shape>\n`;
   for (const it of shapes) x += shapeXml(it, '    ');
   for (const g of groups) {
     if (g.length === 1) { x += shapeXml(g[0], '    '); continue; }

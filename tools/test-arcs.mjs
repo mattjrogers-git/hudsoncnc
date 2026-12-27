@@ -1,6 +1,7 @@
-// Checks that the batch DXFs carry true arcs: curves read as short segments go back out as arcs, real corners stay corners.
+// Checks that the batch DXFs and LightBurn files carry true curves: curves read as short segments go back out as arcs, real corners stay corners.
 //   node tools/test-arcs.mjs
 import { withArcs, toDxf, itemGeometry } from '../worker/nest.js';
+import { toLbrn2 } from '../worker/lbrn2.js';
 
 let bad = 0;
 const check = (name, ok, got = '') => { if (!ok) bad++; console.log(ok ? 'ok  ' : 'FAIL', name, ok ? '' : got); };
@@ -31,6 +32,18 @@ for (const turn of [0, 1, 2, 3]) {
   const out = toDxf({ W: 48, H: 96, sheets: [{ placed: [{ x: 1, y: 1, w, h, turn, rot: turn === 1, part: { ...g, label: 'a' } }] }] }, 'test', [], 1).split('\r\n');
   let n = 0; for (let i = 0; i + 1 < out.length; i += 2) if (out[i] === '42') { n++; if (Math.abs(Math.abs(+out[i + 1]) - b) > 1e-6) n = NaN; }
   check(`uploaded plate, turned ${turn * 90}: 4 arcs in the batch DXF`, n === 4, n);
+}
+// The same plate as a LightBurn file: 8 curves (two to a corner), each point with a curve leaving has a c0 handle and each one with a
+// curve arriving a c1, and the middle of every curve is 3" from its corner's center.
+{
+  const x = toLbrn2({ W: 20, H: 20, placed: [{ x: 0, y: 0, w: g.w, h: g.h, turn: 0, part: { ...g, label: 'a' } }] });
+  const [, vl, pl] = [...x.matchAll(/<VertList>(.*?)<\/VertList>\s*<PrimList>(.*?)<\/PrimList>/g)].at(-1);
+  const V = [...vl.matchAll(/V([-\d.]+) ([-\d.]+)c0x([-\d.]+)(?:c0y([-\d.]+))?c1x([-\d.]+)(?:c1y([-\d.]+))?/g)].map((m) => m.slice(1).map((n) => (n === undefined ? NaN : +n / 25.4)));
+  const B = [...pl.matchAll(/B(\d+) (\d+)/g)].map((m) => [V[+m[1]], V[+m[2]]]);
+  const centers = [[3, 3], [7, 3], [7, 5], [3, 5]];
+  const off = B.map(([p, q]) => { const m = [0, 1].map((i) => (p[i] + 3 * p[2 + i] + 3 * q[4 + i] + q[i]) / 8); return Math.min(...centers.map((c) => Math.abs(Math.hypot(m[0] - c[0], m[1] - c[1]) - 3))); });
+  check('LightBurn file: 8 true curves on the plate', B.length === 8 && off.every((d) => d < 1e-4), JSON.stringify(off));
+  check('LightBurn file: closed all the way around', [...pl.matchAll(/[LB]\d+ \d+/g)].length === V.length && pl.endsWith(' 0'), pl);
 }
 console.log(bad ? `${bad} failed` : 'all good');
 process.exitCode = bad ? 1 : 0;
