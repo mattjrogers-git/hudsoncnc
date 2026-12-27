@@ -575,6 +575,41 @@ export function place(pt, c) {
 const ascii = (s) => String(s).replace(/[\r\n]/g, ' ').replace(/[″“”]/g, '"').replace(/[′‘’]/g, "'").replace(/[   ]/g, ' ').replace(/[·•]/g, '-').replace(/[–—]/g, '-').replace(/×/g, 'x').replace(/[^\x20-\x7e]/g, '');
 // sheet: a sheet number (from 1) for one sheet on its own at the origin, ready to import as one VCarve job;
 // leave it out for every sheet side by side. notes: lines written beside the sheet on the NOTES layer.
+// Drawings are read as short straight segments (arcPoints in drawing.js: 64 to a full circle), which leaves flats you can feel on
+// a big radius (Matt, 2026-12-27: a 5" corner). Runs that lie on one circle go into the DXF as true arcs: [x, y, bulge], the bulge
+// being for the segment that starts there. Every point of the run has to be on the arc to 0.0005", or it stays as drawn. Turns over
+// 6 degrees are left alone (real polygons).
+const ARC_FIT = { turn: Math.PI / 30, off: 5e-4, min: 3 };
+export function withArcs(pts, closed) {
+  const P = closed && pts.length > 1 ? [...pts, pts[0]] : pts, out = [];
+  const seg = (i) => Math.hypot(P[i + 1][0] - P[i][0], P[i + 1][1] - P[i][1]);
+  const turn = (i) => { const [a, b, c] = [P[i], P[i + 1], P[i + 2]], ux = b[0] - a[0], uy = b[1] - a[1], vx = c[0] - b[0], vy = c[1] - b[1]; return Math.atan2(ux * vy - uy * vx, ux * vx + uy * vy); };
+  // The bulge of the arc through points i to j, or 0 when they aren't on one.
+  const fit = (i, j) => {
+    let sum = 0; for (let k = i; k <= j - 2; k++) sum += turn(k);
+    const th = (sum * (j - i)) / (j - i - 1), [ax, ay] = P[i], [bx, by] = P[j], dx = bx - ax, dy = by - ay, ch = Math.hypot(dx, dy);
+    if (!ch || Math.abs(th) > Math.PI + 1e-3) return 0;
+    const r = ch / (2 * Math.sin(th / 2)), h = r * Math.cos(th / 2), cx = (ax + bx) / 2 - (dy / ch) * h, cy = (ay + by) / 2 + (dx / ch) * h;
+    for (let k = i + 1; k < j; k++) if (Math.abs(Math.hypot(P[k][0] - cx, P[k][1] - cy) - Math.abs(r)) > ARC_FIT.off) return 0;
+    return Math.tan(th / 4);
+  };
+  let i = 0;
+  while (i < P.length - 1) {
+    let j = i + 1, b = 0;
+    if (i + ARC_FIT.min < P.length) {
+      const t = turn(i), L = seg(i), tolL = Math.max(2e-4, L * 0.01), tolT = Math.max(1e-3, Math.abs(t) * 0.02);
+      if (Math.abs(t) > 1e-3 && Math.abs(t) <= ARC_FIT.turn) {
+        while (j + 1 < P.length && Math.abs(seg(j) - L) <= tolL && Math.abs(turn(j - 1) - t) <= tolT && Math.abs(t) * (j + 1 - i) <= Math.PI + 1e-3) j++;
+        while (j - i >= ARC_FIT.min && !(b = fit(i, j))) j--;
+      }
+    }
+    if (!b) j = i + 1;
+    out.push([...P[i], b]);
+    i = j;
+  }
+  if (!closed && P.length) out.push([...P[P.length - 1], 0]);
+  return out;
+}
 export function toDxf(lay, title, notes = [], sheet = 0) {
   const out = [];
   const e = (...kv) => { for (let i = 0; i < kv.length; i += 2) out.push(String(kv[i]), String(kv[i + 1])); };
@@ -596,7 +631,7 @@ export function toDxf(lay, title, notes = [], sheet = 0) {
   e(0, 'ENDTAB', 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES');
   const poly = (pts, closed, layer) => {
     e(0, 'POLYLINE', 8, layer, 62, layerColor(layer), 66, 1, 70, closed ? 1 : 0, 10, 0, 20, 0, 30, 0);
-    for (const [x, y] of pts) e(0, 'VERTEX', 8, layer, 10, f(x), 20, f(y), 30, 0);
+    for (const [x, y, b] of withArcs(pts, closed)) e(0, 'VERTEX', 8, layer, 10, f(x), 20, f(y), 30, 0, ...(b ? [42, b.toFixed(8)] : []));
     e(0, 'SEQEND', 8, layer);
   };
   const text = (layer, x, y, hgt, s, center = true) => center
