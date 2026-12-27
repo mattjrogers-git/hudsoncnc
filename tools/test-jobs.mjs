@@ -76,7 +76,7 @@ await go(`/admin/job/${job}/part`, { i: 1, remove: 1 }); check(get(job).lines.le
 const own = uuid(5); await add({ ref: own, name: 'Pat’s shelves', email: 'lee@example.com', person: 'Lee', way: 'pickup', items: [part(dxf(rect('PROFILE', 0, 0, 12, 30)))] });
 check(sent.length === 0, 'nobody is emailed when a job is added');
 check((await go('/admin/batch')).text.includes('emails 2 customers'), 'the download warning counts only people with an address');
-const file = await go(`/admin/batch/dxf?g=${key}&sheet=1`); check(/POCKET_0\.709in: pocket 0\.709" deep, all the way through/.test(file.text) && file.text.includes(`${o.number.slice(-4)}-1a`), 'the cut file has the job’s parts and pockets');
+const file = await go(`/admin/batch/dxf?g=${key}&sheet=1`); check(/POCKET_18mm: pocket 18 mm deep, all the way through/.test(file.text) && file.text.includes('18 mm Baltic birch plywood') && /Units: mm/.test(file.text) && !/\d"/.test(file.text) && file.text.includes(`${o.number.slice(-4)}-1a`), 'the cut file has the job’s parts and pockets');
 check(sent.map((x) => x.to).sort().join() === 'lee@example.com,pat@example.com', 'In process goes to the paid order and the job with an address', sent.map((x) => x.to));
 check(![...m.keys()].some((k) => k.startsWith(`mail/log/${job}`)), 'nothing is logged for a job with no address');
 await go(`/admin/job/${job}/part`, { i: 0, qty: 9 }); await go(`/admin/job/${job}/part`, { i: 0, remove: 1 }); check(get(job).lines[0].item.qty === 1 && get(job).status === 'new', 'a part in a downloaded cut file can’t change');

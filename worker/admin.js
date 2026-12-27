@@ -31,7 +31,7 @@ import { lastCleanup } from './cleanup.js';
 import { loadStock, saveStock, quarter } from './stock.js';
 import { usePricing } from './settings.js';
 import { labelCard, labelPost, printPage, manyBoxes, labelsOf } from './labels.js';
-import { itemGeometry, piecesIn, pocketLayer, layout, nest, fromPlan, NEST, toDxf, partSvg, layoutSvg, sheetFor, LAYERS, marginFor, spacingFor, zonesUsed, ZONES, offcutArea, recutSheet, stockCuts } from './nest.js';
+import { itemGeometry, piecesIn, pocketLayer, mmText, layout, nest, fromPlan, NEST, toDxf, partSvg, layoutSvg, sheetFor, LAYERS, marginFor, spacingFor, zonesUsed, ZONES, offcutArea, recutSheet, stockCuts } from './nest.js';
 import { toLbrn2 } from './lbrn2.js';
 import { trackLink } from './track.js';
 import { mailCustomer, mailOnStatus, mailCard, mailPost } from './customer-mail.js';
@@ -537,7 +537,7 @@ async function stockPage(env, msg = '') {
     </form>
     ${logRows ? `<h2>Recent changes</h2><table><tr><th>When</th><th>Material</th><th>Sheets</th><th>Why</th></tr>${logRows}</table>` : ''}`, 'stock');
 }
-const stockName = (k) => { const [mk, tk, five] = String(k || '').split('/'); const m = MATERIALS[mk]; return m && m.thicknesses[tk] ? `${m.thicknesses[tk].label.split(' ')[0]} ${m.short}${five ? ', 5′ × 5′' : ''}` : k; };
+const stockName = (k) => { const [mk, tk, five] = String(k || '').split('/'); const m = MATERIALS[mk]; return m && m.thicknesses[tk] ? `${sizeName(mk, tk)} ${m.short}${five ? ', 5′ × 5′' : ''}` : k; };
 async function saveStockForm(request, env) {
   const form = await request.formData();
   const st = await loadStock(env, true);
@@ -569,41 +569,41 @@ async function saveStockForm(request, env) {
   return `Saved ${n} change${n > 1 ? 's' : ''}. The quote page uses them now.`;
 }
 
-// What each layer means, written beside the sheet in the DXF.
-const inch = (n) => fmtFrac(n).replace('″', '"');
+// What each layer means, written beside the sheet in the DXF. In mm, like the DXF (Matt, 2026-12-27).
+const sz = (v) => mmText(v, 1);
 function batchNotes(it, lay, sh, only = 0) {
   const sheets = only ? [lay.sheets[only - 1]] : lay.sheets;
-  const mat = MATERIALS[it.material], th = mat.thicknesses[it.thickness], t = Math.round(actualThickness(it.material, it.thickness) * 1000) / 1000;
+  const mat = MATERIALS[it.material], th = mat.thicknesses[it.thickness], thick = actualThickness(it.material, it.thickness), t = `${mmText(thick)} mm`;
   const layers = new Set();
   for (const s of sheets) for (const c of s.placed) for (const k of c.part.contours) layers.add(k.layer);
   const tabbed = [...new Set(sheets.flatMap((s) => s.placed.filter((c) => c.part.tabs).map((c) => c.part.label)))];
   const n = [
-    `${th.label} ${mat.name}, ${t}" thick${th.measured ? ' (measured)' : ''}. Units: inches.`,
-    ...(sh.laser ? laserSheetNote(lay, only ? sheets[0] : null) : only && sheets[0].offcut ? [`Offcut ${sheets[0].offcut}: ${sheets[0].W}" (X) x ${sheets[0].H}" (Y). Origin 0,0 at its bottom left corner. Parts start at its upper left corner.`] : [`Sheet ${lay.W}" (X) x ${lay.H}" (Y). Origin 0,0 at the bottom left corner of the sheet.`]),
-    sh.laser ? `Laser: drawn true size. Set kerf offset (about ${LASER.kerf.split(' ')[0].replace('″', '"')}) in the laser software.`
-      : `Router: ${fmtBit(sh.plan.bit).replace('\u00a0', ' ').replace('″', '"')} bit, ${sh.plan.passes} pass${sh.plan.passes === 1 ? "" : "es"} through. Parts ${sh.spacing}" (${Math.round(sh.spacing * 25.4)} mm) apart${lay.shapes ? ', fitted together by shape' : ` (${inch(SHOP.tabExtra)} around tabbed parts)`}.`,
+    `${sizeLabel(it.material, it.thickness)} ${mat.name}, ${t} thick${th.measured ? ' (measured)' : ''}. Units: mm.`,
+    ...(sh.laser ? laserSheetNote(lay, only ? sheets[0] : null) : only && sheets[0].offcut ? [`Offcut ${sheets[0].offcut}: ${sz(sheets[0].W)} (X) x ${sz(sheets[0].H)} mm (Y). Origin 0,0 at its bottom left corner. Parts start at its upper left corner.`] : [`Sheet ${sz(lay.W)} (X) x ${sz(lay.H)} mm (Y). Origin 0,0 at the bottom left corner of the sheet.`]),
+    sh.laser ? `Laser: drawn true size. Set kerf offset (about ${/\(([^)]*)\)/.exec(LASER.kerf)[1]}) in the laser software.`
+      : `Router: ${fmtBit(sh.plan.bit).replace('\u00a0', ' ').replace('″', '"')} bit, ${sh.plan.passes} pass${sh.plan.passes === 1 ? "" : "es"} through. Parts ${sz(sh.spacing)} mm apart${lay.shapes ? ', fitted together by shape' : ` (${sz(SHOP.tabExtra)} mm around tabbed parts)`}.`,
     '',
-    `CUT_OUTSIDE: cut through ${t}", outside the line.${tabbed.length ? ` Add tabs to ${tabbed.join(', ')} (under ${SHOP.tabsUnder}").` : ''}`,
+    `CUT_OUTSIDE: cut through ${t}, outside the line.${tabbed.length ? ` Add tabs to ${tabbed.join(', ')} (under ${sz(SHOP.tabsUnder)} mm).` : ''}`,
   ];
-  if (layers.has('CUT_INSIDE')) n.push(`CUT_INSIDE: cut through ${t}", inside the line (holes and cutouts).`);
-  for (const l of [...layers].filter((x) => x.startsWith('POCKET_')).sort()) n.push(`${l}: pocket ${l.slice(7).replace('-', '/').replace('_', ' ').replace('in', '"')} deep${l === pocketLayer(t) ? ', all the way through' : ''}.`);
-  for (const l of [...layers].filter((x) => x.startsWith('VCARVE_')).sort()) n.push(`${l}: V-carve, no deeper than ${l.slice(11).replace('-', '/').replace('_', ' ').replace('in', '"')}.`);
-  for (const a of [...layers].filter((x) => x.startsWith('BEVEL_')).map((x) => +x.slice(6)).sort()) if (bevelClear(`b${a}`)) n.push(`BEVEL_${a}: ${2 * a} degree edge cutting bit, ${t}" deep, after the ${bevelClear(`b${a}`)}" strip beside the line is pocketed all the way through (${pocketLayer(t)}). The line is the edge of the bottom face; the slope runs up into the part.`);
-    else n.push(`BEVEL_${a}: ${2 * a} degree V bit, tip on the line, ${t}" deep. The line is the edge of the bottom face; the slope runs up into the part.`);
+  if (layers.has('CUT_INSIDE')) n.push(`CUT_INSIDE: cut through ${t}, inside the line (holes and cutouts).`);
+  for (const l of [...layers].filter((x) => x.startsWith('POCKET_')).sort()) n.push(`${l}: pocket ${l.slice(7).replace('mm', ' mm')} deep${l === pocketLayer(thick) ? ', all the way through' : ''}.`);
+  for (const l of [...layers].filter((x) => x.startsWith('VCARVE_')).sort()) n.push(`${l}: V-carve, no deeper than ${l.slice(11).replace('mm', ' mm')}.`);
+  for (const a of [...layers].filter((x) => x.startsWith('BEVEL_')).map((x) => +x.slice(6)).sort()) if (bevelClear(`b${a}`)) n.push(`BEVEL_${a}: ${2 * a} degree edge cutting bit, ${t} deep, after the ${sz(bevelClear(`b${a}`))} mm strip beside the line is pocketed all the way through (${pocketLayer(thick)}). The line is the edge of the bottom face; the slope runs up into the part.`);
+    else n.push(`BEVEL_${a}: ${2 * a} degree V bit, tip on the line, ${t} deep. The line is the edge of the bottom face; the slope runs up into the part.`);
   if (layers.has('ENGRAVE')) n.push(sh.laser ? 'ENGRAVE: score on the line.' : 'ENGRAVE: engrave on the line, shallow.');
   const second = [...new Set(sheets.flatMap((s) => s.placed.filter((c) => c.part.second).map((c) => `${c.part.label} (${fmtBit(c.part.second).replace('″', '"')}${c.part.tight ? ', customer asked for tight corners' : ''})`)))];
   if (!sh.laser) n.push(`Inside corners: the ${fmtBit(sh.plan.bit).replace('″', '"')} bit's own radius unless listed below.`);
-  if (second.length) n.push(`Second, smaller bit for holes narrower than the main bit, or tight corners: ${second.join(', ')}. Tightest corner: 1/16" radius.`);
+  if (second.length) n.push(`Second, smaller bit for holes narrower than the main bit, or tight corners: ${second.join(', ')}. Tightest corner: 1.6 mm radius.`);
   const grain = [...new Set(sheets.flatMap((s) => s.placed.filter((c) => c.part.grain).map((c) => c.part.label)))];
   const across = sheets.map((s, i) => (s.grainX ? (only || i + 1) : 0)).filter(Boolean);
-  if (grain.length) n.push(`Grain runs along ${across.length === sheets.length ? 'X' : `Y${across.length ? ` (along X on sheet ${across.join(', ')})` : ''}`}. Kept lengthwise with the grain (${!lay.shapes || mat.grain ? 'over 2:1' : 'over 12" long and 2.5:1'}): ${grain.join(', ')}.`);
+  if (grain.length) n.push(`Grain runs along ${across.length === sheets.length ? 'X' : `Y${across.length ? ` (along X on sheet ${across.join(', ')})` : ''}`}. Kept lengthwise with the grain (${!lay.shapes || mat.grain ? 'over 2:1' : 'over 305 mm long and 2.5:1'}): ${grain.join(', ')}.`);
   if (sheets.some((s) => s.placed.some((c) => c.part.line && c.part.line !== c.part.label))) n.push('Labels ending in a letter (1A2F-1a) are the separate parts of one drawing. Parts with the same label are the same.');
   if (!sh.laser) n.push(`Vacuum: ${(only ? [only] : lay.sheets.map((_, i) => i + 1)).map((k) => `sheet ${k} uses zones 1-${zonesUsed(lay.sheets[k - 1])}`).join(', ')} (of ${ZONES.count}, zone 1 at the origin).`);
-  if (sheets.some((s) => s.offcut)) n.push(`Offcuts used first: ${sheets.filter((s) => s.offcut).map((s) => `${s.offcut} (${n2(s.W)}" x ${n2(s.H)}")`).join(', ')}. Their outline is on SHEET_OFFCUT_<id>.`);
+  if (sheets.some((s) => s.offcut)) n.push(`Offcuts used first: ${sheets.filter((s) => s.offcut).map((s) => `${s.offcut} (${sz(s.W)} x ${sz(s.H)} mm)`).join(', ')}. Their outline is on SHEET_OFFCUT_<id>.`);
   const nb = sheets.flatMap((s) => s.blanks || []);
-  if (nb.length) n.push(`CUT_BLANK: ${nb.length} square blank${nb.length > 1 ? 's' : ''} from the waste (${[...new Set(nb.map((b) => b.size))].map((z) => `${nb.filter((b) => b.size === z).length} x ${z}"`).join(', ')}). Cut through, outside the line, after the parts${sh.laser ? '' : `; tabs on blanks under ${SHOP.tabsUnder}"`}. They go into Offcuts.`);
+  if (nb.length) n.push(`CUT_BLANK: ${nb.length} square blank${nb.length > 1 ? 's' : ''} from the waste (${[...new Set(nb.map((b) => b.size))].map((z) => `${nb.filter((b) => b.size === z).length} x ${sz(z)} mm`).join(', ')}). Cut through, outside the line, after the parts${sh.laser ? '' : `; tabs on blanks under ${sz(SHOP.tabsUnder)} mm`}. They go into Offcuts.`);
   if (sheets.some((s) => s.trims && s.trims.length)) n.push(`TRIM: square-off cuts, cut last, on the line, ${sh.laser ? 'all the way through' : 'down to the onion skin'}. OFFCUT_NEW: the pieces to keep. Print their labels after Mark all cut.`);
-  if (sheets.some((s) => s.remnant)) n.push(`No square-off cuts on ${only ? 'this sheet' : `sheet ${sheets.map((s, i) => (s.remnant ? i + 1 : 0)).filter(Boolean).join(', ')}`}: more than ${KEEP_WHOLE.area / 144} sq ft is left with a section at least ${KEEP_WHOLE.side}" wide, so the rest of the sheet goes back whole. OFFCUT_NEW is its shape; it is stored turned so the bulk of it starts at 0,0.${sheets.some((s) => s.remnant && s.remnant.trims.length) ? ' A short TRIM line cuts off the narrow strip beside the parts, so the rest keeps a real corner at 0,0.' : ''} Print its label after Mark all cut.`);
+  if (sheets.some((s) => s.remnant)) n.push(`No square-off cuts on ${only ? 'this sheet' : `sheet ${sheets.map((s, i) => (s.remnant ? i + 1 : 0)).filter(Boolean).join(', ')}`}: more than ${(KEEP_WHOLE.area * 0.00064516).toFixed(2)} sq m is left with a section at least ${sz(KEEP_WHOLE.side)} mm wide, so the rest of the sheet goes back whole. OFFCUT_NEW is its shape; it is stored turned so the bulk of it starts at 0,0.${sheets.some((s) => s.remnant && s.remnant.trims.length) ? ' A short TRIM line cuts off the narrow strip beside the parts, so the rest keeps a real corner at 0,0.' : ''} Print its label after Mark all cut.`);
   n.push('LABELS, SHEET, OFFCUT_NEW, and NOTES: for reference only. Do not cut.');
   return n;
 }
@@ -612,9 +612,9 @@ const frac8 = (v) => fmtFrac(Math.floor(v * 8 + 1e-6) / 8).replace(' ', '\u00a0'
 // The sheet line of a laser DXF: where its sheet came from and where 0,0 is.
 function laserSheetNote(lay, s) {
   const where = 'Origin 0,0 at the front left corner of the laser bed (1000 x 800 mm), as in LightBurn.';
-  if (!s) return [`Laser sheets ${mm(lay.W)} x ${mm(lay.H)} mm (${n2(lay.W)}" x ${n2(lay.H)}") or smaller, cut down on the CNC first. ${where}`];
-  if (s.offcut) return [`Offcut ${s.offcut}: ${n2(s.W)}" (X) x ${n2(s.H)}" (Y) on the laser${s.fit && s.fit.cut ? ', cut down on the CNC from its 0,0 corner first' : ''}${s.fit && s.fit.turned ? ', turned a quarter turn clockwise' : ''}. Parts start at its upper (back) left corner. ${where}`];
-  return [`Laser sheet ${mm(s.W)} x ${mm(s.H)} mm (${n2(s.W)}" x ${n2(s.H)}")${s.from ? `, blank ${s.from.blank} cut from full sheet ${s.from.sheet}` : ''}. ${where}`];
+  if (!s) return [`Laser sheets ${mm(lay.W)} x ${mm(lay.H)} mm or smaller, cut down on the CNC first. ${where}`];
+  if (s.offcut) return [`Offcut ${s.offcut}: ${sz(s.W)} (X) x ${sz(s.H)} mm (Y) on the laser${s.fit && s.fit.cut ? ', cut down on the CNC from its 0,0 corner first' : ''}${s.fit && s.fit.turned ? ', turned a quarter turn clockwise' : ''}. Parts start at its upper (back) left corner. ${where}`];
+  return [`Laser sheet ${mm(s.W)} x ${mm(s.H)} mm${s.from ? `, blank ${s.from.blank} cut from full sheet ${s.from.sheet}` : ''}. ${where}`];
 }
 // For a laser group: what to cut down on the CNC before lasering (Matt, 2026-12-14: his 1000 x 800 mm file cuts any
 // sheet or offcut down from its 0,0 corner).
@@ -634,9 +634,21 @@ function cutDownList(lay, sh) {
   });
   return items.length ? `<div class="cutdown"><b>Cut down on the CNC first</b> (your 1000 × 800 mm file):<ul>${items.sort((a, b) => a[0] - b[0]).map((x) => x[1]).join('')}</ul></div>` : '';
 }
+// Baltic birch goes by its nominal size in mm in the shop (Matt, 2026-12-27): 9 mm, not 3/8″. His 1/4″ stays 6.35 mm, so it isn't mixed up with
+// the 6 mm sheets. The price page still shows customers both. '' for other materials, which keep their names.
+const BIRCH_MM = [3, 6, 6.35, 9, 12, 15, 18, 21, 24, 30];
+const birchMm = (mk, tk) => {
+  if (!/^baltic-birch/.test(mk)) return '';
+  const v = parseFloat(tk) * 25.4, near = BIRCH_MM.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a));
+  return `${Math.abs(near - v) <= 0.6 ? near : +v.toFixed(1)}`;
+};
+const sizeName = (mk, tk) => { const n = birchMm(mk, tk); return n ? `${n} mm` : MATERIALS[mk].thicknesses[tk].label.split(' ')[0]; };
+const sizeLabel = (mk, tk) => { const n = birchMm(mk, tk); return n ? `${n} mm` : MATERIALS[mk].thicknesses[tk].label; };
+// The thickness in a cut file's name.
+const fileMm = (it) => `${birchMm(it.material, it.thickness) || sz(actualThickness(it.material, it.thickness))}mm`;
 function groupTitle(it) {
-  const mat = MATERIALS[it.material], th = mat.thicknesses[it.thickness];
-  return `${th.label.split(' ')[0]} ${mat.name}${(it.process || 'router') === 'laser' ? ' · laser' : ' · router'}${it.wide ? ' · 5′ × 5′ sheets' : ''}`;
+  const mat = MATERIALS[it.material];
+  return `${sizeName(it.material, it.thickness)} ${mat.name}${(it.process || 'router') === 'laser' ? ' · laser' : ' · router'}${it.wide ? ' · 5′ × 5′ sheets' : ''}`;
 }
 const inchD = (n) => `${+n.toFixed(3)}″`;
 function sheetSummary(lay, laser) {
@@ -673,7 +685,7 @@ async function batchPage(env, msg = '') {
   const signs = await signList(env);
   const inv = await loadInventory(env);
   const legend = `<div class="legend card"><b>Layers in each DXF:</b><br><span><i style="border-color:#c0392b"></i>CUT_OUTSIDE (red)</span><span><i style="border-color:#8e44ad"></i>CUT_INSIDE (magenta)</span><span><i style="border-color:#27ae60"></i>POCKET_… one layer per depth (green)</span><span><i style="border-color:#1d4fd0;border-top-style:dashed"></i>ENGRAVE (blue)</span><span><i style="border-color:#00a5b8"></i>VCARVE_MAX_… (cyan)</span><span><i style="border-color:#d47c17"></i>CUT_BLANK square blanks from the waste (orange)</span><span><i style="border-color:#d4a017;border-top-style:dashed"></i>TRIM square-off cuts (yellow, cut last, to the onion skin; all the way through on the laser)</span><span><i style="border-color:#9aa1a6"></i>SHEET or SHEET_OFFCUT_&lt;id&gt;, OFFCUT_NEW, LABELS, and NOTES (gray, don't cut)</span><span><i style="border-color:#b5bbc0"></i>DONE_NOCUT, in recut files: what was already cut (don't cut)</span>
-    <p class="muted" style="margin:8px 0 0">Each sheet is its own DXF, in inches, with 0,0 at the sheet's bottom left corner. Parts fill a full sheet from the bottom up, so a small batch only needs the vacuum zones nearest the origin. On an offcut they start at its upper left corner and fill down, and what's left is at the bottom. Notes beside the sheet give each layer's depth, the bit, and which parts need tabs. Router and laser groups use matching offcuts first (fewest left over), then full sheets, and each sheet ends with square-off cuts that leave pieces worth keeping, or, when more than ${KEEP_WHOLE.area / 144} sq ft is left with a section at least ${KEEP_WHOLE.side}″ wide, goes back whole as one shaped offcut, stored turned so the bulk of it starts at 0,0. Blanks are cut only from sheets too small to keep whole. Labels like 1A2F-1 are the last four of the order number and the part number; a drawing with several parts in it is nested part by part, 1A2F-1a, 1b and so on. Parts are fitted together by shape, ${Math.round(sheetFor('baltic-birch', '0.709', 'router').spacing * 25.4)} mm apart with an 8 mm bit. Plywood parts longer than 12″ and over 2.5 times as long as wide run with the grain. Downloading a DXF or LightBurn file locks that group's layout and emails its customers that their order is in process (once per order), so parts paid for or added after that wait for the next batch. <b>Mark all cut</b> first asks if anything needs recutting: tap the bad parts and it makes a recut file that nests them into what's left of the sheet, right where it sits. Then it uses up the offcuts and adds the new ones to <a href="/admin/offcuts">Offcuts</a>.</p>
+    <p class="muted" style="margin:8px 0 0">Each sheet is its own DXF, in millimeters (set the VCarve job to mm), with 0,0 at the sheet's bottom left corner. Parts fill a full sheet from the bottom up, so a small batch only needs the vacuum zones nearest the origin. On an offcut they start at its upper left corner and fill down, and what's left is at the bottom. Notes beside the sheet give each layer's depth, the bit, and which parts need tabs. Router and laser groups use matching offcuts first (fewest left over), then full sheets, and each sheet ends with square-off cuts that leave pieces worth keeping, or, when more than ${KEEP_WHOLE.area / 144} sq ft is left with a section at least ${KEEP_WHOLE.side}″ wide, goes back whole as one shaped offcut, stored turned so the bulk of it starts at 0,0. Blanks are cut only from sheets too small to keep whole. Labels like 1A2F-1 are the last four of the order number and the part number; a drawing with several parts in it is nested part by part, 1A2F-1a, 1b and so on. Parts are fitted together by shape, ${Math.round(sheetFor('baltic-birch', '0.709', 'router').spacing * 25.4)} mm apart with an 8 mm bit. Plywood parts longer than 12″ and over 2.5 times as long as wide run with the grain. Downloading a DXF or LightBurn file locks that group's layout and emails its customers that their order is in process (once per order), so parts paid for or added after that wait for the next batch. <b>Mark all cut</b> first asks if anything needs recutting: tap the bad parts and it makes a recut file that nests them into what's left of the sheet, right where it sits. Then it uses up the offcuts and adds the new ones to <a href="/admin/offcuts">Offcuts</a>.</p>
     <p class="muted" style="margin:8px 0 0"><b>Laser groups</b> nest on 1000 × 800 mm sheets, 5 mm in from the edges, with 0,0 at the front left of the bed. Offcuts go first: one that fits goes on as it is, and a bigger one is cut down on the CNC from its 0,0 corner. Then blanks are cut from full sheets, one at a time from the corner. What's left of each piece goes back as an offcut. Each laser sheet also comes as a <b>LightBurn file</b> (mm, bed outline on T1). Its cut settings are low-power placeholders: set each layer from your material library before you run it.</p></div>`;
   const blocks = await Promise.all(groups.map(async (g) => {
     const { lay, missing, sh, rounds, parts } = await groupLayout(env, g, inv);
@@ -737,7 +749,7 @@ async function batchDxf(env, key, sheet, site) {
   await ensureLock(env, g, inv, site);
   const { lay, sh } = await groupLayout(env, g, inv);
   const n = Math.max(0, Math.min(lay.sheets.length, parseInt(sheet, 10) || 0));
-  const it = g.item, name = `batch-${new Date().toISOString().slice(0, 10)}-${it.material}-${it.thickness}in-${it.process || 'router'}${n ? `-sheet${n}of${lay.sheets.length}` : '-all'}.dxf`;
+  const it = g.item, name = `batch-${new Date().toISOString().slice(0, 10)}-${it.material}-${fileMm(it)}-${it.process || 'router'}${n ? `-sheet${n}of${lay.sheets.length}` : '-all'}.dxf`;
   // The sheets as first cut: recuts change what's left of a sheet, not the first cut file.
   const first = g.lock.recuts.length ? (await groupLayout(env, { ...g, lock: { ...g.lock, recuts: [] } }, inv)).lay : lay;
   return new Response(toDxf(first, groupTitle(it), batchNotes(it, first, sh, n), n), { headers: { 'content-type': 'application/dxf', 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'no-store' } });
@@ -750,7 +762,7 @@ async function recutDxf(env, key, round) {
   const it = g.item, n = rounds.indexOf(r) + 1, v = r.view, vlay = { W: sh.W, H: sh.H, spacing: sh.spacing, sheets: [v], zones: !sh.laser, warnings: [], shapes: !!g.lock.plan };
   const notes = [`RECUT ${n} (${WHY[r.reason] || r.reason}): put what's left of sheet ${r.sheet + 1} back exactly where it was cut, 0,0 at the same corner.`, 'DONE_NOCUT: what was already cut, for reference only. Do not cut it.', '',
     ...batchNotes(it, vlay, sh, 1).map((l) => (l.startsWith('Vacuum:') ? `Vacuum: the same zones as the first cut, 1-${zonesUsed({ placed: [...v.done, ...v.placed] })} (of ${ZONES.count}, zone 1 at the origin).` : l))];
-  const name = `recut-${new Date().toISOString().slice(0, 10)}-${it.material}-${it.thickness}in-${it.process || 'router'}-sheet${r.sheet + 1}-recut${n}.dxf`;
+  const name = `recut-${new Date().toISOString().slice(0, 10)}-${it.material}-${fileMm(it)}-${it.process || 'router'}-sheet${r.sheet + 1}-recut${n}.dxf`;
   return new Response(toDxf(vlay, groupTitle(it), notes, 1), { headers: { 'content-type': 'application/dxf', 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'no-store' } });
 }
 // A laser sheet (sheet=N, as first cut) or recut (round=N) as a LightBurn project. Downloading it locks the group, like a DXF.
@@ -759,7 +771,7 @@ async function batchLbrn2(env, key, sheet, round, site) {
   if (!g || (g.item.process || 'router') !== 'laser') return html(shell('Not found', '<div class="card">That laser group has nothing left to cut. <a href="/admin/batch">Back to the weekly batch</a></div>', 'batch'), 404);
   const inv = await loadInventory(env);
   await ensureLock(env, g, inv, site);
-  const it = g.item, day = new Date().toISOString().slice(0, 10), base = `${it.material}-${it.thickness}in-laser`, mat = MATERIALS[it.material], th = mat.thicknesses[it.thickness];
+  const it = g.item, day = new Date().toISOString().slice(0, 10), base = `${it.material}-${fileMm(it)}-laser`, mat = MATERIALS[it.material], th = mat.thicknesses[it.thickness];
   let s, name, head;
   if (round) {
     const { sh, rounds } = await groupLayout(env, g, inv), r = rounds[(parseInt(round, 10) || 0) - 1];
@@ -775,7 +787,7 @@ async function batchLbrn2(env, key, sheet, round, site) {
     head = [`Sheet ${n} of ${lay.sheets.length}.`, ...laserSheetNote(lay, s)];
   }
   const labels = [...new Set([...s.placed].map((c) => c.part.label))].join(', ');
-  const notes = [`${th.label} ${mat.name}, laser. Weekly batch ${day}.`, ...head, `Parts: ${labels}. Labels are in the DXF and on the batch page.`];
+  const notes = [`${sizeLabel(it.material, it.thickness)} ${mat.name}, laser. Weekly batch ${day}.`, ...head, `Parts: ${labels}. Labels are in the DXF and on the batch page.`];
   return new Response(toLbrn2(s, { bed: LASER.bedMm, notes }), { headers: { 'content-type': 'application/octet-stream', 'content-disposition': `attachment; filename="${name}"`, 'cache-control': 'no-store' } });
 }
 // "Anything to recut?": the group's sheets as cut (and any recuts so far), each part tappable; or type labels.
@@ -930,7 +942,7 @@ const matOptions = (sel = '') => Object.entries(MATERIALS).flatMap(([mk, m]) => 
   const v = `${mk}~${tk}`;
   return `<option value="${esc(v)}"${v === sel ? ' selected' : ''}>${esc(m.name)}, ${esc(t.label)}</option>`;
 })).join('');
-const matLabel = (o) => { const m = MATERIALS[o.material], t = m && m.thicknesses[o.thickness]; return m ? `${m.name}, ${t ? t.label : o.thickness}` : `${o.material} ${o.thickness}`; };
+const matLabel = (o) => { const m = MATERIALS[o.material], t = m && m.thicknesses[o.thickness]; return m ? `${m.name}, ${t ? sizeLabel(o.material, o.thickness) : o.thickness}` : `${o.material} ${o.thickness}`; };
 async function offcutsPage(env, url, msg = '') {
   const inv = await loadInventory(env), all = url.searchParams.has('all');
   const added = new Set((url.searchParams.get('added') || '').split(',').filter(Boolean));
@@ -996,7 +1008,7 @@ async function offcutDxf(env, id) {
   const o = (await loadInventory(env)).offcuts.find((x) => x.id === id);
   if (!o) return new Response('Not found', { status: 404 });
   const sheet = { W: o.xIn, H: o.yIn, offcut: o.id, outline: o.outline, placed: [] };
-  const notes = [`Offcut ${o.id}: ${matLabel(o)}.`, `${o.xIn}" (X) x ${o.yIn}" (Y), ${(offcutArea(o) / 144).toFixed(1)} sq ft. Units: inches. Origin 0,0 at its bottom left corner.`, `Outline on SHEET_OFFCUT_${o.id}. Do not cut.`];
+  const notes = [`Offcut ${o.id}: ${matLabel(o)}.`, `${sz(o.xIn)} (X) x ${sz(o.yIn)} mm (Y), ${(offcutArea(o) * 0.00064516).toFixed(2)} sq m. Units: mm. Origin 0,0 at its bottom left corner.`, `Outline on SHEET_OFFCUT_${o.id}. Do not cut.`];
   return new Response(toDxf({ sheets: [sheet], W: o.xIn, H: o.yIn }, `Offcut ${o.id}`, notes, 1), { headers: { 'content-type': 'application/dxf', 'content-disposition': `attachment; filename="offcut-${o.id}.dxf"`, 'cache-control': 'no-store' } });
 }
 // "Add several pieces": one line each, "W x L" or "W x L minus w x l" (the rest of a sheet after one corner part), ", note".

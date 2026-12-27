@@ -8,7 +8,7 @@ import { check as checkRow, parseCsv, common, makerBoxes } from './build-speaker
 import { priceCart, normalize, actualThickness, bevelOf, describe, priceItem, BEVEL } from '../shop/pricing.js';
 import { parseDrawing, measure, splitParts, withCarve, readMark } from '../shop/drawing.js';
 import { preflight, checkShapes, UPLOAD_LIMITS } from '../worker/drawing-guard.js';
-import { itemGeometry, sheetFor, spacingFor, marginFor, nest, toDxf } from '../worker/nest.js';
+import { itemGeometry, sheetFor, spacingFor, marginFor, nest, toDxf, pocketLayer } from '../worker/nest.js';
 let bad = 0, r = 11;
 const check = (ok, what, more) => { if (!ok) bad++; if (!ok || !/^#/.test(what)) console.log(ok ? 'ok  ' : 'FAIL', what, ok ? '' : JSON.stringify(more)); };
 const rnd = () => (r = (r * 48271) % 2147483647) / 2147483647, u = (a, b) => a + (b - a) * rnd(), eighth = (n) => Math.round(n * 8) / 8;
@@ -102,7 +102,7 @@ check(made === N, `${made} random boxes read, priced, and priced again by the se
   const { l } = cut(10, 'mdf', '0.75'), get = async () => l.text, geo = [], sh = sheetFor('mdf', '0.75', 'router'); let i = 0;
   for (const q of l.lines) geo.push({ q, g: await itemGeometry({ ...q.item, fileId: 'x' }, get) });
   const strips = geo.flatMap(({ q, g }) => g.contours.filter((c) => c.clear).map((c) => ({ q, g, c }))), box = (p, a) => Math.max(...p.map((x) => x[a])) - Math.min(...p.map((x) => x[a]));
-  check(strips.length === 3 && strips.every(({ c, g, q }) => c.layer === 'POCKET_3-4in' && Math.abs(Math.min(box(c.pts, 0), box(c.pts, 1)) - 1) < 1e-6 && Math.abs(Math.max(box(c.pts, 0), box(c.pts, 1)) - (q.item.width + 1)) < 0.02 && Math.abs(g.h - q.item.height - 1) < 0.02 && Math.abs(g.own.w - q.item.width) < 0.02), 'three strips, 1" wide and 1/2" past each end, outside the parts', strips.map(({ g, q, c }) => [g.w, g.h, q.item.width, q.item.height, c.layer]));
+  check(strips.length === 3 && strips.every(({ c, g, q }) => c.layer === pocketLayer(0.75) && Math.abs(Math.min(box(c.pts, 0), box(c.pts, 1)) - 1) < 1e-6 && Math.abs(Math.max(box(c.pts, 0), box(c.pts, 1)) - (q.item.width + 1)) < 0.02 && Math.abs(g.h - q.item.height - 1) < 0.02 && Math.abs(g.own.w - q.item.width) < 0.02), 'three strips, 1" wide and 1/2" past each end, outside the parts', strips.map(({ g, q, c }) => [g.w, g.h, q.item.width, q.item.height, c.layer]));
   const parts = geo.map(({ g }) => ({ label: `S${++i}`, w: g.w, h: g.h, contours: g.contours, qty: 2 })), lay = nest(parts, sh.W, sh.H, spacingFor(sh, parts, 'mdf', '0.75'), 0.5, { effort: 2e7 });
   check(lay.sheets.reduce((t, s) => t + s.placed.length, 0) === 2 * parts.length, 'two cabinets with strips are laid out'); if (process.env.DXF) writeFileSync(process.env.DXF, toDxf(lay, 'test'));
   check(normalize({ ...l.lines[0].item, ops: ['b10'], groups: [{ closed: false, n: 1, len: 47 }], width: 47, height: 60 }).errors.some((x) => x.includes('45.5')) && !normalize({ ...l.lines[0].item, ops: ['b15'], groups: [{ closed: false, n: 1, len: 47 }], width: 47, height: 60 }).errors.length, 'a part too big for its strip is quoted'); }

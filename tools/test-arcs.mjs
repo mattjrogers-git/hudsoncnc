@@ -32,6 +32,10 @@ for (const turn of [0, 1, 2, 3]) {
   const out = toDxf({ W: 48, H: 96, sheets: [{ placed: [{ x: 1, y: 1, w, h, turn, rot: turn === 1, part: { ...g, label: 'a' } }] }] }, 'test', [], 1).split('\r\n');
   let n = 0; for (let i = 0; i + 1 < out.length; i += 2) if (out[i] === '42') { n++; if (Math.abs(Math.abs(+out[i + 1]) - b) > 1e-6) n = NaN; }
   check(`uploaded plate, turned ${turn * 90}: 4 arcs in the batch DXF`, n === 4, n);
+  // In mm: the units say so, the sheet is 1219.2 x 2438.4, and the 10 x 8 plate is 254 x 203.2 with its corner at 25.4, 25.4.
+  const val = (k) => out[out.indexOf(k) + 2], box = (layer) => { const xs = [], ys = []; for (let i = 0; i + 1 < out.length; i += 2) if (out[i + 1] === 'VERTEX' && out[i + 3] === layer) { xs.push(+out[i + 5]); ys.push(+out[i + 7]); } return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)]; };
+  const near = (a, w2) => a.every((v, i) => Math.abs(v - w2[i]) < 0.001), sheet = [...new Set(out.filter((l) => /^SHEET/.test(l)))][0];
+  check(`uploaded plate, turned ${turn * 90}: in mm`, val('$INSUNITS') === '4' && near(box(sheet), [0, 0, 1219.2, 2438.4]) && near(box('CUT_OUTSIDE'), [25.4, 25.4, 25.4 + w * 25.4, 25.4 + h * 25.4]), `${val('$INSUNITS')} ${box(sheet)} ${box('CUT_OUTSIDE')}`);
 }
 // The same plate as a LightBurn file: 8 curves (two to a corner), each point with a curve leaving has a c0 handle and each one with a
 // curve arriving a c1, and the middle of every curve is 3" from its corner's center.

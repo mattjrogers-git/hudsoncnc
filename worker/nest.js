@@ -2,7 +2,7 @@
 // pockets by depth, engraving), every copy laid out on sheets, and written as one DXF per material.
 // VCarve and LightBurn both read the layers and colors, so toolpaths can be set per layer.
 import { parseDrawing, measureItem, splitParts } from '../shop/drawing.js';
-import { MATERIALS, vDepth, bevelOf, BEVEL, actualThickness, HOLE_LAYOUTS, routerPlan, fmtFrac, holeSpots, shapePoints, LASER } from '../shop/pricing.js';
+import { MATERIALS, vDepth, bevelOf, BEVEL, actualThickness, HOLE_LAYOUTS, routerPlan, holeSpots, shapePoints, LASER } from '../shop/pricing.js';
 import { Table } from './pack.js';
 import { shapeGrid, gridPiece, orientPiece, cornerGone, laserFit, pieceOf } from './offcuts.js';
 
@@ -12,7 +12,13 @@ import { shapeGrid, gridPiece, orientPiece, cornerGone, laserFit, pieceOf } from
 // SHEET_OFFCUT_<id>: replaces SHEET when the sheet is an inventory offcut. The Job to G-code page relies on these names.
 export const LAYERS = { CUT_OUTSIDE: 1, CUT_INSIDE: 6, ENGRAVE: 5, VCARVE: 4, TRIM: 2, CUT_BLANK: 30, OFFCUT_NEW: 8, SHEET: 8, LABELS: 8, NOTES: 8, DONE_NOCUT: 9 };
 // A depth that isn't a common fraction (6 mm = 0.236″) keeps three decimals, so the layer name gives the depth to cut.
-export const pocketLayer = (d) => `POCKET_${(/\.\d/.test(fmtFrac(d)) ? `${Math.round(d * 1000) / 1000}″` : fmtFrac(d)).replace('″', 'in').replace(/[ /]/g, (c) => (c === '/' ? '-' : '_'))}`;
+// The cut files are in mm (Matt, 2026-12-27); everything here is worked out in inches and turned to mm as a file is written.
+export const MM = 25.4;
+export const mmText = (inches, places = 2) => {   // 0.709 is 18 mm, not 18.01: a hair off a tenth of a mm is that tenth
+  const v = inches * MM, tenth = Math.round(v * 10) / 10;
+  return `${Math.abs(v - tenth) < 0.015 ? tenth : +v.toFixed(places)}`;
+};
+export const pocketLayer = (d) => `POCKET_${mmText(d)}mm`;
 const layerColor = (name) => LAYERS[name] || (name.startsWith('POCKET') ? 3 : name.startsWith('VCARVE') ? 4 : name.startsWith('BEVEL') ? 40 : name.startsWith('SHEET') ? 8 : 7);
 export const sheetLayer = (s) => (s.offcut ? `SHEET_OFFCUT_${s.offcut}` : 'SHEET');
 const fmtKeep = (n) => String(Math.floor(n * 8 + 1e-6) / 8);
@@ -52,7 +58,7 @@ function fileGeometry(it, text, numbered = false) {
     if (role === 'outline' || g < 0) layer = 'CUT_OUTSIDE';
     else if (typeof op === 'number') layer = pocketLayer(op);
     else if (bevelOf(op)) layer = `BEVEL_${bevelOf(op)}`;
-    else if (op === 'e' || vDepth(op)) { if (role !== 'feature') return; layer = vDepth(op) ? `VCARVE_MAX_${fmtFrac(vDepth(op)).replace('″', 'in').replace(/[ /]/g, (c) => (c === '/' ? '-' : '_'))}` : 'ENGRAVE'; }
+    else if (op === 'e' || vDepth(op)) { if (role !== 'feature') return; layer = vDepth(op) ? `VCARVE_MAX_${mmText(vDepth(op))}mm` : 'ENGRAVE'; }
     else layer = role === 'island' ? 'CUT_OUTSIDE' : c.closed ? 'CUT_INSIDE' : 'ENGRAVE';
     const pts = c.pts.map(([x, y]) => [(x - b.x) * k, (b.y + b.h - y) * k]);
     if (c.closed && pts.length > 2) { const a = pts[0], z = pts[pts.length - 1]; if (Math.hypot(a[0] - z[0], a[1] - z[1]) < 1e-6) pts.pop(); }
@@ -570,7 +576,7 @@ export function place(pt, c) {
   return [c.x + px, c.y + py];
 }
 
-// ---------- DXF (R12, inches) ----------
+// ---------- DXF (R12, mm) ----------
 // VCarve and LightBurn read R12 text as Windows-1252, so labels and notes are kept to plain ASCII.
 const ascii = (s) => String(s).replace(/[\r\n]/g, ' ').replace(/[″“”]/g, '"').replace(/[′‘’]/g, "'").replace(/[   ]/g, ' ').replace(/[·•]/g, '-').replace(/[–—]/g, '-').replace(/×/g, 'x').replace(/[^\x20-\x7e]/g, '');
 // sheet: a sheet number (from 1) for one sheet on its own at the origin, ready to import as one VCarve job;
@@ -613,7 +619,7 @@ export function withArcs(pts, closed) {
 export function toDxf(lay, title, notes = [], sheet = 0) {
   const out = [];
   const e = (...kv) => { for (let i = 0; i < kv.length; i += 2) out.push(String(kv[i]), String(kv[i + 1])); };
-  const f = (n) => (Math.round(n * 10000) / 10000).toString();
+  const f = (n) => (Math.round(n * MM * 10000) / 10000).toString();   // inches in, mm out
   const which = sheet ? [[lay.sheets[sheet - 1], sheet - 1]].filter(([s]) => s) : lay.sheets.map((s, i) => [s, i]);
   const used = new Set(['LABELS', 'NOTES']);
   for (const [s] of which) {
@@ -625,7 +631,7 @@ export function toDxf(lay, title, notes = [], sheet = 0) {
     for (const c of s.placed) for (const k of c.part.contours) used.add(k.layer);
   }
   const maxH = Math.max(...which.map(([s]) => s.H || lay.H));
-  e(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$INSUNITS', 70, 1, 9, '$EXTMIN', 10, 0, 20, 0, 30, 0, 9, '$EXTMAX', 10, f(which.length === 1 ? (which[0][0].W || lay.W) : lay.W), 20, f(maxH), 30, 0, 0, 'ENDSEC');
+  e(0, 'SECTION', 2, 'HEADER', 9, '$ACADVER', 1, 'AC1009', 9, '$INSUNITS', 70, 4, 9, '$MEASUREMENT', 70, 1, 9, '$EXTMIN', 10, 0, 20, 0, 30, 0, 9, '$EXTMAX', 10, f(which.length === 1 ? (which[0][0].W || lay.W) : lay.W), 20, f(maxH), 30, 0, 0, 'ENDSEC');
   e(0, 'SECTION', 2, 'TABLES', 0, 'TABLE', 2, 'LAYER', 70, used.size);
   for (const name of used) e(0, 'LAYER', 2, name, 70, 0, 62, layerColor(name), 6, 'CONTINUOUS');
   e(0, 'ENDTAB', 0, 'ENDSEC', 0, 'SECTION', 2, 'ENTITIES');
@@ -646,12 +652,12 @@ export function toDxf(lay, title, notes = [], sheet = 0) {
       poly(r.outline.map(([x, y]) => [ox + x, y]), true, 'OFFCUT_NEW');
       const L = r.label, th = Math.min(1, L.size / 28);
       text('OFFCUT_NEW', ox + L.x, L.y, th, (s.trims || []).length ? 'keep the rest whole (cut the short TRIM line)' : 'keep the rest of the sheet whole (no trim)');
-      text('OFFCUT_NEW', ox + L.x, L.y - 1.6 * th, th * 0.6, `${(r.area / 144).toFixed(1)} sq ft, label it after Mark all cut`);
+      text('OFFCUT_NEW', ox + L.x, L.y - 1.6 * th, th * 0.6, `${(r.area * MM * MM / 1e6).toFixed(2)} sq m, label it after Mark all cut`);
     }
     text('NOTES', ox + W / 2, H + 1, Math.min(1, W / 40), `${title} - ${s.title || `sheet ${si + 1} of ${lay.sheets.length}`}${s.offcut ? ` (offcut ${s.offcut})` : ''}`);
     for (const b of s.blanks || []) {
       poly([[ox + b.x, b.y], [ox + b.x + b.size, b.y], [ox + b.x + b.size, b.y + b.size], [ox + b.x, b.y + b.size]], true, 'CUT_BLANK');
-      text('LABELS', ox + b.x + b.size / 2, b.y + b.size / 2, Math.min(0.5, b.size / 12), `blank ${b.size} x ${b.size}`);
+      text('LABELS', ox + b.x + b.size / 2, b.y + b.size / 2, Math.min(0.5, b.size / 12), `blank ${mmText(b.size, 0)} x ${mmText(b.size, 0)} mm`);
     }
     // A recut sheet: what was already cut, for reference only.
     for (const c of s.done || []) for (const k of c.part.contours) poly(k.pts.map((p) => { const [x, y] = place(p, c); return [ox + x, y]; }), k.closed, 'DONE_NOCUT');
@@ -660,7 +666,7 @@ export function toDxf(lay, title, notes = [], sheet = 0) {
     for (const t of s.trims || []) poly(t.map(([x, y]) => [ox + x, y]), false, 'TRIM');
     for (const k of s.keep || []) {
       poly([[ox + k.x, k.y], [ox + k.x + k.w, k.y], [ox + k.x + k.w, k.y + k.h], [ox + k.x, k.y + k.h]], true, 'OFFCUT_NEW');
-      text('OFFCUT_NEW', ox + k.x + k.w / 2, k.y + k.h / 2, Math.min(1, k.h / 4), `keep ${fmtKeep(k.w)} x ${fmtKeep(k.h)}`);
+      text('OFFCUT_NEW', ox + k.x + k.w / 2, k.y + k.h / 2, Math.min(1, k.h / 4), `keep ${Math.floor(k.w * MM + 1e-6)} x ${Math.floor(k.h * MM + 1e-6)} mm`);
     }
     for (const c of s.placed) {
       for (const k of c.part.contours) poly(k.pts.map((p) => { const [x, y] = place(p, c); return [ox + x, y]; }), k.closed, k.layer);
