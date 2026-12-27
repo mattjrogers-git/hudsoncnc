@@ -38,6 +38,7 @@ const address = (env, o) => (o.livemode === false ? env.ORDER_TO : String((o.pai
 export async function mailCustomer(env, o, kind, site, again = false, after = null) {
   try {
     if (!env.CUSTOMER_MAILER || !env.FILES || !env.ORDER_FROM || !KINDS[kind]) return null;
+    if (o.job && !address(env, o)) return null;   // a job the shop added with no email address (worker/jobs.js): nobody to tell
     const now = new Date().toISOString(), rec = { state: 'due', first: now, at: now, to: address(env, o), tries: 0, ...(after ? { after: after.toISOString() } : {}) };
     // Made only if it isn't there yet, so two cut files downloaded together still send one email.
     const made = await env.FILES.put(logKey(o.ref, kind), JSON.stringify(rec), again ? {} : { onlyIf: new Headers({ 'if-none-match': '*' }) });
@@ -104,7 +105,7 @@ export async function followUps(env, now = Date.now()) {
   for (const key of keys) {
     try {
       const f = await env.FILES.get(key), o = f && await f.json();
-      if (!o || !NEEDS.thanks.includes(o.status) || now - Date.parse(o.created) > 90 * 864e5) continue;
+      if (!o || o.job || !NEEDS.thanks.includes(o.status) || now - Date.parse(o.created) > 90 * 864e5) continue;
       if (await env.FILES.get(logKey(o.ref, 'thanks'))) continue;
       const got = await arrived(env, o);
       if (!got || now - got < 864e5 || now - got > FRESH_DAYS * 864e5) continue;
@@ -179,7 +180,7 @@ const WHEN = {
 export async function mailCard(env, o) {
   const row = async (kind) => {
     const f = await env.FILES.get(logKey(o.ref, kind)), r = f && await f.json(), t = r && `${esc(r.at.slice(0, 16).replace('T', ' '))} UTC`;
-    const said = !r ? WHEN[kind]
+    const said = !r ? (o.job && ['received', 'thanks'].includes(kind) ? 'Not sent. For a job you added, this one only goes out if you send it.' : WHEN[kind])
       : r.state === 'due' && r.after && Date.parse(r.after) > Date.now() ? `Goes out ${esc(new Date(r.after).toLocaleString('en-US', { timeZone: 'America/New_York', weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }))}, unless the status changes back first.`
       : r.state === 'sent' ? `Sent ${t} to ${esc(r.to)}` : `<b style="color:#8a2b1d">${r.state === 'due' ? 'Didn’t go out yet, trying again every 10 minutes' : 'Could not be sent'}</b> (${esc(r.error || 'sending')})`;
     return `<div class="row" style="justify-content:space-between;padding:8px 0;border-top:1px solid #eceeea"><div><b>${KINDS[kind]}</b><div class="muted">${said}</div></div>

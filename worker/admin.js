@@ -1,7 +1,8 @@
 // The shop's private pages: every paid order on its own page, and the weekly batch that groups open
 // orders by material and hands back one cut file per material.
 //
-//   /admin                  open orders (add ?all=1 for every order)
+//   /admin                  open orders (add ?all=1 for every order), with "Add to the weekly batch" for the shop's own jobs and parts
+//   /admin/job...           adding, changing, and closing those jobs (worker/jobs.js)
 //   /admin/order/<ref>      one order: customer, parts, drawings, notes, status, and email templates
 //   /admin/batch            open parts grouped by material, thickness, and machine, with sheet layouts
 //   /admin/batch/dxf?g=...  one DXF for a group: every copy laid out, layers by cut type and pocket depth
@@ -39,6 +40,8 @@ import { pricedPage, pricedPost } from './priced.js';
 import { quotesPage, sourcesPage } from './sales-admin.js';
 import { sourceDetail, FOUND } from './source.js';
 import { termsDay } from '../shop/terms.js';
+import { isJob, emailed, jobEmail, whose, JOB_STATUS, jobForm, requestChoices, addJob, changePart } from './jobs.js';
+import { isEmail } from './requests.js';
 import { loadInventory, saveInventory, available, keeper, offcutMin, makeOffcut, setStatus, blankSizes, KEEP_WHOLE, pieceRects, laserFit } from './offcuts.js';
 
 const COOKIE = 'hv_admin';
@@ -57,6 +60,7 @@ export const STATUS = {
   cancelled: 'Cancelled or refunded',
 };
 const OPEN = ['new', 'hold', 'cut', 'ready'];
+const statusOf = (o, s = o.status) => (isJob(o) && JOB_STATUS[s]) || STATUS[s] || s;
 
 // ---------- sign-in ----------
 async function hmac(key, msg) {
@@ -117,8 +121,8 @@ const freight = (o) => !!(o.delivery && o.delivery.id === 'freight');
 // After parts are marked cut, move the order along.
 function advance(o) {
   if (['new', 'hold'].includes(o.status) && o.lines.length && o.lines.every((l) => l.cut)) {
-    o.status = shipping(o) ? 'cut' : 'ready';
-    o.log.push({ at: new Date().toISOString(), text: `All parts cut: ${STATUS[o.status]}` });
+    o.status = shipping(o) || !emailed(o) ? 'cut' : 'ready';   // a job with nobody to tell is just "Cut", until it's closed
+    o.log.push({ at: new Date().toISOString(), text: `All parts cut: ${statusOf(o)}` });
   }
 }
 
@@ -157,7 +161,8 @@ ${msg ? `<p style="color:#8a2b1d">${esc(msg)}</p>` : ''}
 <form method="post" action="/admin/login" style="display:grid;gap:12px"><input type="hidden" name="next" value="${esc(next)}"><label>Password<input type="password" name="password" autofocus autocomplete="current-password"></label><button>Sign in</button></form></div></main></body></html>`;
 }
 
-const pill = (s) => `<span class="pill s-${esc(s)}">${esc(STATUS[s] || s)}</span>`;
+const pill = (o) => `<span class="pill s-${esc(o.status)}">${esc(statusOf(o))}</span>`;
+const jobPill = (o) => (isJob(o) ? '<span class="pill">Added by you</span>' : '');
 const ago = (iso) => { const d = Math.floor((Date.now() - Date.parse(iso)) / 86400000); return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`; };
 const leadOf = (o) => (o.lead && o.lead.label === 'Ordered in' ? '<span class="pill s-hold">Order material</span>' : '');
 
@@ -169,16 +174,19 @@ function cleanupLine(c) {
   return `<p class="${bad ? 'err' : 'muted'}" style="margin-top:18px${bad ? ';color:#b3261e' : ''}">${bad ? esc(bad) : `Daily cleanup, ${esc(c.at.slice(0, 10))}: removed ${n(c.drawings, 'unordered drawing')}, ${n(c.unpaid, 'unpaid order')}, and ${n(c.quotes, 'old quote')}. Paid orders are never touched.`}</p>`;
 }
 
-async function ordersPage(env, all) {
-  const orders = (await listOrders(env)).filter((o) => all || OPEN.includes(o.status));
+async function ordersPage(env, all, msg = '') {
+  const every = await listOrders(env), orders = every.filter((o) => all || OPEN.includes(o.status));
+  const jobs = orders.filter(isJob).length, paid = orders.length - jobs, n = (x, one) => `${x} ${one}${x === 1 ? '' : 's'}`;
+  const close = (o) => (isJob(o) && ['cut', 'ready'].includes(o.status) ? `<form method="post" action="/admin/job/${o.ref}/close" style="margin-top:6px"><button class="light" style="padding:6px 12px;font-size:13px">Close job</button></form>` : '');
   const rows = orders.map((o) => {
     const c = customer(o);
     return `<tr><td><a href="/admin/order/${o.ref}"><b>${esc(o.number)}</b></a><div class="muted mono">${esc((o.created || '').slice(0, 10))} · ${ago(o.created)}</div></td>
-      <td>${esc(c.name || '')}<div class="muted">${esc(c.email || '')}</div></td>
+      <td>${esc(whose(o))}<div class="muted">${esc(c.email || '')}</div>${jobPill(o)}</td>
       <td>${o.lines.map((l) => `<div>${l.cut ? '✓ ' : ''}${esc(l.item.qty)} × ${esc(l.text)}</div>`).join('')}</td>
-      <td>${freight(o) ? 'Freight' : shipping(o) ? 'Ship' : 'Pickup'}</td><td class="mono">${money(o.paid ? o.paid.amount : o.subtotal)}</td><td>${pill(o.status)} ${leadOf(o)}</td></tr>`;
+      <td>${!emailed(o) ? '' : freight(o) ? 'Freight' : shipping(o) ? 'Ship' : 'Pickup'}</td><td class="mono">${isJob(o) ? '' : money(o.paid ? o.paid.amount : o.subtotal)}</td><td>${pill(o)} ${leadOf(o)}${close(o)}</td></tr>`;
   }).join('');
-  return shell(all ? 'All orders' : 'Open orders', `<h1>${all ? 'All orders' : 'Open orders'}</h1><p class="sub">${orders.length} order${orders.length === 1 ? '' : 's'}. Newest first.</p>
+  return shell(all ? 'All orders' : 'Open orders', `${msg ? `<div class="card" style="background:#e3f5e8;border-color:#bfe3c9">${esc(msg)}</div>` : ''}<h1>${all ? 'All orders' : 'Open orders'}</h1><p class="sub">${paid || !jobs ? n(paid, 'order') : ''}${paid && jobs ? ' and ' : ''}${jobs ? `${n(jobs, 'job')} you added` : ''}. Newest first.</p>
+    ${all ? '' : jobForm(every)}
     ${orders.length ? `<table><tr><th>Order</th><th>Customer</th><th>Parts</th><th>Getting it</th><th>Paid</th><th>Status</th></tr>${rows}</table>` : '<div class="card">No orders here yet.</div>'}
     ${cleanupLine(await lastCleanup(env))}`, all ? 'all' : 'orders');
 }
@@ -187,7 +195,7 @@ function opsSummary(it) {
   if (it.kind !== 'file' || !it.groups || !it.groups.length) return '';
   const rows = it.groups.map((g, i) => {
     const op = (it.ops || [])[i];
-    const what = typeof op === 'number' ? `Pocket ${fmtFrac(op)} deep` : op === 'e' ? 'Engrave line' : bevelOf(op) ? `Bevel ${bevelOf(op)}° (${2 * bevelOf(op)}° ${bevelClear(op) ? `edge bit, with a ${bevelClear(op)}″ strip pocketed through beside it first` : 'V bit'})` : vDepth(op) ? `V-carve, up to ${fmtFrac(vDepth(op))} deep` : 'Cut through';
+    const what = typeof op === 'number' ? (op >= actualThickness(it.material, it.thickness) - 1e-3 ? 'Pocket all the way through' : `Pocket ${fmtFrac(op)} deep`) : op === 'e' ? 'Engrave line' : bevelOf(op) ? `Bevel ${bevelOf(op)}° (${2 * bevelOf(op)}° ${bevelClear(op) ? `edge bit, with a ${bevelClear(op)}″ strip pocketed through beside it first` : 'V bit'})` : vDepth(op) ? `V-carve, up to ${fmtFrac(vDepth(op))} deep` : 'Cut through';
     return `<tr><td>${g.n} × ${g.closed ? 'shape' : 'line'}</td><td class="mono">${g.closed ? `${g.w}″ × ${g.h}″` : `${g.len}″ long`}</td><td>${what}</td></tr>`;
   }).join('');
   return `<table style="margin-top:8px"><tr><th>Features</th><th>Size</th><th>Do</th></tr>${rows}</table>`;
@@ -198,7 +206,8 @@ const packNote = (b) => (b.over ? '<div class="muted">Pack it to this size or sm
   : b.cut ? '<div class="muted">Cut a cardboard sheet to fit. Keep the outside to 48″ long, 30″ wide, 105″ length plus girth, and 50 lb, or UPS adds a handling fee.</div>' : '');
 
 async function orderPage(env, o, site, msg = '', labelHtml = '', mailHtml = '') {
-  const c = customer(o);
+  const c = customer(o), job = isJob(o), tell = emailed(o);
+  const locked = job ? await lockedLines(env, o) : [];
   const parts = await Promise.all(o.lines.map(async (l, i) => {
     const it = l.item, mat = MATERIALS[it.material], th = mat.thicknesses[it.thickness];
     let pic = '<div class="muted">Drawing missing</div>';
@@ -211,10 +220,10 @@ async function orderPage(env, o, site, msg = '', labelHtml = '', mailHtml = '') 
       <dl class="kv"><dt>Material</dt><dd>${esc(mat.name)}, ${esc(th.label)}${th.measured ? ', measured' : ''}${it.color ? `, ${esc(it.color)}` : ''}</dd>
       <dt>Machine</dt><dd>${it.process === 'laser' ? 'Laser' : `Router${pl ? `: ${fmtBit(pl.bit)} bit, ${pl.passes} passes${pl.secondBit ? `, then ${fmtBit(pl.secondBit)} for tight corners` : ''}${pl.tabs ? ', tabs' : ''}` : ''}`}</dd>
       <dt>Size</dt><dd class="mono">${esc(it.width)}″ × ${esc(it.height)}″${it.kind === 'file' ? ` · ${esc(it.cutLength)}″ of cutting · ${esc(it.pierces)} paths${it.insideRadius != null ? ` · tightest inside corner ${esc(it.insideRadius)}″` : ''}` : ''}</dd>
-      <dt>Edges</dt><dd>${esc(it.edge)}</dd><dt>Price</dt><dd class="mono">${esc(it.qty)} × ${money(l.unit)} = ${money(l.total)}</dd>
-      ${it.note ? `<dt>Customer note</dt><dd><b>${esc(it.note)}</b></dd>` : ''}
+      <dt>Edges</dt><dd>${esc(it.edge)}</dd>${job ? '' : `<dt>Price</dt><dd class="mono">${esc(it.qty)} × ${money(l.unit)} = ${money(l.total)}</dd>`}
+      ${it.note ? `<dt>${job ? 'Note' : 'Customer note'}</dt><dd><b>${esc(it.note)}</b></dd>` : ''}
       ${it.kind === 'file' && it.fileId ? `<dt>Drawing</dt><dd><a href="/admin/file/${esc(it.fileId)}">Download ${esc(it.fileName)}</a> (units: ${esc(it.units)})</dd>` : ''}</dl>
-      ${opsSummary(it)}</div></div>`;
+      ${opsSummary(it)}${job && !l.cut && ['new', 'hold'].includes(o.status) ? partForm(o, l, i, locked) : ''}</div></div>`;
   }));
   const addr = o.ship ? o.ship : '';
   const first = (c.name || '').split(' ')[0] || 'there';
@@ -230,9 +239,9 @@ async function orderPage(env, o, site, msg = '', labelHtml = '', mailHtml = '') 
     ['Material ordered', mail(`Your order ${o.number}: material on order`, `Hi ${first},\n\nWe've ordered the material for your parts. We'll cut them as soon as it arrives, usually within 2–3 weeks of your order, and email you when they're ready.${follow}${sig}`)],
   ];
   return shell(o.number, `${msg ? `<div class="card" style="background:#e3f5e8;border-color:#bfe3c9">${esc(msg)}</div>` : ''}
-    <div class="row" style="justify-content:space-between"><div><h1>${esc(o.number)}</h1><p class="sub">Paid ${esc((o.created || '').slice(0, 10))} (${ago(o.created)}) · ${pill(o.status)} ${leadOf(o)}</p></div>
-      <div class="row noprint"><a class="btn light" href="${esc(link)}" target="_blank">Customer's status page</a><button class="light" data-link="${esc(link)}" onclick="navigator.clipboard.writeText(this.dataset.link).then(()=>{this.textContent='Copied'})">Copy its link</button><button class="light" onclick="print()">Print job sheet</button></div></div>
-    <div class="grid">
+    <div class="row" style="justify-content:space-between"><div><h1>${esc(job ? o.job.name : o.number)}</h1><p class="sub">${job ? `${esc(o.number)} · Added` : 'Paid'} ${esc((o.created || '').slice(0, 10))} (${ago(o.created)}) · ${pill(o)} ${leadOf(o)}${job && o.job.request ? ` · from request <a href="/admin/request/${esc(o.job.request)}">${esc(o.job.requestNumber)}</a>` : ''}</p></div>
+      <div class="row noprint">${tell ? `<a class="btn light" href="${esc(link)}" target="_blank">Customer's status page</a><button class="light" data-link="${esc(link)}" onclick="navigator.clipboard.writeText(this.dataset.link).then(()=>{this.textContent='Copied'})">Copy its link</button>` : ''}<button class="light" onclick="print()">Print job sheet</button></div></div>
+    ${job ? jobCards(o) : `<div class="grid">
       <div class="card"><h2 style="margin-top:0">Customer</h2><dl class="kv"><dt>Name</dt><dd>${esc(c.name || '')}</dd><dt>Email</dt><dd><a href="mailto:${esc(c.email || '')}">${esc(c.email || '')}</a></dd><dt>Phone</dt><dd>${esc(c.phone || '')}</dd>${o.notes ? `<dt>Order notes</dt><dd><b>${esc(o.notes)}</b></dd>` : ''}<dt>Came from</dt><dd>${esc(sourceDetail(o.source))}${o.found ? `<br>They say: ${esc(FOUND[o.found] || o.found)}` : ''}</dd></dl></div>
       <div class="card"><h2 style="margin-top:0">${freight(o) ? 'Freight' : shipping(o) ? 'Shipping' : 'Pickup'}</h2><dl class="kv">
         ${freight(o) ? `<dt>Weight</dt><dd>Parts weigh about ${Math.max(1, Math.ceil(o.weightLb || 0))} lb, before the pallet and packing</dd><dt>Freight</dt><dd><b>Not paid at checkout.</b> Email the price: ${money(SHIPPING.freight.perPallet)} per pallet plus the carrier’s charge.</dd><dt>Address</dt><dd style="white-space:pre-line">${esc(addr)}</dd><dt>Tracking</dt><dd>${esc(o.tracking || '–')}</dd>`
@@ -240,33 +249,63 @@ async function orderPage(env, o, site, msg = '', labelHtml = '', mailHtml = '') 
         : '<dt>Where</dt><dd>30 Crispell Lane, New Paltz</dd>'}
         <dt>Promised</dt><dd>${esc(o.lead ? o.lead.text : '')}</dd></dl></div>
       <div class="card"><h2 style="margin-top:0">Money</h2><dl class="kv"><dt>Parts</dt><dd class="mono">${money(o.subtotal)}</dd><dt>Paid in total</dt><dd class="mono">${money(o.paid ? o.paid.amount : 0)}</dd>${o.paid && o.paid.payment_intent ? `<dt>Stripe</dt><dd><a href="https://dashboard.stripe.com/payments/${esc(o.paid.payment_intent)}">Payment and refunds</a></dd>` : ''}${o.terms ? `<dt>Terms</dt><dd>Agreed to the ${esc(termsDay(o.terms.version))} terms, ${esc(String(o.terms.agreed || '').slice(0, 16).replace('T', ' '))} UTC</dd>` : ''}</dl></div>
-    </div>
+    </div>`}
     ${labelHtml}
     <h2>Parts</h2>${parts.join('')}
     <form id="f" method="post" class="card"><h2 style="margin-top:0">Update</h2><div class="grid">
-      <label>Status<select name="status">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}"${k === o.status ? ' selected' : ''}>${esc(v)}</option>`).join('')}</select></label>
-      ${shipping(o) ? `<label>Tracking number<input type="text" name="tracking" value="${esc(o.tracking || '')}"></label>` : ''}
+      <label>Status<select name="status">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}"${k === o.status ? ' selected' : ''}>${esc(statusOf(o, k) || v)}</option>`).join('')}</select></label>
+      ${job ? jobFields(o) : ''}${shipping(o) ? `<label>Tracking number<input type="text" name="tracking" value="${esc(o.tracking || '')}"></label>` : ''}
       <label style="grid-column:1/-1">Shop notes (only you see these)<textarea name="shopnote">${esc(o.shopnote || '')}</textarea></label></div>
       <div class="row" style="margin-top:12px"><button>Save</button><span class="muted">Tick "Cut" on each part above, then save. When every part is cut, the status moves on by itself.</span></div></form>
-    ${mailHtml}
-    <div class="card noprint"><h2 style="margin-top:0">Email the customer</h2><p class="sub">Opens a ready-written email in your mail app. Edit it before sending.</p><div class="row">${templates.map(([l, h]) => `<a class="btn light" href="${esc(h)}">${esc(l)}</a>`).join('')}</div></div>
+    ${tell ? mailHtml : ''}
+    ${!tell ? '' : `<div class="card noprint"><h2 style="margin-top:0">Email the customer</h2><p class="sub">Opens a ready-written email in your mail app. Edit it before sending.</p><div class="row">${(job ? templates.slice(0, 2) : templates).map(([l, h]) => `<a class="btn light" href="${esc(h)}">${esc(l)}</a>`).join('')}</div></div>`}
     ${o.log.length ? `<div class="card"><h2 style="margin-top:0">History</h2>${o.log.slice().reverse().map((x) => `<div class="mono muted">${esc(x.at.slice(0, 16).replace('T', ' '))} UTC · ${esc(x.text)}</div>`).join('')}</div>` : ''}`, 'orders');
 }
 
+// ---------- a job's page: the parts of it a paid order doesn't have ----------
+function jobCards(o) {
+  if (!emailed(o)) return '';
+  const c = customer(o), ship = shipping(o);
+  return `<div class="card"><h2 style="margin-top:0">Customer</h2><dl class="kv">${c.name ? `<dt>Name</dt><dd>${esc(c.name)}</dd>` : ''}<dt>Email</dt><dd><a href="mailto:${esc(c.email)}">${esc(c.email)}</a></dd><dt>Getting it</dt><dd>${ship ? `Shipping. Weighs about ${Math.max(1, Math.ceil(o.weightLb || 0))} lb. Buy the label with your carrier, then put its tracking number below and set the status to Shipped.` : 'Pickup, 30 Crispell Lane, New Paltz'}</dd></dl></div>`;
+}
+const jobFields = (o) => `<label>Job name<input type="text" name="jobname" maxlength="80" value="${esc(o.job.name)}"></label>
+      <label>Customer email (blank for no emails)<input type="text" inputmode="email" name="jobemail" maxlength="200" value="${esc(jobEmail(o))}"></label>
+      <label>Customer name for emails<input type="text" name="jobperson" maxlength="80" value="${esc(customer(o).name || '')}"></label>
+      <label>Getting it<select name="jobway"><option value="pickup">Pickup</option><option value="ship"${shipping(o) ? ' selected' : ''}>Shipping</option></select></label>`;
+function partForm(o, l, i, locked) {
+  if (locked.includes(i)) return '<p class="muted noprint">In a cut file that was already downloaded.</p>';
+  const head = `<form method="post" action="/admin/job/${o.ref}/part" class="row noprint"`, id = `<input type="hidden" name="i" value="${i}">`;
+  return `<div class="row noprint" style="margin-top:12px">${head}>${id}<label class="row" style="font-size:14px;color:#0f1316">Quantity <input type="text" inputmode="numeric" name="qty" value="${esc(l.item.qty)}" style="width:80px"></label><button class="light">Change</button></form>
+      ${head} onsubmit="return confirm('Take this part out of the job?${o.lines.length === 1 ? ' It’s the only one, so the job will be cancelled.' : ''}')">${id}<input type="hidden" name="remove" value="1"><button class="light" style="color:#8a2b1d;border-color:#e3b9b2">Take it out</button></form></div>`;
+}
+// Which of an order's lines are in a cut file that was already downloaded.
+const lockedLines = async (env, o) => (await loadLocks(env)).flatMap((k) => k.entries.filter((x) => x.ref === o.ref).map((x) => x.i));
+// Returns what couldn't be saved, or ''.
+function saveJobFields(form, o) {
+  if (!isJob(o) || !form.has('jobname')) return '';
+  const word = (k, n) => String(form.get(k) || '').replace(/[\r\n\t]+/g, ' ').trim().slice(0, n), name = word('jobname', 80), email = word('jobemail', 200), was = jobEmail(o);
+  if (name) o.job.name = name;
+  if (email && !isEmail(email)) return 'Saved, except the email address: it doesn’t look right.';
+  o.paid = { ...(o.paid || { amount: 0 }), customer: email ? { name: word('jobperson', 80), email } : null };
+  o.delivery = email && form.get('jobway') === 'ship' ? { id: 'ups', label: 'Shipping' } : { id: 'pickup', label: 'Pickup' };
+  if (email !== was) o.log.push({ at: new Date().toISOString(), text: email ? `Customer email: ${email}` : 'Customer email taken off: no more emails' });
+  return '';
+}
 async function saveOrderForm(request, env, o) {
   const form = await request.formData();
-  const before = o.status;
+  const before = o.status, trouble = saveJobFields(form, o);
   o.lines.forEach((l, i) => {
     const want = form.get(`cut${i}`) === 'on';
     if (want && !l.cut) { l.cut = new Date().toISOString(); delete l.recut; o.log.push({ at: l.cut, text: `Part ${i + 1} marked cut` }); }
     if (!want && l.cut) { delete l.cut; o.log.push({ at: new Date().toISOString(), text: `Part ${i + 1} marked not cut` }); }
   });
   const st = String(form.get('status') || o.status);
-  if (STATUS[st] && st !== before) { o.status = st; o.log.push({ at: new Date().toISOString(), text: `Status: ${STATUS[st]}` }); }
+  if (STATUS[st] && st !== before) { o.status = st; o.log.push({ at: new Date().toISOString(), text: `Status: ${statusOf(o)}` }); }
   else advance(o);
   if (form.has('tracking')) { const t = String(form.get('tracking')).trim().slice(0, 300); if (t !== (o.tracking || '')) { o.tracking = t; if (t) o.log.push({ at: new Date().toISOString(), text: `Tracking: ${t}` }); } }
   o.shopnote = String(form.get('shopnote') || '').slice(0, 4000);
   await saveOrder(env, o);
+  return trouble;
 }
 
 // ---------- weekly batch ----------
@@ -547,7 +586,7 @@ function batchNotes(it, lay, sh, only = 0) {
     `CUT_OUTSIDE: cut through ${t}", outside the line.${tabbed.length ? ` Add tabs to ${tabbed.join(', ')} (under ${SHOP.tabsUnder}").` : ''}`,
   ];
   if (layers.has('CUT_INSIDE')) n.push(`CUT_INSIDE: cut through ${t}", inside the line (holes and cutouts).`);
-  for (const l of [...layers].filter((x) => x.startsWith('POCKET_')).sort()) n.push(`${l}: pocket ${l.slice(7).replace('-', '/').replace('_', ' ').replace('in', '"')} deep.`);
+  for (const l of [...layers].filter((x) => x.startsWith('POCKET_')).sort()) n.push(`${l}: pocket ${l.slice(7).replace('-', '/').replace('_', ' ').replace('in', '"')} deep${l === pocketLayer(t) ? ', all the way through' : ''}.`);
   for (const l of [...layers].filter((x) => x.startsWith('VCARVE_')).sort()) n.push(`${l}: V-carve, no deeper than ${l.slice(11).replace('-', '/').replace('_', ' ').replace('in', '"')}.`);
   for (const a of [...layers].filter((x) => x.startsWith('BEVEL_')).map((x) => +x.slice(6)).sort()) if (bevelClear(`b${a}`)) n.push(`BEVEL_${a}: ${2 * a} degree edge cutting bit, ${t}" deep, after the ${bevelClear(`b${a}`)}" strip beside the line is pocketed all the way through (${pocketLayer(t)}). The line is the edge of the bottom face; the slope runs up into the part.`);
     else n.push(`BEVEL_${a}: ${2 * a} degree V bit, tip on the line, ${t}" deep. The line is the edge of the bottom face; the slope runs up into the part.`);
@@ -625,14 +664,16 @@ async function signList(env) {
   for (const r of rows) { const it = r.l.item, k = `${MATERIALS[it.material].short} ${it.color} · ${MATERIALS[it.material].thicknesses[it.thickness].label} · ${it.blank.replace('x', '″ × ')}″`; buy.set(k, (buy.get(k) || 0) + it.qty); }
   return `<div class="card"><h2 style="margin:0">Sign blanks to order and cut</h2><p class="sub" style="margin:4px 0 8px">One blank per sign, bought for the order. Center each design on its blank at the size shown, then tick the part cut on its order page.</p>
     <p><b>To order:</b> ${[...buy].map(([k, n]) => `${n} × ${esc(k)}`).join(' · ')}</p>
-    <table><tr><th>Label</th><th>Order</th><th>Part</th><th>Qty</th><th>Notes</th></tr>${rows.map((r) => `<tr><td class="mono"><b>${esc(r.label)}</b></td><td><a href="/admin/order/${r.o.ref}">${esc(r.o.number)}</a><div class="muted">${esc(customer(r.o).name || '')} · ${shipping(r.o) ? 'ship' : 'pickup'} · ${ago(r.o.created)}</div></td><td>${esc(r.l.text)}</td><td class="mono">${esc(r.l.item.qty)}</td><td>${esc(r.l.item.note || '')}</td></tr>`).join('')}</table></div>`;
+    <table><tr><th>Label</th><th>Order</th><th>Part</th><th>Qty</th><th>Notes</th></tr>${rows.map((r) => `<tr><td class="mono"><b>${esc(r.label)}</b></td><td><a href="/admin/order/${r.o.ref}">${esc(r.o.number)}</a><div class="muted">${byLine(r.o)}</div></td><td>${esc(r.l.text)}</td><td class="mono">${esc(r.l.item.qty)}</td><td>${esc(r.l.item.note || '')}</td></tr>`).join('')}</table></div>`;
 }
-async function batchPage(env) {
+// Under an order's number in the batch tables: who it's for, how it leaves, and how long it has waited.
+const byLine = (o) => (isJob(o) ? `<b style="color:#0f1316">${esc(whose(o))}</b> · added ${ago(o.created)}` : `${esc(whose(o))} · ${shipping(o) ? 'ship' : 'pickup'} · ${ago(o.created)}`);
+async function batchPage(env, msg = '') {
   const groups = await batchGroups(env);
   const signs = await signList(env);
   const inv = await loadInventory(env);
   const legend = `<div class="legend card"><b>Layers in each DXF:</b><br><span><i style="border-color:#c0392b"></i>CUT_OUTSIDE (red)</span><span><i style="border-color:#8e44ad"></i>CUT_INSIDE (magenta)</span><span><i style="border-color:#27ae60"></i>POCKET_… one layer per depth (green)</span><span><i style="border-color:#1d4fd0;border-top-style:dashed"></i>ENGRAVE (blue)</span><span><i style="border-color:#00a5b8"></i>VCARVE_MAX_… (cyan)</span><span><i style="border-color:#d47c17"></i>CUT_BLANK square blanks from the waste (orange)</span><span><i style="border-color:#d4a017;border-top-style:dashed"></i>TRIM square-off cuts (yellow, cut last, to the onion skin; all the way through on the laser)</span><span><i style="border-color:#9aa1a6"></i>SHEET or SHEET_OFFCUT_&lt;id&gt;, OFFCUT_NEW, LABELS, and NOTES (gray, don't cut)</span><span><i style="border-color:#b5bbc0"></i>DONE_NOCUT, in recut files: what was already cut (don't cut)</span>
-    <p class="muted" style="margin:8px 0 0">Each sheet is its own DXF, in inches, with 0,0 at the sheet's bottom left corner. Parts fill a full sheet from the bottom up, so a small batch only needs the vacuum zones nearest the origin. On an offcut they start at its upper left corner and fill down, and what's left is at the bottom. Notes beside the sheet give each layer's depth, the bit, and which parts need tabs. Router and laser groups use matching offcuts first (fewest left over), then full sheets, and each sheet ends with square-off cuts that leave pieces worth keeping, or, when more than ${KEEP_WHOLE.area / 144} sq ft is left with a section at least ${KEEP_WHOLE.side}″ wide, goes back whole as one shaped offcut, stored turned so the bulk of it starts at 0,0. Blanks are cut only from sheets too small to keep whole. Labels like 1A2F-1 are the last four of the order number and the part number; a drawing with several parts in it is nested part by part, 1A2F-1a, 1b and so on. Parts are fitted together by shape, ${Math.round(sheetFor('baltic-birch', '0.709', 'router').spacing * 25.4)} mm apart with an 8 mm bit. Plywood parts longer than 12″ and over 2.5 times as long as wide run with the grain. Downloading a DXF or LightBurn file locks that group's layout and emails its customers that their order is in process (once per order), so parts paid for after that wait for the next batch. <b>Mark all cut</b> first asks if anything needs recutting: tap the bad parts and it makes a recut file that nests them into what's left of the sheet, right where it sits. Then it uses up the offcuts and adds the new ones to <a href="/admin/offcuts">Offcuts</a>.</p>
+    <p class="muted" style="margin:8px 0 0">Each sheet is its own DXF, in inches, with 0,0 at the sheet's bottom left corner. Parts fill a full sheet from the bottom up, so a small batch only needs the vacuum zones nearest the origin. On an offcut they start at its upper left corner and fill down, and what's left is at the bottom. Notes beside the sheet give each layer's depth, the bit, and which parts need tabs. Router and laser groups use matching offcuts first (fewest left over), then full sheets, and each sheet ends with square-off cuts that leave pieces worth keeping, or, when more than ${KEEP_WHOLE.area / 144} sq ft is left with a section at least ${KEEP_WHOLE.side}″ wide, goes back whole as one shaped offcut, stored turned so the bulk of it starts at 0,0. Blanks are cut only from sheets too small to keep whole. Labels like 1A2F-1 are the last four of the order number and the part number; a drawing with several parts in it is nested part by part, 1A2F-1a, 1b and so on. Parts are fitted together by shape, ${Math.round(sheetFor('baltic-birch', '0.709', 'router').spacing * 25.4)} mm apart with an 8 mm bit. Plywood parts longer than 12″ and over 2.5 times as long as wide run with the grain. Downloading a DXF or LightBurn file locks that group's layout and emails its customers that their order is in process (once per order), so parts paid for or added after that wait for the next batch. <b>Mark all cut</b> first asks if anything needs recutting: tap the bad parts and it makes a recut file that nests them into what's left of the sheet, right where it sits. Then it uses up the offcuts and adds the new ones to <a href="/admin/offcuts">Offcuts</a>.</p>
     <p class="muted" style="margin:8px 0 0"><b>Laser groups</b> nest on 1000 × 800 mm sheets, 5 mm in from the edges, with 0,0 at the front left of the bed. Offcuts go first: one that fits goes on as it is, and a bigger one is cut down on the CNC from its 0,0 corner. Then blanks are cut from full sheets, one at a time from the corner. What's left of each piece goes back as an offcut. Each laser sheet also comes as a <b>LightBurn file</b> (mm, bed outline on T1). Its cut settings are low-power placeholders: set each layer from your material library before you run it.</p></div>`;
   const blocks = await Promise.all(groups.map(async (g) => {
     const { lay, missing, sh, rounds, parts } = await groupLayout(env, g, inv);
@@ -642,7 +683,7 @@ async function batchPage(env) {
     const ordered = MATERIALS[g.item.material].lead === 'order';
     const k = encodeURIComponent(g.key);
     const waiting = g.waiting || [];
-    const people = g.lock ? 0 : new Set(g.entries.filter((e) => !e.o.batched).map((e) => e.o.ref)).size;
+    const people = g.lock ? 0 : new Set(g.entries.filter((e) => !e.o.batched && emailed(e.o)).map((e) => e.o.ref)).size;
     const go = people && env.CUSTOMER_MAILER ? ` onclick="return confirm('This starts the batch and emails ${people} customer${people > 1 ? 's' : ''} that their order is in process. Download the cut file?')"` : '';
     const lb = (i, one) => (sh.laser ? `<a class="btn"${go} href="/admin/batch/lbrn2?g=${k}&amp;sheet=${i + 1}">${one ? 'LightBurn file' : `Sheet ${i + 1} LightBurn`}</a>` : '');
     return `<div class="card"><div class="row" style="justify-content:space-between"><div><h2 style="margin:0">${esc(groupTitle(g.item))}</h2>
@@ -657,9 +698,9 @@ async function batchPage(env) {
       ${missing.length ? `<p style="color:#8a2b1d">Drawings missing for ${esc(missing.join(', '))}.</p>` : ''}
       ${lay.warnings.map((w) => `<p style="color:#8a2b1d">${esc(w)}</p>`).join('')}
       <div style="margin:12px 0">${layoutSvg(lay)}</div>
-      <table><tr><th>Label</th><th>Order</th><th>Part</th><th>Qty</th><th>Notes</th></tr>${g.entries.map((e) => `<tr><td class="mono"><b>${esc(e.label)}</b>${lay.sheets.length > 1 && on(e).length ? `<div class="muted">sheet${on(e).length > 1 ? 's' : ''} ${on(e).join(', ')}</div>` : ''}</td><td><a href="/admin/order/${e.o.ref}">${esc(e.o.number)}</a><div class="muted">${esc(customer(e.o).name || '')} · ${shipping(e.o) ? 'ship' : 'pickup'} · ${ago(e.o.created)}</div></td><td>${esc(e.l.text)}${apartLine(g, e)}</td><td class="mono">${esc(e.qty)}${e.l.recut && !g.lock ? ` <span class="muted">(recut${e.pieces ? '' : ` of ${esc(e.l.item.qty)}`})</span>` : ''}</td><td>${esc(e.l.item.note || '')}</td></tr>`).join('')}</table></div>`;
+      <table><tr><th>Label</th><th>Order</th><th>Part</th><th>Qty</th><th>Notes</th></tr>${g.entries.map((e) => `<tr><td class="mono"><b>${esc(e.label)}</b>${lay.sheets.length > 1 && on(e).length ? `<div class="muted">sheet${on(e).length > 1 ? 's' : ''} ${on(e).join(', ')}</div>` : ''}</td><td><a href="/admin/order/${e.o.ref}">${esc(e.o.number)}</a><div class="muted">${byLine(e.o)}</div></td><td>${esc(e.l.text)}${apartLine(g, e)}</td><td class="mono">${esc(e.qty)}${e.l.recut && !g.lock ? ` <span class="muted">(recut${e.pieces ? '' : ` of ${esc(e.l.item.qty)}`})</span>` : ''}</td><td>${esc(e.l.item.note || '')}</td></tr>`).join('')}</table></div>`;
   }));
-  return shell('Weekly batch', `<h1>Weekly batch</h1><p class="sub">Every paid part not yet cut, grouped by material, thickness, and machine. Orders on hold are left out.</p>
+  return shell('Weekly batch', `${msg ? `<div class="card" style="background:#e3f5e8;border-color:#bfe3c9">${esc(msg)}</div>` : ''}<div class="row" style="justify-content:space-between"><div><h1>Weekly batch</h1><p class="sub">Every part not yet cut, from paid orders and jobs you added, grouped by material, thickness, and machine. Orders on hold are left out.</p></div><a class="btn light noprint" href="/admin#add-job">Add your own parts</a></div>
     ${signs}${groups.length ? legend + blocks.join('') : signs ? '' : '<div class="card">Nothing waiting to be cut.</div>'}`, 'batch');
 }
 // Under a drawing with several parts in it: what they are, and the button to keep them together or take them apart.
@@ -669,17 +710,18 @@ function apartLine(g, e) {
   const button = g.lock || e.pieces ? '' : ` <form method="post" action="/admin/batch/together" style="display:inline"><input type="hidden" name="ref" value="${esc(e.o.ref)}"><input type="hidden" name="i" value="${e.i}"><input type="hidden" name="on" value="${e.together ? 0 : 1}"><button class="light" style="padding:5px 10px;font-size:12px">${e.together ? 'Nest its parts one by one' : 'Keep together'}</button></form>`;
   return `<div class="muted" style="margin-top:4px">${e.together && !e.pieces ? `${n} parts, kept together as drawn.` : `${n} parts: ${esc(list)}.`}${button}</div>`;
 }
-// Orders paid for after a group was locked, big enough to see from across the shop (Matt, 2026-12-24). The button lays the
+// Orders paid for (and jobs added) after a group was locked, big enough to see from across the shop (Matt, 2026-12-24). The button lays the
 // group out again with them in it, the same as Start over; a group with recuts is already being cut, so it has no button.
 function waitingCard(g, waiting, cutting) {
   const byOrder = new Map();
   for (const e of waiting) byOrder.set(e.o.ref, [...(byOrder.get(e.o.ref) || []), e]);
-  const n = byOrder.size, them = n > 1 ? 'them' : 'it';
-  return `<div class="waiting"><h3>${n} paid order${n > 1 ? 's are' : ' is'} not in this batch</h3>
-        <ul>${[...byOrder.values()].map((es) => `<li><b>${esc(customer(es[0].o).name || 'No name')}</b>, <a href="/admin/order/${es[0].o.ref}">${esc(es[0].o.number)}</a>: ${es.map((e) => `${esc(e.label)}${e.qty > 1 ? ` ×${e.qty}` : ''}`).join(', ')}, paid ${ago(es[0].o.created)}</li>`).join('')}</ul>
-        ${cutting ? `<p>This group has recuts, so it’s already being cut. Press <b>Mark all cut</b> when it’s done, and ${n > 1 ? 'these orders become' : 'this order becomes'} the next batch.</p>`
-    : `<p><b>Not cut yet?</b> Add ${them}, then download the new cut file. The layout changes, so don’t use the old one.<br><b>Already cut?</b> Press <b>Mark all cut</b>, and ${n > 1 ? 'these orders become' : 'this order becomes'} the next batch.</p>
-        <form method="post" action="/admin/batch/unlock" style="margin-top:14px" onsubmit="return confirm('Lay this group out again with ${n > 1 ? `these ${n} orders` : 'this order'} in it? Only do this before cutting it.')"><input type="hidden" name="g" value="${esc(g.key)}"><button>Add to this batch</button></form>`}</div>`;
+  const n = byOrder.size, them = n > 1 ? 'them' : 'it', os = [...byOrder.values()].map((es) => es[0].o), one = os.every(isJob) ? 'job' : os.some(isJob) ? 'order or job' : 'order';
+  const kind = (k) => (one === 'order or job' ? 'orders and jobs' : `${one === 'order' ? 'paid order' : one}${k > 1 ? 's' : ''}`), these = n > 1 ? (one === 'order or job' ? 'these' : `these ${one}s`) : `this ${one}`;
+  return `<div class="waiting"><h3>${n} ${kind(n)}${n > 1 ? ' are' : ' is'} not in this batch</h3>
+        <ul>${[...byOrder.values()].map((es) => `<li><b>${esc(whose(es[0].o) || 'No name')}</b>, <a href="/admin/order/${es[0].o.ref}">${esc(es[0].o.number)}</a>: ${es.map((e) => `${esc(e.label)}${e.qty > 1 ? ` ×${e.qty}` : ''}`).join(', ')}, ${isJob(es[0].o) ? 'added' : 'paid'} ${ago(es[0].o.created)}</li>`).join('')}</ul>
+        ${cutting ? `<p>This group has recuts, so it’s already being cut. Press <b>Mark all cut</b> when it’s done, and ${these} ${n > 1 ? 'become' : 'becomes'} the next batch.</p>`
+    : `<p><b>Not cut yet?</b> Add ${them}, then download the new cut file. The layout changes, so don’t use the old one.<br><b>Already cut?</b> Press <b>Mark all cut</b>, and ${these} ${n > 1 ? 'become' : 'becomes'} the next batch.</p>
+        <form method="post" action="/admin/batch/unlock" style="margin-top:14px" onsubmit="return confirm('Lay this group out again with ${these} in it? Only do this before cutting it.')"><input type="hidden" name="g" value="${esc(g.key)}"><button>Add to this batch</button></form>`}</div>`;
 }
 // One recut, as a line: when, why, which parts, its DXF, and what didn't fit.
 function recutLine(g, r, i) {
@@ -1062,6 +1104,30 @@ async function saveOffcutsForm(request, env) {
   return `${o.id} is now ${o.status}.`;
 }
 
+// ---------- the shop's own jobs (worker/jobs.js) ----------
+const answer = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
+async function jobPages(request, env, p, site) {
+  if (p === '/admin/job/requests') return answer({ requests: await requestChoices(env) });
+  if (request.method !== 'POST') return redirect('/admin#add-job');
+  if (p === '/admin/job') {
+    let body;
+    try { body = await request.json(); } catch { return answer({ errors: { form: 'That didn’t arrive whole. Try again.' } }, 400); }
+    const r = await addJob(env, body);
+    if (r.errors) return answer({ errors: r.errors }, 400);
+    if (r.added) await refreshStock(env);
+    const n = r.added || r.order.lines.length, words = `${r.order.job.name}: ${n} drawing${n > 1 ? 's' : ''} ${r.order.status === 'hold' ? 'added. The job is on hold, so it isn’t in the batch yet' : 'added to the weekly batch'}.`;
+    return answer({ to: `/admin/batch?msg=${encodeURIComponent(words)}` });
+  }
+  const m = p.match(/^\/admin\/job\/([a-f0-9-]{36})\/(close|part)$/), o = m && await getOrder(env, m[1]);
+  if (!isJob(o)) return html(shell('Not found', '<div class="card">No job with that number.</div>'), 404);
+  if (m[2] === 'close') {
+    if (o.status !== 'done') { o.status = 'done'; o.log.push({ at: new Date().toISOString(), text: `Status: ${statusOf(o)}` }); await saveOrder(env, o); await refreshStock(env); }
+    return redirect(`/admin?msg=${encodeURIComponent(`${o.job.name} is closed. It’s under All orders.`)}`);
+  }
+  const r = await changePart(o, await request.formData(), await lockedLines(env, o));
+  if (r.save) { await saveOrder(env, o); await refreshStock(env); }
+  return redirect(`/admin/order/${o.ref}?msg=${encodeURIComponent(r.msg)}`);
+}
 
 async function adminFile(env, id) {
   if (!/^[a-z0-9-]{8,64}$/.test(id)) return new Response('Not found', { status: 404 });
@@ -1079,8 +1145,9 @@ export async function admin(request, env, url) {
   if (p === '/admin/logout') return redirect('/admin', { 'set-cookie': `${COOKIE}=; Path=/admin; Max-Age=0; HttpOnly; Secure; SameSite=Strict` });
   if (!(await signedIn(request, env))) return html(loginPage('', url.pathname + url.search), 401);
   const site = (env.SITE_URL || url.origin).replace(/\/$/, '');
-  if (p === '/admin') return html(await ordersPage(env, url.searchParams.has('all')));
-  if (p === '/admin/batch') return html(await batchPage(env));
+  if (p === '/admin') return html(await ordersPage(env, url.searchParams.has('all'), (url.searchParams.get('msg') || '').slice(0, 300)));
+  if (p === '/admin/job' || p.startsWith('/admin/job/')) return jobPages(request, env, p, site);
+  if (p === '/admin/batch') return html(await batchPage(env, (url.searchParams.get('msg') || '').slice(0, 300)));
   if (p === '/admin/batch/dxf') return batchDxf(env, url.searchParams.get('g') || '', url.searchParams.get('sheet'), site);
   if (p === '/admin/batch/cut' && request.method === 'POST') return batchCut(request, env);
   if (p === '/admin/batch/finish') {
@@ -1136,8 +1203,8 @@ export async function admin(request, env, url) {
   if (p === '/admin/offcuts/dxf') return offcutDxf(env, url.searchParams.get('id') || '');
   if (p === '/admin/offcuts.json') return new Response(JSON.stringify(await loadInventory(env), null, 1), { headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
   if (p === '/admin/priced') return request.method === 'POST' ? redirect(`/admin/priced?msg=${encodeURIComponent(await pricedPost(env))}`) : html(shell('Priced, not ordered', await pricedPage(env, url), 'priced'));
-  if (p === '/admin/quotes') return html(shell('Quotes', await quotesPage(env, await listOrders(env), site), 'quotes'));
-  if (p === '/admin/sources') return html(shell('Sources', await sourcesPage(env, await listOrders(env), url), 'sources'));
+  if (p === '/admin/quotes') return html(shell('Quotes', await quotesPage(env, (await listOrders(env)).filter((o) => !isJob(o)), site), 'quotes'));
+  if (p === '/admin/sources') return html(shell('Sources', await sourcesPage(env, (await listOrders(env)).filter((o) => !isJob(o)), url), 'sources'));
   if (p.startsWith('/admin/request')) {
     const res = await requestsAdmin(request, env, url, p);
     if (res instanceof Response) return res;
@@ -1153,8 +1220,8 @@ export async function admin(request, env, url) {
     if (m[2] === '/mail' && request.method === 'POST') return redirect(`/admin/order/${o.ref}?msg=${encodeURIComponent((await mailPost(request, env, o, site)).slice(0, 290))}`);
     if (m[2] === '/label/print') { const page = printPage(o, url.searchParams.get('box')); return page ? html(page) : redirect(`/admin/order/${o.ref}#label`); }
     if (m[2]) return html(shell('Not found', '<div class="card">Page not found.</div>'), 404);
-    if (request.method === 'POST') { const was = o.status; await saveOrderForm(request, env, o); await mailOnStatus(env, o, was, site); await refreshStock(env); return redirect(`/admin/order/${o.ref}?saved=1`); }
-    return html(await orderPage(env, o, site, url.searchParams.has('saved') ? 'Saved.' : (url.searchParams.get('msg') || '').slice(0, 300), labelCard(o, env, url), await mailCard(env, o)));
+    if (request.method === 'POST') { const was = o.status; const trouble = await saveOrderForm(request, env, o); await mailOnStatus(env, o, was, site); await refreshStock(env); return redirect(`/admin/order/${o.ref}?${trouble ? `msg=${encodeURIComponent(trouble)}` : 'saved=1'}`); }
+    return html(await orderPage(env, o, site, url.searchParams.has('saved') ? 'Saved.' : (url.searchParams.get('msg') || '').slice(0, 300), isJob(o) ? '' : labelCard(o, env, url), emailed(o) ? await mailCard(env, o) : ''));
   }
   return html(shell('Not found', '<div class="card">Page not found.</div>'), 404);
 }

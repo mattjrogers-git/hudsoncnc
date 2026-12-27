@@ -156,7 +156,7 @@ async function ordersOf(env, from) {
   let cursor;
   do { const page = await env.FILES.list({ prefix: 'orders/paid/', cursor, limit: 1000 }); keys.push(...page.objects.filter((o) => +new Date(o.uploaded) >= Date.parse(`${from}T00:00:00Z`) - 864e5).map((o) => o.key)); cursor = page.truncated ? page.cursor : undefined; } while (cursor);
   for (let i = 0; i < keys.length; i += 40) out.push(...await Promise.all(keys.slice(i, i + 40).map((k) => load(env, k))));
-  return out.filter(Boolean);
+  return out.filter((o) => o && !o.job);   // jobs the shop added itself aren't sales (worker/jobs.js)
 }
 export async function reportFor(env, from, to) {
   const { list, left } = await loadPriced(env, from, to);

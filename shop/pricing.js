@@ -530,13 +530,17 @@ const round2 = (n) => Math.round(n * 100) / 100;
 const num = (v) => (typeof v === 'number' ? v : parseFloat(v));
 
 // Check one part and fill in defaults. Returns { ok, item, errors }.
-export function normalize(raw) {
+// opts.shop: a part the shop adds to the weekly batch itself (worker/jobs.js), so the rules that are only for selling online don't apply:
+// hidden materials and the paused laser are fine, a pocket can go all the way through (his way to clear a small cutout), and a file with
+// a whole layout in it only has to fit part by part, the way it's nested.
+export function normalize(raw, opts) {
+  const shop = !!(opts && opts.shop === true);
   const errors = [];
   const r = raw || {};
   const mat = Object.hasOwn(MATERIALS, String(r.material)) ? MATERIALS[r.material] : null;
-  if (!mat || mat.hidden) return { ok: false, errors: ['Pick a material.'] };
+  if (!mat || mat.deleted || (mat.hidden && !shop)) return { ok: false, errors: ['Pick a material.'] };
   const th = Object.hasOwn(mat.thicknesses, String(r.thickness)) ? mat.thicknesses[r.thickness] : null;
-  if (!th || th.hidden) return { ok: false, errors: ['Pick a thickness.'] };
+  if (!th || (th.hidden && !shop)) return { ok: false, errors: ['Pick a thickness.'] };
   const kind = r.kind === 'file' ? 'file' : 'shape';
   const color = mat.colors ? (mat.colors.includes(r.color) ? r.color : mat.colors[0]) : '';
   const edge = mat.edges.includes(r.edge) ? r.edge : mat.edges[0];
@@ -571,13 +575,14 @@ export function normalize(raw) {
     if (lo < 0.25) errors.push('Parts must be at least 1/4″ across.');
   };
 
-  if (base.process === 'laser' && laserPaused()) errors.push(th.laserOnly ? `${th.label.split(' ')[0]} ${mat.short} is cut on the laser, and laser cutting is paused until ${LASER_BACK.day}. Pick another thickness.` : `Laser cutting is paused until ${LASER_BACK.day}. Pick the CNC router to order now.`);
+  if (base.process === 'laser' && laserPaused() && !shop) errors.push(th.laserOnly ? `${th.label.split(' ')[0]} ${mat.short} is cut on the laser, and laser cutting is paused until ${LASER_BACK.day}. Pick another thickness.` : `Laser cutting is paused until ${LASER_BACK.day}. Pick the CNC router to order now.`);
 
   if (kind === 'file') {
     const width = round2(num(r.width)), height = round2(num(r.height)), cutLength = round2(num(r.cutLength));
     const pierces = Math.max(1, Math.floor(num(r.pierces)) || 1);
+    const sizes = shop && Array.isArray(r.pieces) && r.pieces.length ? r.pieces.map((p) => [num(p && p.w), num(p && p.h)]) : [[width, height]];
     if (!(width > 0 && height > 0 && cutLength > 0)) errors.push('We could not measure this drawing.');
-    else fits(width, height);
+    else for (const [w, h] of sizes) fits(w, h);
     const fileName = String(r.fileName || 'drawing').replace(/[^\w.() -]+/g, '_').slice(0, 80);
     const fileId = typeof r.fileId === 'string' && /^[a-z0-9-]{8,64}$/.test(r.fileId) ? r.fileId : '';
     const units = typeof r.units === 'string' ? r.units.slice(0, 8) : 'auto';
@@ -588,7 +593,7 @@ export function normalize(raw) {
       w: Math.max(0, num(g && g.w) || 0), h: Math.max(0, num(g && g.h) || 0), len: Math.max(0, num(g && g.len) || 0), area: Math.max(0, num(g && g.area) || 0),
       ...(g && Array.isArray(g.wide) ? { wide: g.wide.slice(0, 65).map((a) => Math.max(0, num(a) || 0)), inner: Math.max(0, num(g.inner) || 0) } : {}),
     }));
-    const real = actualThickness(r.material, r.thickness), deep = maxPocket(real);
+    const real = actualThickness(r.material, r.thickness), deep = shop ? Math.round(real * 1000) / 1000 : maxPocket(real);
     let badDepth = false, laserPocket = false, laserV = false, laserBevel = false, badV = 0;
     const ops = groups.map((g, i) => {
       const o = Array.isArray(r.ops) ? r.ops[i] : 't';
@@ -604,6 +609,7 @@ export function normalize(raw) {
         const d = Math.round(num(o) * 1000) / 1000;
         if (!g.closed) return 'e';
         if (process === 'laser') { laserPocket = true; return 't'; }
+        if (shop && d > deep && d <= deep + 0.03) return deep;   // drawn a hair past the bottom, to be sure it cuts through
         if (!(d >= POCKET.min) || d > deep) { badDepth = true; return Math.min(Math.max(d || POCKET.min, POCKET.min), deep); }
         return d;
       }
@@ -615,8 +621,8 @@ export function normalize(raw) {
     if (laserBevel) errors.push('Beveled edges are cut on the router. Pick the router.');
     // A strip cleared beside a bevel, on either side of the part, has to be on the sheet too.
     const room = 2 * Math.max(0, ...ops.map(bevelClear));
-    if (room) {
-      const lo = Math.min(width, height), hi = Math.max(width, height), lim = maxSize(mat, th, process), on = (s) => !!s && lo <= s.w - room + 1e-6 && hi <= s.l - room + 1e-6;
+    if (room) for (const [w, h] of sizes) {
+      const lo = Math.min(w, h), hi = Math.max(w, h), lim = maxSize(mat, th, process), on = (s) => !!s && lo <= s.w - room + 1e-6 && hi <= s.l - room + 1e-6;
       if (!on(lim) && on(lim.wide)) base.wide = true;
       else if (!on(lim)) errors.push(`With a ${bevelOf(ops.find(bevelClear))}° bevel, parts go up to ${sizeText({ w: lim.w - room, l: lim.l - room })} online. Larger parts are quoted: send us the drawing.`);
     }
@@ -870,7 +876,7 @@ export function describe(it) {
     bits.push(`${it.fileName}${it.parts > 1 ? ` (part ${it.part + 1} of ${it.parts})` : ''}, ${fmtIn(it.width)} × ${fmtIn(it.height)}`);
     const pk = {}, eng = [0], vc = [0], bv = {};
     (it.groups || []).forEach((g, i) => { const o = (it.ops || [])[i]; if (o === 'e') eng[0] += g.n; else if (bevelOf(o)) bv[bevelOf(o)] = (bv[bevelOf(o)] || 0) + g.n; else if (vDepth(o)) vc[0] += g.n; else if (typeof o === 'number') pk[o] = (pk[o] || 0) + g.n; });
-    for (const [d, n] of Object.entries(pk)) bits.push(`${n} pocket${n > 1 ? 's' : ''} ${fmtFrac(+d)} deep`);
+    for (const [d, n] of Object.entries(pk)) bits.push(`${n} pocket${n > 1 ? 's' : ''} ${+d >= actualThickness(it.material, it.thickness) - 1e-3 ? 'all the way through' : `${fmtFrac(+d)} deep`}`);
     for (const [a, n] of Object.entries(bv)) bits.push(`${n} edge${n > 1 ? 's' : ''} beveled ${a}°`);
     if (eng[0]) bits.push(`${eng[0]} engraved line${eng[0] > 1 ? 's' : ''}`);
     if (vc[0]) { const dm = Math.max(...(it.ops || []).map((o) => vDepth(o) || 0)); bits.push(`${vc[0]} V-carved feature${vc[0] > 1 ? 's' : ''} up to ${fmtFrac(dm)} deep${(it.groups || []).some((g, i) => { const d = vDepth((it.ops || [])[i]); return d && vFlat(g, d); }) ? ', wide areas flat-bottomed' : ''}`); }
