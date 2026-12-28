@@ -18,6 +18,7 @@
 // Sent by Cloudflare Email Sending through the CUSTOMER_MAILER binding (setup: worker/README.md). Orders paid in Stripe
 // test mode are emailed to the shop instead of the address typed at checkout.
 import { trackLink, packagesOf } from './track.js';
+import { RUSH_PROMISE, rushDay } from '../shop/pricing.js';
 
 const RETRY_HOURS = 24;
 export const WAIT_MIN = 30;
@@ -125,14 +126,14 @@ async function arrived(env, o) {
 // ---------- the words ----------
 export function compose(o, kind, site) {
   const c = (o.paid && o.paid.customer) || {}, first = String(c.name || '').trim().split(/\s+/)[0], ship = ships(o), link = trackLink(site, o);
-  const days = o.delivery && o.delivery.days, start = Date.parse(o.created), when = Array.isArray(days) && start && start + days[1] * 864e5 > Date.now() ? `${day(start + days[0] * 864e5)} to ${day(start + days[1] * 864e5)}` : '';
+  const days = o.delivery && o.delivery.days, start = Date.parse(o.created), when = Array.isArray(days) && start && start + days[1] * 864e5 > Date.now() ? (days[0] === days[1] ? `by ${day(start + days[1] * 864e5)}` : `${day(start + days[0] * 864e5)} to ${day(start + days[1] * 864e5)}`) : '';
   const expected = when ? [[freight(o) ? 'Expected to be ready to ship' : ship ? 'Expected to arrive' : 'Expected to be ready', when]] : [], place = '30 Crispell Lane, New Paltz, NY, by appointment';
   const labels = Array.isArray(o.boxLabels) && o.boxLabels.some((b) => b && b.label) ? o.boxLabels.map((b) => b && b.label).filter(Boolean) : o.label ? [o.label] : [];
   const tracking = labels.length ? labels.map((l) => `${l.carrier} ${l.tracking}`) : String(o.tracking || '').split(/[,\n]/).map((s) => s.trim()).filter(Boolean);
   const track = { text: 'Track your order', url: link };
   const m = {
     received: { subject: `We have your order ${o.number}`, head: 'We have your order', go: track,
-      intro: ['Thank you for your order. We check every file before it’s cut, and we’ll email you if anything needs a second look.', ...(freight(o) ? ['You picked freight, which isn’t in what you’ve paid. We’ll email you the freight price, and it’s paid before your parts ship.'] : [])],
+      intro: [`Thank you for your ${o.rush ? 'rush order' : 'order'}. We check every file before it’s cut, and we’ll email you if anything needs a second look.${o.rush ? ' Watch for our emails, so a question doesn’t hold up your parts.' : ''}`, ...(o.rush ? [`Your parts will be ready by ${rushDay(o.rush.by)}. ${RUSH_PROMISE}`] : []), ...(freight(o) ? ['You picked freight, which isn’t in what you’ve paid. We’ll email you the freight price, and it’s paid before your parts ship.'] : [])],
       facts: [...expected, ...(ship ? [] : [['Pickup', place]])], parts: true,
       ...(o.terms ? { more: { text: 'The terms and conditions for this order', url: `${site}/terms` } } : {}) },
     cutting: { subject: `Your order ${o.number} is in process`, head: 'Your order is in process', go: track,
@@ -150,10 +151,11 @@ export function compose(o, kind, site) {
   return { subject: m.subject, ...letter({ ...m, hi: first, facts, parts, foot: 'Questions? Reply to this email or call 845-384-2994.' }) };
 }
 
-// The look every email to a customer shares, as plain text and HTML. Also used for quotes (worker/quote-mail.js).
+// The look every email to a customer shares, as plain text and HTML. Also used for quotes (worker/quote-mail.js) and project
+// requests (worker/requests.js). go, the button, can be left out.
 //   { head, hi, intro: [], facts: [[label, value]], go: { text, url }, more: { text, url }, partsHead, parts: [], foot, end }
 export function letter({ head, hi, intro, facts, go, more, partsHead = 'Your parts', parts = [], foot, end }) {
-  const text = [`Hi ${hi || 'there'},`, '', ...intro.flatMap((x) => [x, '']), ...facts.map(([k, v]) => `${k}: ${v}`), '', `${go.text}: ${go.url}`, ...(more ? [`${more.text}: ${more.url}`] : []), '',
+  const text = [`Hi ${hi || 'there'},`, '', ...intro.flatMap((x) => [x, '']), ...facts.map(([k, v]) => `${k}: ${v}`), '', ...(go ? [`${go.text}: ${go.url}`] : []), ...(more ? [`${more.text}: ${more.url}`] : []), '',
     ...(parts.length ? [`${partsHead}:`, ...parts.map((x) => `- ${x}`), ''] : []), foot, ...(end ? ['', end] : []), '', 'Hudson Valley CNC', '30 Crispell Lane, New Paltz, NY 12561', 'hudsoncnc.com'].join('\n');
   const p = (s, style = '') => `<p style="margin:0 0 16px;${style}">${s.replace(/845-384-2994/g, '<span style="white-space:nowrap">$&</span>')}</p>`;
   const html = `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head><body style="margin:0;padding:0;background:#f4f5f3">
@@ -163,7 +165,7 @@ export function letter({ head, hi, intro, facts, go, more, partsHead = 'Your par
 <h1 style="margin:0 0 18px;font-size:26px;line-height:1.2">${esc(head)}</h1>
 ${p(`Hi ${esc(hi || 'there')},`)}${intro.map((x) => p(esc(x))).join('')}
 ${facts.length ? p(facts.map(([k, v]) => `${esc(k)}: <b>${esc(v)}</b>`).join('<br>')) : ''}
-<p style="margin:24px 0"><a href="${esc(go.url)}" style="display:inline-block;background:#1d4fd0;color:#ffffff;text-decoration:none;font-weight:bold;padding:14px 26px;border-radius:999px">${esc(go.text)}</a></p>
+${go ? `<p style="margin:24px 0"><a href="${esc(go.url)}" style="display:inline-block;background:#1d4fd0;color:#ffffff;text-decoration:none;font-weight:bold;padding:14px 26px;border-radius:999px">${esc(go.text)}</a></p>` : ''}
 ${more ? p(`<a href="${esc(more.url)}" style="color:#1d4fd0">${esc(more.text)}</a>`) : ''}
 ${parts.length ? `${p(`<b>${esc(partsHead)}</b>`, 'margin-bottom:6px;')}<ul style="margin:0 0 20px;padding-left:20px">${parts.map((x) => `<li style="margin:0 0 6px">${esc(x)}</li>`).join('')}</ul>` : ''}
 ${p(esc(foot))}${end ? p(esc(end)) : ''}<p style="margin:24px 0 0;padding-top:18px;border-top:1px solid #e1e4e2;font-size:14px;color:#545c63">Hudson Valley CNC<br>30 Crispell Lane, New Paltz, NY 12561<br><a href="https://hudsoncnc.com" style="color:#545c63">hudsoncnc.com</a></p>

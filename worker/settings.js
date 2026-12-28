@@ -16,6 +16,7 @@
 // first, so the quote page and the server always price from the same numbers.
 import { applySettings } from '../shop/pricing.js';
 import { loadStock, publicStock } from './stock.js';
+import { loadRush } from './rush.js';
 
 export const KEY = 'settings/pricing.json';
 export const SCHEMA = 'hvcnc-pricing/1';
@@ -58,10 +59,10 @@ export async function saveSettings(env, s) {
 // Sheet stock (worker/stock.js) comes along as settings.stock, so out-of-stock items price the same everywhere.
 export async function usePricing(env, fresh = false) {
   const s = await loadSettings(env, fresh);
-  const st = await loadStock(env, fresh).catch(() => null);
-  const withStock = { ...s, stock: st ? publicStock(st) : null };
+  const [st, rush] = await Promise.all([loadStock(env, fresh).catch(() => null), loadRush(env, fresh).catch(() => null)]);
+  const withStock = { ...s, stock: st ? publicStock(st) : null, rush };
   applySettings(withStock);
   return withStock;
 }
 // What the quote page needs: values, sales, added, hidden, renamed and deleted materials (not the change log or notes).
-export const publicSettings = (s) => ({ schema: SCHEMA, updated: s.updated || null, values: s.values || {}, sales: s.sales || {}, custom: s.custom || {}, hidden: s.hidden || [], names: s.names || {}, deleted: s.deleted || [], stock: s.stock || null });
+export const publicSettings = (s) => ({ schema: SCHEMA, updated: s.updated || null, values: s.values || {}, sales: s.sales || {}, custom: s.custom || {}, hidden: s.hidden || [], names: s.names || {}, deleted: s.deleted || [], stock: s.stock || null, rush: s.rush || null });

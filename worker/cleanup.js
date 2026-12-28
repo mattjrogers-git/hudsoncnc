@@ -2,6 +2,7 @@
 // from R2, what is KEEP_DAYS old or more:
 //   quotes/          saved quotes, from the connector or emailed from the cart (their links stop working after 30 days anyway)
 //   quote-mail/      who a quote was emailed to (worker/quote-mail.js)
+//   requests/thanks/ who was told we got their request (worker/requests.js)
 //   priced/          prices people saw, for the weekly report (worker/priced.js), after 87 days
 //   orders/pending/  orders that were started and never paid
 //   uploads/         drawings that no paid order and no newer unpaid order uses
@@ -62,6 +63,7 @@ export async function cleanup(env, now = Date.now()) {
   try {
     done.quotes = await removeAll(env, (await listAll(env, 'quotes/')).filter(old).map((o) => o.key));
     await removeAll(env, (await listAll(env, 'quote-mail/')).filter(old).map((o) => o.key));
+    await removeAll(env, (await listAll(env, 'requests/thanks/')).filter(old).map((o) => o.key));
     // Two days sooner, so a price is gone within 90 days of being seen, whenever in its visit it was last saved.
     done.priced = await removeAll(env, (await listAll(env, 'priced/')).filter((o) => o.key !== 'priced/report.json' && +new Date(o.uploaded) <= cutoff + 2 * 86400000).map((o) => o.key));
     done.unpaid = await removeAll(env, (await listAll(env, 'orders/pending/')).filter(old).map((o) => o.key));

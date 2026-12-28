@@ -73,7 +73,7 @@
       <h1>Precision parts and finished pieces, from file to finish.</h1>
       <p class="lede">Industrial CNC routing, laser work, and a full fabrication shop under one roof. One part or ten thousand, raw or ready to hang.</p>
       <div class="qbox" id="price">
-        <div class="qhead"><b>Instant price tool</b><span>Laser- and router-cut parts, priced in seconds.</span></div>
+        <div class="qhead"><b>Instant price tool</b><span data-laser>Router-cut parts, priced in seconds.</span></div>
         <label class="qdrop" id="qdrop">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5M4 16v3a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
           <span><b>Drop an SVG or DXF</b> or choose a file</span>
@@ -285,6 +285,8 @@
 }
 </script>
 <script>
+// Laser cutting is back February 1, 2027 (LASER_BACK in shop/pricing.js). Until then the price box says router-cut only.
+if (Date.now() >= Date.parse('2027-02-01T05:00:00Z')) document.querySelector('[data-laser]').textContent = 'Laser- and router-cut parts, priced in seconds.';
 // Instant price tool in the hero: a dropped or chosen SVG/DXF is passed to custom-cut.html in sessionStorage
 // (the shop reads it once on load); a typed request goes as ?ask= through the form's normal GET.
 {

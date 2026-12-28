@@ -25,10 +25,11 @@
 //   /admin/file/<id>        an uploaded drawing, as the customer sent it
 //
 // Sign-in is one password (the ADMIN_PASSWORD secret), kept in a signed cookie for 30 days.
-import { actualThickness, MATERIALS, SHOP, LASER, ROUTER_BITS, describe, fmtFrac, fmtBit, vDepth, bevelOf, bevelClear, shown, stockSize, SHIPPING } from '../shop/pricing.js';
+import { actualThickness, MATERIALS, SHOP, LASER, ROUTER_BITS, describe, fmtFrac, fmtBit, vDepth, bevelOf, bevelClear, shown, stockSize, SHIPPING, rushDay, shopToday } from '../shop/pricing.js';
 import { pricesPage, savePrices, addPage, saveAdd, removePage, saveRemove, saveRestore, renamePage, saveRename } from './prices.js';
 import { lastCleanup } from './cleanup.js';
 import { loadStock, saveStock, quarter } from './stock.js';
+import { countRush } from './rush.js';
 import { usePricing } from './settings.js';
 import { labelCard, labelPost, printPage, manyBoxes, labelsOf } from './labels.js';
 import { itemGeometry, piecesIn, pocketLayer, mmText, layout, nest, fromPlan, NEST, toDxf, partSvg, layoutSvg, sheetFor, LAYERS, marginFor, spacingFor, zonesUsed, ZONES, offcutArea, recutSheet, stockCuts } from './nest.js';
@@ -136,7 +137,7 @@ main{max-width:1180px;margin:0 auto;padding:24px}h1{font-size:26px;margin:0 0 4p
 table{width:100%;border-collapse:collapse;background:#fff;border:1px solid #e1e3df;border-radius:12px;overflow:hidden}th,td{text-align:left;padding:10px 12px;border-bottom:1px solid #eceeea;vertical-align:top}
 th{font:600 11px/1 ui-monospace,monospace;letter-spacing:.08em;text-transform:uppercase;color:#6b737a;background:#fafaf8}tr:last-child td{border-bottom:0}
 .pill{display:inline-block;padding:3px 9px;border-radius:999px;font-size:12px;font-weight:600;background:#eef1f6;color:#2a3a5a;white-space:nowrap}
-.s-new{background:#e8f0ff;color:#1d4fd0}.s-hold{background:#fff1dc;color:#8a5a12}.s-cut,.s-ready{background:#e3f5e8;color:#1f7a3d}.s-shipped,.s-done{background:#eceeea;color:#545c63}.s-cancelled{background:#fdeceb;color:#8a2b1d}
+.s-new{background:#e8f0ff;color:#1d4fd0}.s-hold{background:#fff1dc;color:#8a5a12}.s-cut,.s-ready{background:#e3f5e8;color:#1f7a3d}.s-shipped,.s-done{background:#eceeea;color:#545c63}.s-cancelled{background:#fdeceb;color:#8a2b1d}.s-rush{background:#b3261e;color:#fff}
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}.muted{color:#6b737a}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:16px}
 .part{display:grid;grid-template-columns:230px 1fr;gap:18px;align-items:start}.part svg{background:#fafaf8;border:1px solid #eceeea;border-radius:10px;max-width:100%;height:auto}
 @media(max-width:700px){.part{grid-template-columns:1fr}main{padding:14px}}
@@ -164,7 +165,18 @@ ${msg ? `<p style="color:#8a2b1d">${esc(msg)}</p>` : ''}
 const pill = (o) => `<span class="pill s-${esc(o.status)}">${esc(statusOf(o))}</span>`;
 const jobPill = (o) => (isJob(o) ? '<span class="pill">Added by you</span>' : '');
 const ago = (iso) => { const d = Math.floor((Date.now() - Date.parse(iso)) / 86400000); return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`; };
-const leadOf = (o) => (o.lead && o.lead.label === 'Ordered in' ? '<span class="pill s-hold">Order material</span>' : '');
+const leadOf = (o) => (o.rush ? rushPill(o) : o.lead && o.lead.label === 'Ordered in' ? '<span class="pill s-hold">Order material</span>' : '');
+// A rush order (Matt, 2026-12-27): red until its parts are cut. dueFirst: open rush orders before the rest, soonest first.
+const rushOpen = (o) => !!o.rush && ['new', 'hold'].includes(o.status);
+// The date was missed: the first time the shop said it was cut or ready, or today while it still waits. Not while it's on hold for the
+// customer. The rush charge is then theirs again (Matt, 2026-12-27).
+function rushMissed(o) {
+  if (!o.rush || ['hold', 'cancelled'].includes(o.status)) return false;
+  const x = o.log.find((l) => /^(All parts cut|Status: (Cut|Ready|Shipped|Picked))/.test(l.text));
+  return shopToday(x ? new Date(x.at) : new Date()) > o.rush.by;
+}
+const rushPill = (o) => (o.rush ? `<span class="pill${rushOpen(o) ? ' s-rush' : ''}">Rush: ${rushOpen(o) && rushMissed(o) ? 'was due' : 'ready by'} ${esc(rushDay(o.rush.by))}</span>` : '');
+const dueFirst = (list, of = (x) => x) => list.slice().sort((a, b) => { const x = of(a), y = of(b); return rushOpen(y) - rushOpen(x) || (rushOpen(x) ? x.rush.by.localeCompare(y.rush.by) : 0); });
 
 // What the daily cleanup (worker/cleanup.js) last did, in red when it had trouble or hasn't run for 3 days.
 function cleanupLine(c) {
@@ -175,7 +187,7 @@ function cleanupLine(c) {
 }
 
 async function ordersPage(env, all, msg = '') {
-  const every = await listOrders(env), orders = every.filter((o) => all || OPEN.includes(o.status));
+  const every = await listOrders(env), orders = all ? every : dueFirst(every.filter((o) => OPEN.includes(o.status)));
   const jobs = orders.filter(isJob).length, paid = orders.length - jobs, n = (x, one) => `${x} ${one}${x === 1 ? '' : 's'}`;
   const close = (o) => (isJob(o) && ['cut', 'ready'].includes(o.status) ? `<form method="post" action="/admin/job/${o.ref}/close" style="margin-top:6px"><button class="light" style="padding:6px 12px;font-size:13px">Close job</button></form>` : '');
   const rows = orders.map((o) => {
@@ -185,7 +197,7 @@ async function ordersPage(env, all, msg = '') {
       <td>${o.lines.map((l) => `<div>${l.cut ? '✓ ' : ''}${esc(l.item.qty)} × ${esc(l.text)}</div>`).join('')}</td>
       <td>${!emailed(o) ? '' : freight(o) ? 'Freight' : shipping(o) ? 'Ship' : 'Pickup'}</td><td class="mono">${isJob(o) ? '' : money(o.paid ? o.paid.amount : o.subtotal)}</td><td>${pill(o)} ${leadOf(o)}${close(o)}</td></tr>`;
   }).join('');
-  return shell(all ? 'All orders' : 'Open orders', `${msg ? `<div class="card" style="background:#e3f5e8;border-color:#bfe3c9">${esc(msg)}</div>` : ''}<h1>${all ? 'All orders' : 'Open orders'}</h1><p class="sub">${paid || !jobs ? n(paid, 'order') : ''}${paid && jobs ? ' and ' : ''}${jobs ? `${n(jobs, 'job')} you added` : ''}. Newest first.</p>
+  return shell(all ? 'All orders' : 'Open orders', `${msg ? `<div class="card" style="background:#e3f5e8;border-color:#bfe3c9">${esc(msg)}</div>` : ''}<h1>${all ? 'All orders' : 'Open orders'}</h1><p class="sub">${paid || !jobs ? n(paid, 'order') : ''}${paid && jobs ? ' and ' : ''}${jobs ? `${n(jobs, 'job')} you added` : ''}. ${!all && orders.some(rushOpen) ? 'Rush orders, then newest first' : 'Newest first'}.</p>
     ${all ? '' : jobForm(every)}
     ${orders.length ? `<table><tr><th>Order</th><th>Customer</th><th>Parts</th><th>Getting it</th><th>Paid</th><th>Status</th></tr>${rows}</table>` : '<div class="card">No orders here yet.</div>'}
     ${cleanupLine(await lastCleanup(env))}`, all ? 'all' : 'orders');
@@ -248,7 +260,7 @@ async function orderPage(env, o, site, msg = '', labelHtml = '', mailHtml = '') 
         : shipping(o) ? `${manyBoxes(o) ? `<dt>Boxes</dt><dd>${manyBoxes(o).map((b, i) => `<b>${i + 1}.</b> ${esc(b.name)} (${b.l}″ × ${b.w}″ × ${b.h}″), about ${Math.ceil(b.packedLb)} lb packed<div class="muted">${esc((b.contents || []).join(', '))}</div>`).join('')}${packNote(manyBoxes(o).find((b) => b.over) || manyBoxes(o).find((b) => b.cut) || {})}</dd>` : `<dt>Box</dt><dd>${o.delivery.box ? `${esc(o.delivery.box.name)} (${o.delivery.box.l}″ × ${o.delivery.box.w}″${o.delivery.box.h ? ` × ${o.delivery.box.h}″` : ''})${packNote(o.delivery.box)}` : esc(o.delivery.label)}</dd><dt>Weight</dt><dd>About ${Math.max(1, Math.ceil((o.delivery.box && o.delivery.box.packedLb) || o.weightLb || 0))} lb${o.delivery.box && o.delivery.box.packedLb ? ' packed' : ''}</dd>`}<dt>Paid service</dt><dd>${o.delivery.live ? `${esc(o.delivery.live.label)}. EasyPost priced it at ${money(o.delivery.live.rate)} to ZIP ${esc(o.delivery.live.zip)}, plus ${money(o.delivery.live.packing)} packing.` : 'Flat box price'}${o.delivery.flatFallback ? '<br><b>Check the label price: EasyPost didn’t answer at checkout, so this was charged at the flat box price.</b>' : ''}${o.zipFlag ? `<br><b>Check the label price: priced to ZIP ${esc(o.zipFlag.quoted)}, but the address is ZIP ${esc(o.zipFlag.address)}.</b>` : ''}</dd><dt>Paid for shipping</dt><dd>${money(o.delivery.amount)}</dd><dt>Address</dt><dd style="white-space:pre-line">${esc(addr)}</dd><dt>Tracking</dt><dd>${esc(o.tracking || '–')}</dd>`
         : '<dt>Where</dt><dd>30 Crispell Lane, New Paltz</dd>'}
         <dt>Promised</dt><dd>${esc(o.lead ? o.lead.text : '')}</dd></dl></div>
-      <div class="card"><h2 style="margin-top:0">Money</h2><dl class="kv"><dt>Parts</dt><dd class="mono">${money(o.subtotal)}</dd><dt>Paid in total</dt><dd class="mono">${money(o.paid ? o.paid.amount : 0)}</dd>${o.paid && o.paid.payment_intent ? `<dt>Stripe</dt><dd><a href="https://dashboard.stripe.com/payments/${esc(o.paid.payment_intent)}">Payment and refunds</a></dd>` : ''}${o.terms ? `<dt>Terms</dt><dd>Agreed to the ${esc(termsDay(o.terms.version))} terms, ${esc(String(o.terms.agreed || '').slice(0, 16).replace('T', ' '))} UTC</dd>` : ''}</dl></div>
+      <div class="card"><h2 style="margin-top:0">Money</h2><dl class="kv"><dt>Parts</dt><dd class="mono">${money(o.subtotal)}${o.rush ? `, with ${money(o.rush.fee)} for rush` : ''}</dd>${rushMissed(o) ? `<dt>Rush date missed</dt><dd style="color:#8a2b1d"><b>Refund the rush charge: ${money(o.rush.fee)}, plus any sales tax on it.</b> It was due ${esc(rushDay(o.rush.by))}. If you were waiting on the customer, the date moved by that long.</dd>` : ''}<dt>Paid in total</dt><dd class="mono">${money(o.paid ? o.paid.amount : 0)}</dd>${o.paid && o.paid.payment_intent ? `<dt>Stripe</dt><dd><a href="https://dashboard.stripe.com/payments/${esc(o.paid.payment_intent)}">Payment and refunds</a></dd>` : ''}${o.terms ? `<dt>Terms</dt><dd>Agreed to the ${esc(termsDay(o.terms.version))} terms, ${esc(String(o.terms.agreed || '').slice(0, 16).replace('T', ' '))} UTC</dd>` : ''}</dl></div>
     </div>`}
     ${labelHtml}
     <h2>Parts</h2>${parts.join('')}
@@ -305,6 +317,7 @@ async function saveOrderForm(request, env, o) {
   if (form.has('tracking')) { const t = String(form.get('tracking')).trim().slice(0, 300); if (t !== (o.tracking || '')) { o.tracking = t; if (t) o.log.push({ at: new Date().toISOString(), text: `Tracking: ${t}` }); } }
   o.shopnote = String(form.get('shopnote') || '').slice(0, 4000);
   await saveOrder(env, o);
+  if (o.rush && o.status !== before) await countRush(env, o);   // a cancelled rush order gives its spot back
   return trouble;
 }
 
@@ -691,6 +704,7 @@ async function batchPage(env, msg = '') {
     const { lay, missing, sh, rounds, parts } = await groupLayout(env, g, inv);
     const orders = new Set(g.entries.map((e) => e.o.ref)).size;
     const pieces = parts.reduce((t, p) => t + p.qty, 0) || g.entries.reduce((t, e) => t + e.qty, 0);
+    const rushed = dueFirst([...g.entries, ...(g.waiting || [])], (e) => e.o).map((e) => e.o).filter(rushOpen);
     const on = (e) => lay.sheets.map((s, i) => (s.placed.some((c) => c.part.line === e.label) ? i + 1 : 0)).filter(Boolean);
     const ordered = MATERIALS[g.item.material].lead === 'order';
     const k = encodeURIComponent(g.key);
@@ -698,7 +712,7 @@ async function batchPage(env, msg = '') {
     const people = g.lock ? 0 : new Set(g.entries.filter((e) => !e.o.batched && emailed(e.o)).map((e) => e.o.ref)).size;
     const go = people && env.CUSTOMER_MAILER ? ` onclick="return confirm('This starts the batch and emails ${people} customer${people > 1 ? 's' : ''} that their order is in process. Download the cut file?')"` : '';
     const lb = (i, one) => (sh.laser ? `<a class="btn"${go} href="/admin/batch/lbrn2?g=${k}&amp;sheet=${i + 1}">${one ? 'LightBurn file' : `Sheet ${i + 1} LightBurn`}</a>` : '');
-    return `<div class="card"><div class="row" style="justify-content:space-between"><div><h2 style="margin:0">${esc(groupTitle(g.item))}</h2>
+    return `<div class="card"><div class="row" style="justify-content:space-between"><div><h2 style="margin:0">${esc(groupTitle(g.item))}${rushed.length ? ` ${rushPill(rushed[0])}` : ''}</h2>
         <p class="sub" style="margin:4px 0 0">${pieces} piece${pieces > 1 ? 's' : ''} from ${orders} order${orders > 1 ? 's' : ''} · ${sheetSummary(lay, sh.laser)}${g.item.wide ? ' · <b>from 5′ × 5′ sheets: check they’re on the shelf</b>' : ordered ? ' · <b>ordered-in material: check it has arrived</b>' : ''}</p></div>
         <div class="row">${lay.sheets.length > 1 ? lay.sheets.map((_, i) => `<a class="btn"${go} href="/admin/batch/dxf?g=${k}&amp;sheet=${i + 1}">Sheet ${i + 1} DXF</a>${lb(i)}`).join('') + `<a class="btn light"${go} href="/admin/batch/dxf?g=${k}">All sheets</a>` : `<a class="btn"${go} href="/admin/batch/dxf?g=${k}&amp;sheet=1">Download DXF</a>${lb(0, true)}`}
         <a class="btn light" href="/admin/batch/finish?g=${k}">Mark all cut…</a></div></div>
@@ -710,8 +724,11 @@ async function batchPage(env, msg = '') {
       ${missing.length ? `<p style="color:#8a2b1d">Drawings missing for ${esc(missing.join(', '))}.</p>` : ''}
       ${lay.warnings.map((w) => `<p style="color:#8a2b1d">${esc(w)}</p>`).join('')}
       <div style="margin:12px 0">${layoutSvg(lay)}</div>
-      <table><tr><th>Label</th><th>Order</th><th>Part</th><th>Qty</th><th>Notes</th></tr>${g.entries.map((e) => `<tr><td class="mono"><b>${esc(e.label)}</b>${lay.sheets.length > 1 && on(e).length ? `<div class="muted">sheet${on(e).length > 1 ? 's' : ''} ${on(e).join(', ')}</div>` : ''}</td><td><a href="/admin/order/${e.o.ref}">${esc(e.o.number)}</a><div class="muted">${byLine(e.o)}</div></td><td>${esc(e.l.text)}${apartLine(g, e)}</td><td class="mono">${esc(e.qty)}${e.l.recut && !g.lock ? ` <span class="muted">(recut${e.pieces ? '' : ` of ${esc(e.l.item.qty)}`})</span>` : ''}</td><td>${esc(e.l.item.note || '')}</td></tr>`).join('')}</table></div>`;
+      <table><tr><th>Label</th><th>Order</th><th>Part</th><th>Qty</th><th>Notes</th></tr>${g.entries.map((e) => `<tr><td class="mono"><b>${esc(e.label)}</b>${lay.sheets.length > 1 && on(e).length ? `<div class="muted">sheet${on(e).length > 1 ? 's' : ''} ${on(e).join(', ')}</div>` : ''}</td><td><a href="/admin/order/${e.o.ref}">${esc(e.o.number)}</a> ${rushPill(e.o)}<div class="muted">${byLine(e.o)}</div></td><td>${esc(e.l.text)}${apartLine(g, e)}</td><td class="mono">${esc(e.qty)}${e.l.recut && !g.lock ? ` <span class="muted">(recut${e.pieces ? '' : ` of ${esc(e.l.item.qty)}`})</span>` : ''}</td><td>${esc(e.l.item.note || '')}</td></tr>`).join('')}</table></div>`;
   }));
+  // Groups with a rush order in them come first, the soonest at the top.
+  const soonest = groups.map((g) => dueFirst([...g.entries, ...(g.waiting || [])], (e) => e.o).map((e) => e.o)[0] || {});
+  blocks.splice(0, blocks.length, ...dueFirst(blocks.map((b, i) => ({ b, o: soonest[i] })), (x) => x.o).map((x) => x.b));
   return shell('Weekly batch', `${msg ? `<div class="card" style="background:#e3f5e8;border-color:#bfe3c9">${esc(msg)}</div>` : ''}<div class="row" style="justify-content:space-between"><div><h1>Weekly batch</h1><p class="sub">Every part not yet cut, from paid orders and jobs you added, grouped by material, thickness, and machine. Orders on hold are left out.</p></div><a class="btn light noprint" href="/admin#add-job">Add your own parts</a></div>
     ${signs}${groups.length ? legend + blocks.join('') : signs ? '' : '<div class="card">Nothing waiting to be cut.</div>'}`, 'batch');
 }
@@ -730,7 +747,7 @@ function waitingCard(g, waiting, cutting) {
   const n = byOrder.size, them = n > 1 ? 'them' : 'it', os = [...byOrder.values()].map((es) => es[0].o), one = os.every(isJob) ? 'job' : os.some(isJob) ? 'order or job' : 'order';
   const kind = (k) => (one === 'order or job' ? 'orders and jobs' : `${one === 'order' ? 'paid order' : one}${k > 1 ? 's' : ''}`), these = n > 1 ? (one === 'order or job' ? 'these' : `these ${one}s`) : `this ${one}`;
   return `<div class="waiting"><h3>${n} ${kind(n)}${n > 1 ? ' are' : ' is'} not in this batch</h3>
-        <ul>${[...byOrder.values()].map((es) => `<li><b>${esc(whose(es[0].o) || 'No name')}</b>, <a href="/admin/order/${es[0].o.ref}">${esc(es[0].o.number)}</a>: ${es.map((e) => `${esc(e.label)}${e.qty > 1 ? ` ×${e.qty}` : ''}`).join(', ')}, ${isJob(es[0].o) ? 'added' : 'paid'} ${ago(es[0].o.created)}</li>`).join('')}</ul>
+        <ul>${[...byOrder.values()].map((es) => `<li><b>${esc(whose(es[0].o) || 'No name')}</b>, <a href="/admin/order/${es[0].o.ref}">${esc(es[0].o.number)}</a>: ${es.map((e) => `${esc(e.label)}${e.qty > 1 ? ` ×${e.qty}` : ''}`).join(', ')}, ${isJob(es[0].o) ? 'added' : 'paid'} ${ago(es[0].o.created)} ${rushPill(es[0].o)}</li>`).join('')}</ul>
         ${cutting ? `<p>This group has recuts, so it’s already being cut. Press <b>Mark all cut</b> when it’s done, and ${these} ${n > 1 ? 'become' : 'becomes'} the next batch.</p>`
     : `<p><b>Not cut yet?</b> Add ${them}, then download the new cut file. The layout changes, so don’t use the old one.<br><b>Already cut?</b> Press <b>Mark all cut</b>, and ${these} ${n > 1 ? 'become' : 'becomes'} the next batch.</p>
         <form method="post" action="/admin/batch/unlock" style="margin-top:14px" onsubmit="return confirm('Lay this group out again with ${these} in it? Only do this before cutting it.')"><input type="hidden" name="g" value="${esc(g.key)}"><button>Add to this batch</button></form>`}</div>`;

@@ -4,10 +4,20 @@
 
 <!--style-->
 .cc-hero h1 { max-width: 14ch; }
-.cc-hero .facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--rule-2); }
-.cc-hero .facts div { padding: 14px 0; border-bottom: 1px solid var(--rule); display: grid; gap: 4px; }
-.cc-hero .facts b { font: 600 1.35rem/1 var(--f-sans); letter-spacing: -0.03em; }
-.cc-hero .facts span { font-size: .86rem; color: var(--ink-2); }
+.cc-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); border-top: 1px solid var(--rule-2); }
+.cc-facts div { padding: 14px 0; border-bottom: 1px solid var(--rule); display: grid; gap: 4px; }
+.cc-facts b { font: 600 1.35rem/1 var(--f-sans); letter-spacing: -0.03em; }
+.cc-facts span { font-size: .86rem; color: var(--ink-2); }
+
+.cc-stars { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; justify-self: start; min-height: 32px; color: var(--ink); text-decoration: none; font-size: 1rem; }
+.cc-stars i { font-style: normal; color: #b86e00; letter-spacing: .08em; font-size: 1.15rem; line-height: 1; }
+.cc-stars span { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--rule-2); }
+.cc-see { justify-self: start; margin-top: -14px; font-size: 1rem; }
+.cc-stars:hover span { text-decoration-color: currentColor; }
+.try { margin: 0; color: var(--ink-2); font-size: 1rem; }
+.try[hidden] { display: none; }
+.try .link { background: none; border: 0; padding: 6px 0; font: 600 1rem/1.3 var(--f-sans); color: var(--accent); text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.fmsg.try-on { background: var(--accent-2); color: var(--ink); font-size: 1rem; }
 
 .cc { display: grid; grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); gap: clamp(20px, 3vw, 40px); align-items: start; }
 .cc-stage { position: sticky; top: calc(var(--head-h) + 20px); display: grid; gap: 14px; }
@@ -161,6 +171,9 @@
 .ways b { font-weight: 600; font-size: .95rem; line-height: 1.3; }
 .ways em { font: 500 .92rem/1.3 var(--f-mono); font-style: normal; }
 .ways small { grid-column: 2 / -1; color: var(--ink-2); font-size: .82rem; }
+.ways[hidden], .speed-note[hidden] { display: none; }
+.speed-note { margin: 0; padding: 12px 14px; border-radius: 12px; background: #fff6e6; color: #6b4a12; font-size: .9375rem; line-height: 1.45; }
+#speed:not([hidden]) ~ #ways { padding-top: 18px; border-top: 1px solid var(--rule-2); }
 .ship-zip { display: grid; grid-template-columns: auto 8.5em; justify-content: start; gap: 6px 12px; align-items: center; }
 .ship-zip[hidden] { display: none; }
 .ship-zip label { font-weight: 600; font-size: .95rem; }
@@ -184,6 +197,24 @@
 .fallback[hidden] { display: none; }
 .fallback .row { display: flex; flex-wrap: wrap; gap: 10px; }
 .fallback .btn { width: auto; min-height: 44px; }
+
+.made-g { display: grid; gap: 16px; grid-template: "v1 sign sign v2" clamp(210px, 21vw, 290px) "v1 panel shelf v2" clamp(210px, 21vw, 290px) / minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); }
+.made-s { display: contents; }
+.made-s:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.made-g figure { position: relative; margin: 0; border-radius: 18px; overflow: hidden; background: var(--paper-2); }
+.made-g img, .made-g video { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; display: block; }
+.made-g figcaption { position: absolute; left: 0; right: 0; bottom: 0; display: grid; gap: 2px; padding: 44px 18px 14px; color: #fff; background: linear-gradient(180deg, rgba(10,13,16,0), rgba(10,13,16,.84)); pointer-events: none; }
+.made-g figcaption b { font-size: 1.05rem; font-weight: 600; line-height: 1.3; }
+.made-g figcaption span { font-size: .9375rem; line-height: 1.35; }
+.m-sign { grid-area: sign; } .m-v1 { grid-area: v1; } .m-panel { grid-area: panel; } .m-shelf { grid-area: shelf; } .m-v2 { grid-area: v2; }
+@media (max-width: 900px) {
+  .made-g { display: grid; grid-template: none / minmax(0, 1fr); gap: 12px; } .made-g figure { grid-area: auto; }
+  .made-g .m-sign { aspect-ratio: 2 / 1; }
+  .made-s { display: flex; gap: 12px; overflow-x: auto; scroll-snap-type: x proximity; margin-inline: -16px; padding: 0 16px 10px; scroll-padding-inline: 16px; }
+  .made-s figure { flex: none; height: 330px; width: 270px; scroll-snap-align: start; }
+  .made-s .m-v1, .made-s .m-v2 { width: 200px; }
+}
+@media (max-width: 560px) { .made-g .m-sign { aspect-ratio: auto; background: var(--ink); } .m-sign img { position: static; height: auto; } .m-sign figcaption { position: static; padding: 12px 18px 14px; background: none; } }
 
 .cc-how ol { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 1px; background: var(--rule-2); border: 1px solid var(--rule-2); border-radius: 20px; overflow: hidden; counter-reset: s; }
 .cc-how li { background: #fff; padding: clamp(22px, 2.6vw, 32px); display: grid; gap: 10px; align-content: start; }
@@ -281,12 +312,13 @@
 @media (max-width: 980px) { .cc, .cart { grid-template-columns: minmax(0, 1fr); } .cc-stage, .cart-sum { position: relative; top: 0; } .cc-board { aspect-ratio: 16 / 10; }
   /* Phones and tablets: the controls come first, then the preview and the price. */
   .cc-form { order: -1; } html { scroll-padding-bottom: 90px; } .cc-how ol { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (max-width: 560px) { .cc-hero .facts div { padding: 10px 0; } .cc-hero .facts b { font-size: 1.1rem; } .cc-hero .facts span { display: none; } .cc-ship { font-size: .86rem; }
+@media (max-width: 560px) { .cc-hero { padding-block: 22px 6px; } .cc-hero .wrap, .cc-hero .copy { gap: 12px; } .cc-hero .crumbs, .cc-see, .cc-hero .lede .more, .cc-hero .cc-facts { display: none; } .cc-hero h1 { max-width: none; font-size: clamp(1.7rem, 8.2vw, 2.1rem); }
+  .cc-facts { gap: 0 16px; margin-top: 10px; } .cc-facts div { align-content: start; } .cc-facts b { font-size: 1.1rem; } .cc-ship { font-size: .86rem; }
   .cc-ticket { grid-template-columns: repeat(2, minmax(0, 1fr)); } .dims { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cc-how ol { grid-template-columns: minmax(0, 1fr); }
   .cc-price { padding: 14px 16px; gap: 10px 14px; bottom: 8px; } .cc-price .amt b { font-size: 1.6rem; } .cc-price .amt span#p-unit { font-size: .72rem; } .cc-price .lead { display: none; } .cc-price .btn { padding: 0 18px; min-height: 46px; } }
 
 /* readability pass 2 (Dec 2026): nothing under 13px, running text 14-15px+, inputs 16px */
-.cc-hero .facts span { font-size: .9375rem; }
+.cc-facts span { font-size: .9375rem; }
 .cc-board .tag, .cc-board .scale { font-size: .8125rem; letter-spacing: .06em; }
 .cc-board .scale { bottom: 6px; right: 10px; }
 .cc-ticket dt { font-size: .8125rem; letter-spacing: .08em; line-height: 1.2; }
@@ -363,13 +395,15 @@
     <div class="copy">
       <nav class="crumbs" aria-label="Breadcrumb"><a href="./">Hudson Valley CNC</a><i>/</i><span>Shop</span><i>/</i><span>Custom cut</span></nav>
       <h1>Upload a drawing. Get a price. We cut it.</h1>
+      <a class="cc-stars" href="https://g.page/r/CUB6UN1DRiqjEBM" target="_blank" rel="noopener"><i aria-hidden="true">★★★★★</i><span>5.0 on Google reviews</span></a>
+      <a class="link cc-see" href="#made">See recent parts ↓</a>
     </div>
     <div class="side">
-      <p class="lede">Send an SVG or DXF, pick a material, and see your price right away, with quantity breaks built in. No drawing? Type what you need, like a 6″ star or a 4″ × 12″ oval, and we draw it for you. Cut on our laser and CNC router in New Paltz, NY.</p>
-      <div class="facts">
+      <p class="lede">Send an SVG or DXF, pick a material, and see your price right away<span class="more">, with quantity breaks built in. No drawing? Type what you need, like a 6″ star or a 4″ × 12″ oval, and we draw it for you. Cut on our laser and CNC router in New Paltz, NY</span>.</p>
+      <div class="cc-facts" id="facts">
         <div><b>Parts up to 47.5″ × 95.5″</b><span>Or 59.5″ × 59.5″ in birch and poplar plywood. Bigger parts are quoted.</span></div>
         <div><b data-maxbreak>Up to 25% off</b><span>Quantity breaks from 10 pieces</span></div>
-        <div><b>Cut in 7–10 days</b><span>Then 2–5 days to ship, or pick up</span></div>
+        <div><b>Cut in 7–10 days</b><span>Rush: 3 business days</span></div>
         <div><b data-minimum>$40 minimum</b><span>One part is a fine order</span></div>
       </div>
     </div>
@@ -406,9 +440,6 @@
       <label><input type="radio" name="mode" value="shape"><span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20l1-4.5L16.5 4a2.1 2.1 0 013 3L8 18.5 4 20z"/><path d="M14.5 6l3.5 3.5"/></svg><b>No drawing?</b><small>Type what you need, or pick a shape: we draw it for you</small></span></label>
     </div>
 
-    <p class="cc-ai cc-off" id="laser-off"><b>Laser cutting is paused until February 1.</b> A new laser is on its way. The CNC router is running as usual, and cuts acrylic, plywood, and MDF.</p>
-    <p class="cc-ai"><b>Designing with Claude or ChatGPT?</b> Paste in our drawing rules first, so its file fits our sheets and machines. <a class="link" href="designed-with-ai.html">Get the rules →</a></p>
-
     <fieldset class="cc-step only-file">
       <legend><i>01</i> Your drawing</legend>
       <label class="drop" id="drop">
@@ -417,6 +448,8 @@
         <b id="drop-b">Drop an SVG or DXF here, or browse</b>
         <span id="drop-s">One part or a whole set, drawn at full size. Up to 5 MB.</span>
       </label>
+      <p class="try" id="try">Just looking? <button type="button" class="link" id="try-b">Try a sample drawing</button></p>
+      <div class="fmsg try-on" id="try-on" role="status" hidden><span><b>This is our sample, a shelf bracket.</b> Change the material or quantity below to see the price move. Then price your own.</span></div>
       <div class="fmsg bad" id="f-bad" hidden></div>
       <div class="fmsg warn" id="f-warn" hidden></div>
       <div class="dims" id="f-units-row" hidden>
@@ -447,6 +480,9 @@
       </details>
       <p class="quote-alt">Have a PDF, AI, DWG, or STEP file, or a photo or filled-in area to engrave? <a class="link" href="contact.html">Ask for a quote →</a></p>
     </fieldset>
+
+    <p class="cc-ai cc-off" id="laser-off"><b>Laser cutting is paused until February 1.</b> A new laser is on its way. The CNC router is running as usual, and cuts acrylic, plywood, and MDF.</p>
+    <p class="cc-ai"><b>Designing with Claude or ChatGPT?</b> Paste in our drawing rules first, so its file fits our sheets and machines. <a class="link" href="designed-with-ai.html">Get the rules →</a></p>
 
     <fieldset class="cc-step only-shape">
       <legend><i>01</i> Shape and size</legend>
@@ -538,12 +574,33 @@
     else if (form.classList.contains('mode-shape')) form.querySelector('.ask').after(board);
     else document.getElementById('f-warn').before(board);
   }
+  // On phones the upload button comes first, and the facts from the heading go under the price (2026-12-27).
+  function placeFacts() { var f = document.getElementById('facts'); if (placeFacts.phone.matches) document.querySelector('.cc-stage').append(f); else document.querySelector('.cc-hero .side').append(f); }
+  placeFacts.phone = matchMedia('(max-width: 560px)');
+  placeFacts.phone.addEventListener('change', placeFacts);
+  placeFacts();
   placeBoard.wide = matchMedia('(min-width: 981px)');
   placeBoard.wide.addEventListener('change', placeBoard);
   placeBoard();
   </script>
   <a class="cc-mini" id="mini" href="#price" hidden><span><small>Price</small><b id="m-total">$0.00</b></span><span class="go">Review and add <span class="arr">↓</span></span></a>
 
+</div></section>
+
+<section class="sec made" id="made"><div class="wrap">
+  <div class="sec-head">
+    <div><span class="eyebrow">Recent parts</span><h2>Fresh off the router.</h2></div>
+    <p class="lede">Baltic birch, MDF, PVC, and acrylic parts are priced right on this page. Hardwood, King StarBoard, and finished pieces are quoted. <a class="link" href="contact.html">Ask for a quote →</a></p>
+  </div>
+  <div class="made-g">
+    <figure class="m-sign"><img src="img/recent/order-here-sign-sm.jpg" srcset="img/recent/order-here-sign-sm.jpg 860w, img/recent/order-here-sign.jpg 1400w" sizes="(max-width: 900px) 420px, 50vw" width="860" height="430" loading="lazy" alt="Script sign reading order here, cut from Baltic birch in one piece"><figcaption><b>Counter sign</b><span>Baltic birch, ordered on this page</span></figcaption></figure>
+    <div class="made-s" tabindex="0" role="group" aria-label="More photos and clips of recent parts">
+    <figure class="m-v1"><video data-loop muted loop playsinline preload="none" poster="video/recent-starboard-poster.jpg" width="540" height="960" aria-label="Our router cutting a full sheet of small white parts"><source src="video/recent-starboard.mp4" type="video/mp4"></video><figcaption><b>Small parts</b><span>King StarBoard</span></figcaption></figure>
+    <figure class="m-panel"><img src="img/recent/plywood-panel-sm.jpg" srcset="img/recent/plywood-panel-sm.jpg 640w, img/recent/plywood-panel.jpg 1200w" sizes="(max-width: 900px) 300px, 25vw" width="640" height="640" loading="lazy" alt="Large plywood panel on the router with its holes drilled"><figcaption><b>Drilled panel</b><span>Plywood</span></figcaption></figure>
+    <figure class="m-shelf"><img src="img/recent/maple-corner-shelf-sm.jpg" srcset="img/recent/maple-corner-shelf-sm.jpg 640w, img/recent/maple-corner-shelf.jpg 1200w" sizes="(max-width: 900px) 300px, 25vw" width="640" height="640" loading="lazy" alt="Corner shelf with a wavy front edge, cut from hard maple and sanded"><figcaption><b>Corner shelf</b><span>Hard maple</span></figcaption></figure>
+    <figure class="m-v2"><video data-loop muted loop playsinline preload="none" poster="video/recent-vcarve-poster.jpg" width="540" height="960" aria-label="Close-up of a V bit carving letters into wood"><source src="video/recent-vcarve.mp4" type="video/mp4"></video><figcaption><b>V-carved letters</b><span>Wood sign</span></figcaption></figure>
+    </div>
+  </div>
 </div></section>
 
 <section class="sec paper" id="cart"><div class="wrap">
@@ -558,6 +615,8 @@
     </div>
     <aside class="cart-sum">
       <h3>Order summary</h3>
+      <div class="ways" id="speed" role="radiogroup" aria-label="How soon do you need it?" hidden></div>
+      <p class="speed-note" id="speed-note" role="status" hidden></p>
       <div class="ways" id="ways" role="radiogroup" aria-label="Pickup or shipping"></div>
       <div class="ship-zip" id="ship-zip" hidden><label for="zip">Ship to ZIP code</label><input id="zip" type="text" inputmode="numeric" autocomplete="postal-code" maxlength="10" placeholder="12561" aria-describedby="zip-note"><small id="zip-note" aria-live="polite"></small></div>
       <div class="sumrows">
@@ -565,6 +624,7 @@
         <div id="s-draw-row" hidden title="We draw your part and check the cut file before it goes on the machine. Charged once per design, not per piece."><span id="s-draw-lab">Drawing setup</span><span id="s-draw">$0.00</span></div>
         <div id="s-setup-row" hidden title="We check your files and set up the machine. Charged once for each different material and thickness, however many parts."><span id="s-setup-lab">Setup</span><span id="s-setup">$0.00</span></div>
         <div id="s-min-row" hidden><span id="s-min-lab">Small-order minimum</span><span id="s-min">$0.00</span></div>
+        <div id="s-rush-row" hidden><span>Rush order</span><span id="s-rush">$0.00</span></div>
         <div><span id="s-way-lab">Pickup</span><span id="s-way">$0.00</span></div>
         <div class="tot"><span id="s-tot-lab">Total before tax</span><span id="s-tot">$0.00</span></div>
       </div>

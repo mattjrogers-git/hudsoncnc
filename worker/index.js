@@ -17,7 +17,7 @@
 //
 // Setup is in worker/README.md.
 import { EmailMessage } from 'cloudflare:email';
-import { SIGN, priceCart, withLiveRate, SHOP, MATERIALS, LEAD, fmtBit, SHIPPING, setupWords } from '../shop/pricing.js';
+import { SIGN, priceCart, withLiveRate, SHOP, MATERIALS, LEAD, RUSH, RUSH_PROMISE, rushDay, fmtBit, SHIPPING, setupWords } from '../shop/pricing.js';
 import { parseDrawing, measure, measureItem, splitParts, piecesOf, withCarve, previewPath } from '../shop/drawing.js';
 import { admin, refreshStock } from './admin.js';
 import { usePricing, publicSettings } from './settings.js';
@@ -36,6 +36,7 @@ import { emailQuote } from './quote-mail.js';
 import { cleanSource, sourceDetail, FOUND } from './source.js';
 import { pricedApi, cleanVisits, recordEmailed, weeklyReport } from './priced.js';
 import { TERMS, termsDay } from '../shop/terms.js';
+import { countRush } from './rush.js';
 
 const MAX_UPLOAD = 5 * 1024 * 1024;
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
@@ -184,7 +185,7 @@ async function quoteEmail(request, env, site) {
   if (!cart.lines.length) return json({ error: 'Your order is empty.' }, 400);
   const zip = cleanZip(body.zip), ups = body.delivery === 'ups' && cart.shipping.find((s) => s.id === 'ups');
   if (ups && zip && liveOn(env)) { const q = await quoteRate(env, ups.boxes, zip); if (q) withLiveRate(cart, q); }
-  const r = await emailQuote(env, { email: body.email, trap: body.leave_blank, source: cleanSource(body.source), cart, way: ups && zip && (ups.live || !ups.liveOnly) ? cart.shipping.find((s) => s.id === 'ups') : null, zip,
+  const r = await emailQuote(env, { email: body.email, trap: body.leave_blank, source: cleanSource(body.source), cart, rush: !!body.rush && cart.rush.ok, way: ups && zip && (ups.live || !ups.liveOnly) ? cart.shipping.find((s) => s.id === 'ups') : null, zip,
     items: cart.lines.map((l, i) => ({ ...l.item, ...(items[i].preview ? { preview: items[i].preview } : {}) })) }, site);
   if (r.id) await recordEmailed(env, body.visits, r.id);
   return json(r.body, r.status);
@@ -210,9 +211,14 @@ async function checkout(request, env, url) {
   const terms = { version: TERMS.version, agreed: new Date().toISOString() };
   let items;
   try { items = await remeasure(body && body.items, env); } catch (e) { return orderProblem(e); }
-  const cart = priceCart(items);
+  // rush: the ready date the cart showed ('2026-12-31'), when they picked a rush order. The spots and the stock are looked up again.
+  const wantsRush = typeof body.rush === 'string' && body.rush;
+  if (wantsRush) await usePricing(env, true).catch((e) => console.log('pricing settings', e && e.message));
+  const cart = priceCart(items, { rush: !!wantsRush });
   if (cart.errors.length) return json({ error: cart.errors.join(' ') }, 400);
   if (!cart.lines.length) return json({ error: 'Your order is empty.' }, 400);
+  if (wantsRush && !cart.rushFee) return json({ error: cart.rush.why === 'order' ? 'Part of this order needs material we order in, so it can’t be a rush order. Pick the standard time.' : cart.rush.why === 'big' ? `Rush orders here go up to ${RUSH.maxSheets} sheets of material, and this one is bigger. Pick the standard time, or ask us for a rush quote.` : 'Our rush spots just filled up. Pick the standard time, or call 845-384-2994.', rush: cart.rush.why }, 400);
+  if (wantsRush && cart.rush.by !== body.rush) return json({ error: `A rush order placed now is ready by ${rushDay(cart.rush.by)}. If that works, press Check out again.`, rush: 'moved' }, 400);
   // Shipping is priced live to the customer's ZIP when EasyPost is set up (worker/shiprate.js), else the flat box price.
   const zip = cleanZip(body && body.zip);
   const upsWay = cart.shipping.find((s) => s.id === 'ups');
@@ -238,7 +244,9 @@ async function checkout(request, env, url) {
   f.append('billing_address_collection', 'auto');
   f.append('phone_number_collection[enabled]', 'true');
   if (way.id !== 'pickup') f.append('shipping_address_collection[allowed_countries][0]', 'US');
-  f.append('custom_text[submit][message]', `${way.quoted ? 'Freight isn’t included in this total: we email you that price, and it’s paid before your parts ship. ' : ''}${SHOP.batch} ${way.quoted ? cart.lead.text.replace(' Shipping adds 2–5 days.', '') : cart.lead.text} We check every file before cutting and will email you if anything needs a second look.`);
+  // A rush order's 3 days start when it's paid: no bank payments that take days to clear, and the page is good for an hour.
+  if (cart.rushFee) { f.append('excluded_payment_method_types[0]', 'us_bank_account'); f.append('expires_at', String(Math.floor(Date.now() / 1000) + 3600)); }
+  f.append('custom_text[submit][message]', `${way.quoted ? 'Freight isn’t included in this total: we email you that price, and it’s paid before your parts ship. ' : ''}${cart.rushFee ? '' : `${SHOP.batch} `}${way.quoted ? cart.lead.text.replace(' Shipping adds 2–5 days.', '') : cart.lead.text}${cart.rushFee ? ` ${RUSH_PROMISE}` : ''} We check every file before cutting and will email you if anything needs a second look.`);
   f.append('custom_fields[0][key]', 'notes');
   f.append('custom_fields[0][label][type]', 'custom');
   f.append('custom_fields[0][label][custom]', 'Notes for the shop (optional)');
@@ -288,6 +296,15 @@ async function checkout(request, env, url) {
     if (tax) f.append(`${k}[price_data][tax_behavior]`, 'exclusive');
     f.append(`${k}[price_data][product_data][name]`, cart.minimumKind === 'sign' ? `Sign order minimum (ColorCore and ColorBoard orders under ${money(SIGN.minimum)})` : `Small-order minimum (orders under ${money(SHOP.orderMinimum)} in parts)`);
   }
+  if (cart.rushFee) {
+    const k = `line_items[${cart.lines.length + (cart.drawingFee ? 1 : 0) + (cart.setupFee ? 1 : 0) + (cart.minimumCharge ? 1 : 0)}]`;
+    f.append(`${k}[quantity]`, '1');
+    f.append(`${k}[price_data][currency]`, SHOP.currency);
+    f.append(`${k}[price_data][unit_amount]`, String(Math.round(cart.rushFee * 100)));
+    if (tax) f.append(`${k}[price_data][tax_behavior]`, 'exclusive');
+    f.append(`${k}[price_data][product_data][name]`, `Rush order: ready in ${RUSH.days} business days`);
+    f.append('metadata[rush]', cart.rush.by);
+  }
   f.append('metadata[order_ref]', ref);
   f.append('metadata[terms]', `Agreed to the ${terms.version} terms at ${terms.agreed}`);
   f.append('metadata[delivery]', way.id);
@@ -301,8 +318,10 @@ async function checkout(request, env, url) {
   if (tax) f.append(`${sr}[tax_behavior]`, 'exclusive');
   // Calendar days, the same numbers the page shows: cut in 7–10 days, then 2–5 days to ship. Freight has no date until it's booked.
   if (!way.quoted) {
-    f.append(`${sr}[delivery_estimate][minimum][unit]`, 'day');
-    f.append(`${sr}[delivery_estimate][minimum][value]`, String(way.days[0]));
+    if (way.days[0] < way.days[1]) {   // a rush pickup has one date, not a range
+      f.append(`${sr}[delivery_estimate][minimum][unit]`, 'day');
+      f.append(`${sr}[delivery_estimate][minimum][value]`, String(way.days[0]));
+    }
     f.append(`${sr}[delivery_estimate][maximum][unit]`, 'day');
     f.append(`${sr}[delivery_estimate][maximum][value]`, String(way.days[1]));
   }
@@ -318,7 +337,7 @@ async function checkout(request, env, url) {
     return json({ error: 'Checkout could not start. Please try again, or send the order as a quote request.' }, 502);
   }
   // Keep the full, re-priced order so the payment webhook can email it with the drawings.
-  if (env.FILES) await env.FILES.put(`orders/pending/${ref}.json`, JSON.stringify({ ref, number, session: out.id, created: new Date().toISOString(), delivery: way, lead: cart.lead, source: cleanSource(body.source), visits: cleanVisits(body.visits), terms, subtotal: cart.subtotal, drawings: cart.drawings, drawingFee: cart.drawingFee, setups: cart.setups, setupFee: cart.setupFee, minimumCharge: cart.minimumCharge, minimumKind: cart.minimumKind, weightLb: cart.weightLb, lines: cart.lines.map((l) => ({ text: l.text, item: l.item, unit: l.unit, total: l.total, discount: l.discount, plan: l.plan })) }));
+  if (env.FILES) await env.FILES.put(`orders/pending/${ref}.json`, JSON.stringify({ ref, number, session: out.id, created: new Date().toISOString(), delivery: way, lead: cart.lead, source: cleanSource(body.source), visits: cleanVisits(body.visits), terms, subtotal: cart.subtotal, drawings: cart.drawings, drawingFee: cart.drawingFee, setups: cart.setups, setupFee: cart.setupFee, minimumCharge: cart.minimumCharge, minimumKind: cart.minimumKind, ...(cart.rushFee ? { rush: { fee: cart.rushFee, by: cart.rush.by } } : {}), weightLb: cart.weightLb, lines: cart.lines.map((l) => ({ text: l.text, item: l.item, unit: l.unit, total: l.total, discount: l.discount, plan: l.plan })) }));
   return json({ url: out.url });
 }
 
@@ -394,6 +413,7 @@ async function webhook(request, env, url) {
   order.status = 'new';
   order.log = [{ at: order.emailed, text: `Paid ${money(s.amount_total / 100)}` }];
   await env.FILES.put(`orders/paid/${ref}.json`, JSON.stringify(order));
+  await countRush(env, order).catch((e) => console.log('rush', ref, e && e.message));
   await refreshStock(env);   // the new order holds the sheets it needs (worker/stock.js)
   await env.FILES.delete(`orders/pending/${ref}.json`);
   await mailCustomer(env, order, 'received', site);   // the customer's order number and status link
@@ -436,6 +456,7 @@ async function orderEmail(order, s, env, site) {
   }
   const boxes = manyBoxes(order);
   const text = [
+    order.rush ? `RUSH ORDER: ready by ${rushDay(order.rush.by)}` : null,
     `New paid order ${order.number || ''}: ${money(s.amount_total / 100)}`,
     `Order page: ${site}/admin/order/${order.ref}`,
     `Customer's status page: ${trackLink(site, order)}`,
@@ -453,6 +474,7 @@ async function orderEmail(order, s, env, site) {
     order.drawingFee ? `Drawing setup (${order.drawings} design${order.drawings > 1 ? 's' : ''} to draw): ${money(order.drawingFee)}` : null,
     order.setupFee ? `Setup (${setupWords(order)}): ${money(order.setupFee)}` : null,
     order.minimumCharge ? `${order.minimumKind === 'sign' ? 'Sign order minimum' : 'Small-order minimum'}: ${money(order.minimumCharge)}` : null,
+    order.rush ? `Rush: ${money(order.rush.fee)}` : null,
     `Parts subtotal: ${money(order.subtotal)}`,
     order.discount ? `Discount code: -${money(order.discount)}` : null,
     order.discountFlag ? 'CHECK: this customer has ordered before but used a discount code. If it was the first-order code, you can ask them to pay the difference or let it go.' : null,
@@ -463,7 +485,7 @@ async function orderEmail(order, s, env, site) {
     order.terms ? `Agreed to the terms of ${termsDay(order.terms.version)} at checkout.` : null,
     s.payment_intent ? `Stripe: https://dashboard.stripe.com/payments/${s.payment_intent}` : null,
   ].filter((x) => x !== null).join('\n');
-  return mime(env.ORDER_FROM, env.ORDER_TO, `Order ${order.number ? order.number + ' ' : ''}${money(s.amount_total / 100)}: ${order.lines.length} part${order.lines.length > 1 ? 's' : ''}, ${c.name || 'online customer'}`, text, files, c.email);
+  return mime(env.ORDER_FROM, env.ORDER_TO, `${order.rush ? `RUSH, ready by ${rushDay(order.rush.by)}: ` : ''}Order ${order.number ? order.number + ' ' : ''}${money(s.amount_total / 100)}: ${order.lines.length} part${order.lines.length > 1 ? 's' : ''}, ${c.name || 'online customer'}`, text, files, c.email);
 }
 
 // ---------- signed downloads ----------
