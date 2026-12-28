@@ -293,7 +293,7 @@
 .cc-price .lead { color: #c9d0d5; }
 
 @media (min-width: 981px) { .cc-board { aspect-ratio: auto; height: clamp(220px, calc(100vh - var(--head-h) - 390px), 500px); } }
-@media (max-width: 980px) { .cc, .cart { grid-template-columns: minmax(0, 1fr); } .cc-stage, .cart-sum { position: relative; top: 0; } .cc-board { aspect-ratio: 16 / 10; }
+@media (max-width: 980px) { .cc, .cart { grid-template-columns: minmax(0, 1fr); } .cc-stage, .cart-sum { position: relative; top: 0; } .cc-board { aspect-ratio: 16 / 10; } .cc-board.is-3d { aspect-ratio: 6 / 5; }
   /* Phones and tablets: the controls come first, then the preview and the price. */
   .cc-form { order: -1; } html { scroll-padding-bottom: 90px; } .cc-how ol { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .cc-hero .facts div { padding: 10px 0; } .cc-hero .facts b { font-size: 1.1rem; } .cc-hero .facts span { display: none; } .cc-ship { font-size: .86rem; }
@@ -304,6 +304,30 @@
 .cc-hero .facts span { font-size: .9375rem; }
 .cc-board .tag, .cc-board .scale { font-size: .8125rem; letter-spacing: .06em; }
 .cc-board .scale { bottom: 6px; right: 10px; }
+/* The 3D view (shop/part-view.js): the Flat and 3D switch, Play the cut, and full screen. */
+.v3-host { position: absolute; inset: 0; } .v3-host[hidden] { display: none; }
+.cc-board.is-3d #cc-svg, .cc-board.is-3d .scale { visibility: hidden; }
+.cc-board .tag { max-width: calc(100% - 160px); }
+.v3-tags { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.v3-tags i { position: absolute; left: 0; top: 0; min-width: 22px; height: 22px; padding: 0 5px; border-radius: 11px; background: #fff; border: 1px solid #1d4fd0; color: #1d4fd0; font: 600 .8125rem/20px var(--f-mono); text-align: center; }
+.v3-switch { position: absolute; right: 10px; top: 10px; display: flex; padding: 3px; border-radius: 12px; background: rgba(255,255,255,.94); box-shadow: 0 1px 4px rgba(15,19,22,.14); }
+.v3-switch[hidden], .v3-bar[hidden], .v3-bar [hidden], .v3-hint[hidden] { display: none; }
+.v3-switch button { min-width: 52px; min-height: 40px; padding: 0 12px; border: 0; border-radius: 9px; background: none; color: var(--ink-2); font: 600 .9375rem/1 var(--f-body, inherit); cursor: pointer; }
+.v3-switch button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.v3-bar { position: absolute; left: 10px; right: 10px; bottom: 10px; display: flex; align-items: center; gap: 8px; pointer-events: none; }
+.v3-bar > * { pointer-events: auto; } .v3-gap { flex: 1; pointer-events: none !important; }
+.v3-bar button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 42px; padding: 0 16px 0 12px; border: 0; border-radius: 12px; background: rgba(255,255,255,.94); color: var(--ink); box-shadow: 0 1px 4px rgba(15,19,22,.14); font: 600 .9375rem/1 var(--f-body, inherit); cursor: pointer; }
+.v3-bar button.v3-ico { width: 42px; padding: 0; flex: none; }
+.v3-bar button:hover, .v3-switch button[aria-pressed="false"]:hover { color: var(--accent); }
+.v3-bar button:focus-visible, .v3-switch button:focus-visible, .v3-canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.cc-board .v3-bar svg { position: static; width: 20px; height: 20px; flex: none; }
+.v3-seek { flex: 1 1 60px; min-width: 60px; height: 42px; accent-color: var(--accent); }
+.is-cutting .v3-gap { display: none; }
+.v3-now { position: absolute; left: 0; bottom: 50px; padding: 8px 10px; border-radius: 8px; background: rgba(255,255,255,.92); color: var(--ink-2); font: 500 .875rem/1 var(--f-body, inherit); }
+.v3-hint { position: absolute; left: 50%; bottom: 62px; transform: translateX(-50%); width: max-content; max-width: calc(100% - 24px); margin: 0; padding: 8px 12px; border-radius: 10px; background: rgba(15,19,22,.78); color: #fff; font-size: .9375rem; line-height: 1.35; text-align: center; pointer-events: none; }
+.cc-board.is-big { position: fixed; inset: 0; z-index: 1000; width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; padding: 0; border: 0; border-radius: 0; aspect-ratio: auto; background: #f7f8f6; color: inherit; }
+.v3-lock { overflow: hidden; }
+#f-fit { border-left: 4px solid #e08a00; }
 .cc-ticket dt { font-size: .8125rem; letter-spacing: .08em; line-height: 1.2; }
 .cc-ticket dd { font-size: .9375rem; }
 .cc-step legend i, .cc-step > .lab i { font-size: .8125rem; letter-spacing: .08em; }
@@ -440,8 +464,8 @@
 <section class="sec" id="build" style="padding-top:clamp(8px,2vw,24px)"><div class="wrap cc">
 
   <div class="cc-stage">
-    <div class="cc-board" id="board" aria-hidden="true">
-      <svg id="cc-svg" viewBox="0 0 500 400"></svg>
+    <div class="cc-board" id="board">
+      <svg id="cc-svg" aria-hidden="true" viewBox="0 0 500 400"></svg>
       <span class="tag" id="cc-tag">Your part</span>
       <span class="scale" id="cc-scale"></span>
     </div>
@@ -480,6 +504,7 @@
       </label>
       <div class="fmsg bad" id="f-bad" hidden></div>
       <div class="fmsg warn" id="f-warn" hidden></div>
+      <div class="fmsg warn" id="f-fit" aria-live="polite" hidden></div>
       <div class="dims" id="f-units-row" hidden>
         <label class="fld" style="grid-column: span 2"><span>Drawing units</span><select id="units"></select></label>
       </div>

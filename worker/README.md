@@ -12,6 +12,11 @@ The page works on GitHub Pages today, but without payment: at checkout it offers
 | `shop/drawing.js` | Reads SVG and DXF files and measures size, cut length, cut paths, the tightest inside corner, and problems (open lines, doubled shapes, specks). `withCarve` adds how wide V-carved shapes are, so wide areas are priced as flat-bottomed pockets (Matt, 2026-12-21). |
 | `shop/ai-rules.js` | The drawing rules for AI tools on the Designed with AI page, with materials and limits taken from `shop/pricing.js`. `llms.txt` and the page source hold a snapshot; the page refreshes itself. |
 | `shop/custom-cut.js` | The page's live preview, price, and cart, and the feature list (cut through, pocket, engrave). |
+| `shop/part-view.js` | The 3D view on the price page: the Flat and 3D switch, **Play the cut**, full screen, and what to show when a browser or a drawing can't do 3D. It is given the same measured drawing and the same choices the price is worked out from, and never changes a price. |
+| `shop/solid.js` | Turns a measured drawing into solid parts (thickness, pockets, V-carving, bevels, the round corners the bit leaves) and into the bit's path. No drawing on screen, so other pages can use it. `node --import ./tools/no-cloudflare.mjs tools/test-solid.mjs` checks the volumes. |
+| `shop/viewer3d.js` | Draws those parts: materials, spinning, zooming, and the moving bit. `createViewer(host)` works on any page. |
+| `shop/fit-check.js` | Warns about slots drawn for a sheet's name instead of its real thickness. It only warns; the drawing is cut as it is. `tools/test-fit.mjs` checks it. |
+| `shop/vendor/` | The libraries the 3D view uses, loaded only when it opens. Built from `src/vendor/` (steps in its README). |
 | `shop/describe.js` | Reads a typed request ("10 rectangles 3 x 6 in 1/4 birch") into the simple-shape form. |
 | `worker/admin.js` | The private order pages and weekly batch at `/admin`. |
 | `worker/jobs.js`, `shop/batch-job.js` | The shop's own jobs and parts in the weekly batch: the form on Open orders, and what makes them different from paid orders (see below). |
