@@ -198,7 +198,7 @@
 .fallback .row { display: flex; flex-wrap: wrap; gap: 10px; }
 .fallback .btn { width: auto; min-height: 44px; }
 
-.made-g { display: grid; gap: 16px; grid-template: "v1 sign sign plate v2" clamp(190px, 19vw, 270px) "v1 shelf panel board v2" clamp(190px, 19vw, 270px) / minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); }
+.made-g { display: grid; gap: 16px; grid-template: "v1 sign sign plate plate v2" clamp(135px, 14.8vw, 215px) "v1 shelf panel board stand v2" clamp(230px, 23vw, 325px) / minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr); }
 .made-s { display: contents; }
 .made-s:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
 .made-g figure { position: relative; margin: 0; border-radius: 18px; overflow: hidden; background: var(--paper-2); }
@@ -206,7 +206,7 @@
 .made-g figcaption { position: absolute; left: 0; right: 0; bottom: 0; display: grid; gap: 2px; padding: 44px 18px 14px; color: #fff; background: linear-gradient(180deg, rgba(10,13,16,0), rgba(10,13,16,.84)); pointer-events: none; }
 .made-g figcaption b { font-size: 1.05rem; font-weight: 600; line-height: 1.3; }
 .made-g figcaption span { font-size: .9375rem; line-height: 1.35; }
-.m-sign { grid-area: sign; } .m-plate { grid-area: plate; } .made-g .m-plate img { object-position: 38% 50%; } .m-v1 { grid-area: v1; } .m-panel { grid-area: panel; } .m-shelf { grid-area: shelf; } .m-board { grid-area: board; } .m-v2 { grid-area: v2; }
+.m-sign { grid-area: sign; } .m-plate { grid-area: plate; } .made-g .m-plate img { object-position: 38% 50%; } .m-v1 { grid-area: v1; } .m-panel { grid-area: panel; } .m-shelf { grid-area: shelf; } .m-board { grid-area: board; } .m-stand { grid-area: stand; } .m-v2 { grid-area: v2; }
 @media (max-width: 900px) {
   .made-g { display: grid; grid-template: none / minmax(0, 1fr); gap: 12px; } .made-g figure { grid-area: auto; }
   .made-g .m-sign { aspect-ratio: 2 / 1; }
@@ -624,6 +624,7 @@
     <figure class="m-v1"><video data-loop muted loop playsinline preload="none" poster="video/recent-starboard-poster.jpg" width="540" height="960" aria-label="Our router cutting a full sheet of small white parts"><source src="video/recent-starboard.mp4" type="video/mp4"></video><figcaption><b>Small parts</b><span>King StarBoard</span></figcaption></figure>
     <figure class="m-panel"><img src="img/recent/speaker-baffles-sm.jpg" srcset="img/recent/speaker-baffles-sm.jpg 700w, img/recent/speaker-baffles.jpg 1300w" sizes="(max-width: 900px) 330px, 25vw" width="700" height="698" loading="lazy" alt="Four Baltic birch speaker baffles with round driver cutouts and screw holes"><figcaption><b>Speaker cabinet parts</b><span>12 mm Baltic birch, quoted</span></figcaption></figure>
     <figure class="m-board"><img src="img/recent/spoilboard-top-sm.jpg" srcset="img/recent/spoilboard-top-sm.jpg 640w, img/recent/spoilboard-top.jpg 1200w" sizes="(max-width: 900px) 300px, 25vw" width="640" height="793" loading="lazy" alt="MDF spoilboard with 16 counterbored bolt holes, seen from above"><figcaption><b>CNC spoilboard</b><span>3/4″ MDF, ordered here</span></figcaption></figure>
+    <figure class="m-stand"><img src="img/recent/monitor-stand-parts-sm.jpg" srcset="img/recent/monitor-stand-parts-sm.jpg 640w, img/recent/monitor-stand-parts.jpg 1060w" sizes="(max-width: 900px) 300px, 25vw" width="640" height="845" loading="lazy" alt="Slotted Baltic birch parts for a monitor stand laid out on the router table"><figcaption><b>Monitor stand parts</b><span>Baltic birch, ordered here</span></figcaption></figure>
     <figure class="m-shelf"><img src="img/recent/maple-corner-shelf-sm.jpg" srcset="img/recent/maple-corner-shelf-sm.jpg 640w, img/recent/maple-corner-shelf.jpg 1200w" sizes="(max-width: 900px) 300px, 25vw" width="640" height="640" loading="lazy" alt="Corner shelf with a wavy front edge, cut from hard maple and sanded"><figcaption><b>Corner shelf</b><span>Hard maple</span></figcaption></figure>
     <figure class="m-v2"><video data-loop muted loop playsinline preload="none" poster="video/recent-vcarve-poster.jpg" width="540" height="960" aria-label="Close-up of a V bit carving letters into wood"><source src="video/recent-vcarve.mp4" type="video/mp4"></video><figcaption><b>V-carved letters</b><span>Wood sign</span></figcaption></figure>
     </div>
