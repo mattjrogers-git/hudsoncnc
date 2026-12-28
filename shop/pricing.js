@@ -89,11 +89,11 @@ const rushLead = ({ by, days }) => ({ label: 'Rush', text: `Rush order: ready by
 // About how many sheets a cart takes: each part's width x height laid in rows on its material's stock sheet, 10 mm apart. The last
 // sheet of each material counts for the length used, so small parts in several materials don't add up to several sheets. The batch
 // page nests by true outline, so a real batch often takes a little less.
-export function sheetsUsed(lines) {
+export const sheetsUsed = (lines) => sheetGroups(lines).reduce((t, g) => t + (g.th.board ? g.sheets * g.own[0] * g.own[1] / (48 * 96) : g.sheets), 0);   // a board is a narrow strip of a sheet
+function sheetGroups(lines) {
   const groups = new Map();
   for (const { item: it } of lines) { const k = [it.material, it.thickness, it.process, !!it.wide].join('/'); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
-  let total = 0;
-  for (const items of groups.values()) {
+  return [...groups.values()].map((items) => {
     const it = items[0], th = MATERIALS[it.material].thicknesses[it.thickness], own = it.wide && th.wide ? th.wide : stockSheet(th, it.process === 'laser'), gap = 10 / 25.4;
     const room = (m) => [Math.min(...own) - 2 * m, Math.max(...own) - 2 * m], fits = (p, [W, L]) => Math.min(p.width, p.height) <= W + 1e-6 && Math.max(p.width, p.height) <= L + 1e-6;
     const [W, L] = room(items.every((p) => fits(p, room(0.5))) ? 0.5 : ROUTER.trim / 2), many = (a, b) => Math.floor((a + gap + 1e-6) / (b + gap));
@@ -108,18 +108,28 @@ export function sheetsUsed(lines) {
         used[s] += p.h + gap; rows.push({ x: n * (p.w + gap) }); p.left -= n;
       }
     }
-    const sheets = used.length - 1 + Math.min(1, (used[used.length - 1] - gap) / L);
-    total += th.board ? sheets * own[0] * own[1] / (48 * 96) : sheets;   // a board is a narrow strip of a sheet
-  }
-  return total;
+    return { items, th, own, sheets: used.length - 1 + Math.min(1, (used[used.length - 1] - gap) / L) };
+  });
+}
+// Whether the free sheets on /admin/stock, and the free offcuts big enough for the parts, cover the whole cart. A standard order has
+// a week to restock; a rush order doesn't. Wide parts have their own count (wideInStock), and an untracked thickness always passes.
+function enoughFor(lines) {
+  const short = new Map();   // sheets still needed, by thickness
+  for (const g of sheetGroups(lines)) if (g.th.stock && !g.items[0].wide) { const s = short.get(g.th) || { items: [], own: g.own, need: 0 }; s.items.push(...g.items); s.need += g.sheets; short.set(g.th, s); }
+  return [...short].every(([th, { items, own, need }]) => {
+    const left = need - th.stock.free, a = Math.max(...items.map((p) => Math.min(p.width, p.height))) + 1.5, b = Math.max(...items.map((p) => Math.max(p.width, p.height))) + 1.5;
+    if (left <= 1e-6) return true;
+    return th.stock.offcuts.filter(([w, h]) => Math.min(w, h) >= a && Math.max(w, h) >= b).reduce((t, [w, h]) => t + w * h, 0) * 0.8 >= left * own[0] * own[1];
+  });
 }
 // Whether this cart can be a rush order, and what that adds. why: 'order' (a part needs material we order in), 'big' (more than
-// maxSheets) or 'full'.
+// maxSheets), 'stock' (not enough of it on hand) or 'full'.
 function rushOffer(lines, lead, subtotal, now) {
   if (!RUSH.on || !lines.length) return { ok: false, why: '' };
   const when = rushBy(now);
   if (lead === LEAD.order) return { ok: false, why: 'order' };
   if (RUSH.maxSheets > 0 && sheetsUsed(lines) > RUSH.maxSheets + 1e-6) return { ok: false, why: 'big' };
+  if (!enoughFor(lines)) return { ok: false, why: 'stock' };
   if ((rushDue[rushWeek(when.by)] || 0) >= RUSH.perWeek) return { ok: false, why: 'full' };
   return { ok: true, why: '', fee: round2(Math.max(RUSH.min, subtotal * RUSH.pct)), ...when };
 }
