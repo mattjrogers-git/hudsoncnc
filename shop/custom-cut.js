@@ -12,6 +12,7 @@ import { parseDrawing, measure, splitParts, piecesOf, partOps, withCarve, previe
 import { parseRequest } from './describe.js';
 import { READY } from './ready.js';
 import { TERMS } from './terms.js';
+import { CODE, isCode, codeOff } from './codes.js';
 import * as seen from './priced.js';
 import { fitCheck, fitWords } from './fit-check.js';
 import { partView } from './part-view.js';
@@ -49,6 +50,12 @@ try { rush = !!$('speed') && sessionStorage.getItem(RUSH_KEY) === '1'; } catch {
 const ZIP_KEY = 'hvcnc-zip';
 let zip = '';
 try { zip = (localStorage.getItem(ZIP_KEY) || '').replace(/\D/g, '').slice(0, 5); } catch {}
+// The second-order code (codes.js), once the server has said this email can use it: { code, email }, kept for this tab.
+const CODE_KEY = 'hvcnc-code';
+let deal = null;
+try { deal = $('code-form') && JSON.parse(sessionStorage.getItem(CODE_KEY) || 'null'); } catch {}
+const setDeal = (d) => { deal = d; try { if (d) sessionStorage.setItem(CODE_KEY, JSON.stringify(d)); else sessionStorage.removeItem(CODE_KEY); } catch {} };
+const dealOff = (c) => (deal && c.lines.length ? codeOff(c) : 0);
 let shipQ = { key: '', status: 'idle', way: null, error: '' };
 // Where this visitor came from (site.js), sent with an order or an emailed quote.
 const cameFrom = () => { try { return JSON.parse(localStorage.getItem('hvcnc-source') || 'null'); } catch { return null; } };
@@ -687,7 +694,9 @@ function renderCart() {
   $('s-way-lab').textContent = w.id === 'pickup' ? 'Pickup' : w.quoted ? 'Freight' : 'Shipping';
   $('s-tot-lab').textContent = w.quoted ? 'Total before tax and freight' : 'Total before tax';
   $('s-way').textContent = w.quoted ? 'Priced later' : w.pending ? (zipOk ? '…' : 'Enter ZIP') : w.amount ? money(w.amount) : 'Free';
-  $('s-tot').textContent = money(c.subtotal + (w.pending ? 0 : w.amount));
+  const off = dealOff(c);
+  if ($('s-code-row')) { $('s-code-row').hidden = !off; $('s-code-lab').textContent = `${Math.round(CODE.pct * 100)}% off, ${CODE.name}`; $('s-code').textContent = `-${money(off)}`; }
+  $('s-tot').textContent = money(c.subtotal - off + (w.pending ? 0 : w.amount));
   $('lead-fine').textContent = c.lines.length ? `${c.rushFee ? '' : `${SHOP.batch} `}${w.quoted ? c.lead.text.replace(' Shipping adds 2–5 days.', '') : c.lead.text}` : SHOP.batch;
   $('checkout').disabled = !c.lines.length || c.belowMinimum || !!w.pending;
   $('qm').hidden = !c.lines.length;
@@ -718,7 +727,7 @@ function orderText(c) {
   const files = c.lines.filter((l) => l.item.kind === 'file').map((l) => l.item.fileName);
   return ['Custom cut order from hudsoncnc.com', '',
     ...c.lines.map((l, i) => `${i + 1}. ${l.text}\n   Qty ${l.item.qty} × ${money(l.unit)} = ${money(l.total)}${l.item.kind === 'file' ? `\n   ${l.item.cutLength}″ of cutting, ${l.item.pierces} cut paths, units: ${l.item.units}${l.item.insideRadius != null ? `, tightest inside corner ${l.item.insideRadius}″` : ''}` : ''}${l.item.note ? `\n   Note: ${l.item.note}` : ''}`),
-    '', `Parts: ${money(c.partsTotal)}`, ...(c.drawingFee ? [`Drawing setup (${c.drawings}): ${money(c.drawingFee)}`] : []), ...(c.setupFee ? [`Setup (${setupWords(c)}): ${money(c.setupFee)}`] : []), ...(c.minimumCharge ? [`${c.minimumKind === 'sign' ? 'Sign order minimum' : 'Small-order minimum'}: ${money(c.minimumCharge)}`] : []), ...(c.rushFee ? [`Rush order, ready by ${rushDay(c.rush.by)}: ${money(c.rushFee)}`] : []), `${w.label}: ${w.pending || w.quoted ? 'please quote' : w.amount ? money(w.amount) : 'Free'}`, `Total before tax: ${money(c.subtotal + (w.pending ? 0 : w.amount))}`,
+    '', `Parts: ${money(c.partsTotal)}`, ...(c.drawingFee ? [`Drawing setup (${c.drawings}): ${money(c.drawingFee)}`] : []), ...(c.setupFee ? [`Setup (${setupWords(c)}): ${money(c.setupFee)}`] : []), ...(c.minimumCharge ? [`${c.minimumKind === 'sign' ? 'Sign order minimum' : 'Small-order minimum'}: ${money(c.minimumCharge)}`] : []), ...(c.rushFee ? [`Rush order, ready by ${rushDay(c.rush.by)}: ${money(c.rushFee)}`] : []), `${w.label}: ${w.pending || w.quoted ? 'please quote' : w.amount ? money(w.amount) : 'Free'}`, ...(dealOff(c) ? [`Code ${CODE.name}: -${money(dealOff(c))}`] : []), `Total before tax: ${money(c.subtotal - dealOff(c) + (w.pending ? 0 : w.amount))}`,
     files.length ? `\nDrawings to attach: ${files.join(', ')}` : '', '',
     'Name:', 'Phone:', 'Shipping address (if shipping):'].join('\n');
 }
@@ -894,16 +903,46 @@ $('checkout').addEventListener('click', async () => {
   btn.disabled = true; btn.firstChild.textContent = 'Opening checkout… ';
   $('c-err').textContent = '';
   try {
-    const res = await fetch('api/checkout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items: cart.map(({ preview, ...x }) => x), delivery: wayUsed, zip, ...(c.rushFee ? { rush: c.rush.by } : {}), visits: seen.visits(), source: cameFrom(), terms: TERMS.version }) });
+    const res = await fetch('api/checkout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items: cart.map(({ preview, ...x }) => x), delivery: wayUsed, zip, ...(c.rushFee ? { rush: c.rush.by } : {}), ...(deal ? { code: deal.code, codeEmail: deal.email } : {}), visits: seen.visits(), source: cameFrom(), terms: TERMS.version }) });
     const out = await res.json().catch(() => ({}));
     if (res.ok && out.url) { location.href = out.url; return; }
     // The last rush spot went, or stock ran out, while the page was open: load both again, and show the standard price.
     if (out.rush && out.rush !== 'moved') { await fetchSettings(); renderCart(); }
+    if (out.code === 'no') { setDeal(null); showDeal(); renderCart(); }
     if (res.status === 400 && out.error) $('c-err').textContent = out.error;
     else showFallback(c);
   } catch { showFallback(c); }
   btn.disabled = false; btn.firstChild.textContent = 'Check out securely ';
 });
+
+// ---------- discount code (worker/codes.js) ----------
+function showDeal() {
+  if (!$('code-form')) return;   // an older copy of the page
+  $('code-go').textContent = deal ? 'Remove code' : 'Apply code';
+  $('code').readOnly = $('code-email').readOnly = !!deal;
+  if (deal) { $('code').value = deal.code; $('code-email').value = deal.email; $('code-box').open = true; }
+  $('code-ok').textContent = deal ? `${Math.round(CODE.pct * 100)}% off is applied. It doesn’t include rush, shipping, or tax.` : '';
+}
+if ($('code-form')) {
+  // The printed card's QR code opens this page with ?code=THANKS10.
+  const given = new URLSearchParams(location.search).get('code');
+  if (!deal && isCode(given)) { $('code').value = CODE.name; $('code-box').open = true; }
+  showDeal();
+  $('code-form').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const err = $('code-err'), btn = $('code-go'), code = $('code').value.trim(), email = $('code-email').value.trim();
+    err.textContent = '';
+    if (deal) { setDeal(null); showDeal(); renderCart(); return; }
+    btn.disabled = true;
+    try {
+      const res = await fetch('api/code', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, email }) });
+      const out = await res.json().catch(() => ({}));
+      if (res.ok && out.ok) { setDeal({ code: CODE.name, email }); showDeal(); renderCart(); }
+      else err.textContent = out.error || 'We couldn’t check that code. Try again in a minute.';
+    } catch { err.textContent = 'We couldn’t reach the server. Check your connection and try again.'; }
+    btn.disabled = false;
+  });
+}
 
 $('agree').addEventListener('change', () => { $('agree-err').textContent = ''; });
 

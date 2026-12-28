@@ -24,6 +24,7 @@ The page works on GitHub Pages today, but without payment: at checkout it offers
 | `worker/nest.js` | Builds cut files: layers by cut type and pocket depth, sheet layouts, DXF, and part pictures. |
 | `worker/pack.js` | Fits parts together by their true shape on a fine grid, for `nest()` in `worker/nest.js`. |
 | `src/pages/custom-cut.html` | The page itself (rebuild with `node src/build.js --repo .`). |
+| `shop/codes.js`, `worker/codes.js` | The second-order code THANKS10 (Matt, 2026-12-28): 10% off all but rush, shipping, and tax, once, for an email with a paid order. `tools/test-codes.mjs` checks it. |
 | `worker/index.js` | Uploads, Stripe Checkout, the payment webhook, and the order email. |
 | `worker/mcp.js` | The pricing connector for Claude and ChatGPT, at `/mcp` (see Pricing connector below). `worker/drawing-guard.js` checks drawings sent to it, `worker/quotes.js` keeps its quotes, and `worker/uploads.js` stores drawings for it and `/api/upload`. |
 | `worker/shiprate.js` | Live shipping prices from EasyPost, to the customer's ZIP (see step 3 below). |

@@ -3,6 +3,7 @@
 //
 //   POST /api/upload          store an uploaded SVG or DXF in R2, after checking it can be measured
 //   POST /api/ship-rate       a live shipping price to the customer's ZIP from EasyPost (worker/shiprate.js)
+//   POST /api/code            can this email use the second-order code? (worker/codes.js)
 //   POST /api/checkout        re-price the order from shop/pricing.js and open a Stripe Checkout page
 //   POST /api/stripe-webhook  when a payment completes, email the shop the order and its drawings
 //   POST /api/track           an order's status and package tracking, for the page /track (worker/track.js)
@@ -37,6 +38,8 @@ import { cleanSource, sourceDetail, FOUND } from './source.js';
 import { pricedApi, cleanVisits, recordEmailed, weeklyReport } from './priced.js';
 import { TERMS, termsDay } from '../shop/terms.js';
 import { countRush } from './rush.js';
+import { CODE, codeOff } from '../shop/codes.js';
+import { codeProblem, countCustomer, cleanEmail } from './codes.js';
 
 const MAX_UPLOAD = 5 * 1024 * 1024;
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
@@ -52,7 +55,7 @@ export default {
     try {
       // Prices changed on the admin page apply to everything below (quote page, checkout, and the batch pages).
       if (p.startsWith('/api/') || p === '/admin' || p.startsWith('/admin/') || (p === '/mcp' && mcpOn(env))) await usePricing(env).catch((e) => console.log('pricing settings', e && e.message));
-      const limiter = request.method !== 'POST' ? null : p === '/mcp' ? env.MCP_LIMIT : ['/api/upload', '/api/ship-rate', '/api/checkout'].includes(p) ? env.ORDER_LIMIT : ['/api/request', '/api/request/upload'].includes(p) ? env.REQUEST_LIMIT : p === '/api/track' ? env.TRACK_LIMIT : p === '/api/quote-email' ? env.QUOTE_LIMIT : p === '/api/priced' ? env.PRICED_LIMIT : null;
+      const limiter = request.method !== 'POST' ? null : p === '/mcp' ? env.MCP_LIMIT : ['/api/upload', '/api/ship-rate', '/api/checkout'].includes(p) ? env.ORDER_LIMIT : ['/api/request', '/api/request/upload'].includes(p) ? env.REQUEST_LIMIT : ['/api/track', '/api/code'].includes(p) ? env.TRACK_LIMIT : p === '/api/quote-email' ? env.QUOTE_LIMIT : p === '/api/priced' ? env.PRICED_LIMIT : null;
       if (await tooFast(limiter, request)) return json({ error: 'Too many requests. Wait a minute and try again.' }, 429);
       if (p === '/mcp') return await mcp(request, env, siteUrl(env, url));
       if (p.startsWith('/api/quote/') && request.method === 'GET') return await getQuote(env, p.slice('/api/quote/'.length));
@@ -62,6 +65,7 @@ export default {
       if (p === '/api/ship-rate' && request.method === 'POST') return await shipRate(request, env);
       if (p === '/api/priced' && request.method === 'POST') return await pricedApi(request, env);
       if (p === '/api/upload' && request.method === 'POST') return await upload(request, env);
+      if (p === '/api/code' && request.method === 'POST') { const b = await request.json().catch(() => null), bad = await codeProblem(env, b && b.code, b && b.email); return bad ? json({ error: bad }, 400) : json({ ok: true }); }
       if (p === '/api/checkout' && request.method === 'POST') return await checkout(request, env, url);
       if (p === '/api/stripe-webhook' && request.method === 'POST') return await webhook(request, env, url);
       if (p === '/api/track' && request.method === 'POST') return await trackApi(request, env, url);
@@ -219,6 +223,9 @@ async function checkout(request, env, url) {
   if (!cart.lines.length) return json({ error: 'Your order is empty.' }, 400);
   if (wantsRush && !cart.rushFee) return json({ error: cart.rush.why === 'order' ? 'Part of this order needs material we order in, so it can’t be a rush order. Pick the standard time.' : cart.rush.why === 'big' ? `Rush orders here go up to ${RUSH.maxSheets} sheets of material, and this one is bigger. Pick the standard time, or ask us for a rush quote.` : cart.rush.why === 'stock' ? 'We don’t have enough of this material on hand for a rush order. Pick the standard time, or call 845-384-2994.' : 'Our rush spots just filled up. Pick the standard time, or call 845-384-2994.', rush: cart.rush.why }, 400);
   if (wantsRush && cart.rush.by !== body.rush) return json({ error: `A rush order placed now is ready by ${rushDay(cart.rush.by)}. If that works, press Check out again.`, rush: 'moved' }, 400);
+  // The second-order code: checked again here, whatever the cart showed.
+  const code = body.code ? { name: CODE.name, email: cleanEmail(body.codeEmail), off: codeOff(cart) } : null;
+  if (code) { const bad = await codeProblem(env, body.code, body.codeEmail); if (bad) return json({ error: bad, code: 'no' }, 400); }
   // Shipping is priced live to the customer's ZIP when EasyPost is set up (worker/shiprate.js), else the flat box price.
   const zip = cleanZip(body && body.zip);
   const upsWay = cart.shipping.find((s) => s.id === 'ups');
@@ -326,6 +333,21 @@ async function checkout(request, env, url) {
     f.append(`${sr}[delivery_estimate][maximum][value]`, String(way.days[1]));
   }
 
+  // A one-use Stripe coupon for the exact amount, since a percentage would come off the rush charge too. The email is filled in
+  // and fixed on the payment page, so the order counts for the address the code was checked for.
+  if (code) {
+    const made = await fetch(`${env.STRIPE_API || 'https://api.stripe.com'}/v1/coupons`, {
+      method: 'POST',
+      headers: { authorization: `Bearer ${stripeKey(env, url)}`, 'content-type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({ amount_off: String(Math.round(code.off * 100)), currency: SHOP.currency, duration: 'once', max_redemptions: '1', redeem_by: String(Math.floor(Date.now() / 1000) + 2 * 86400), name: `${Math.round(CODE.pct * 100)}% off your second order`, 'metadata[order_ref]': ref }).toString(),
+    });
+    const coupon = await made.json();
+    if (!made.ok) { console.log('stripe coupon error', made.status, coupon && coupon.error && coupon.error.message); return json({ error: 'We couldn’t apply your code just now. Try again in a minute, or call 845-384-2994.' }, 400); }
+    f.append('discounts[0][coupon]', coupon.id);
+    f.append('customer_email', code.email);
+    f.append('metadata[code]', code.name);
+  }
+
   const res = await fetch(`${env.STRIPE_API || 'https://api.stripe.com'}/v1/checkout/sessions`, {
     method: 'POST',
     headers: { authorization: `Bearer ${stripeKey(env, url)}`, 'content-type': 'application/x-www-form-urlencoded' },
@@ -337,7 +359,7 @@ async function checkout(request, env, url) {
     return json({ error: 'Checkout could not start. Please try again, or send the order as a quote request.' }, 502);
   }
   // Keep the full, re-priced order so the payment webhook can email it with the drawings.
-  if (env.FILES) await env.FILES.put(`orders/pending/${ref}.json`, JSON.stringify({ ref, number, session: out.id, created: new Date().toISOString(), delivery: way, lead: cart.lead, source: cleanSource(body.source), visits: cleanVisits(body.visits), terms, subtotal: cart.subtotal, drawings: cart.drawings, drawingFee: cart.drawingFee, setups: cart.setups, setupFee: cart.setupFee, minimumCharge: cart.minimumCharge, minimumKind: cart.minimumKind, ...(cart.rushFee ? { rush: { fee: cart.rushFee, by: cart.rush.by } } : {}), weightLb: cart.weightLb, lines: cart.lines.map((l) => ({ text: l.text, item: l.item, unit: l.unit, total: l.total, discount: l.discount, plan: l.plan })) }));
+  if (env.FILES) await env.FILES.put(`orders/pending/${ref}.json`, JSON.stringify({ ref, number, session: out.id, created: new Date().toISOString(), delivery: way, lead: cart.lead, source: cleanSource(body.source), visits: cleanVisits(body.visits), terms, subtotal: cart.subtotal, drawings: cart.drawings, drawingFee: cart.drawingFee, setups: cart.setups, setupFee: cart.setupFee, minimumCharge: cart.minimumCharge, minimumKind: cart.minimumKind, ...(cart.rushFee ? { rush: { fee: cart.rushFee, by: cart.rush.by } } : {}), ...(code ? { code: { name: code.name, off: code.off } } : {}), weightLb: cart.weightLb, lines: cart.lines.map((l) => ({ text: l.text, item: l.item, unit: l.unit, total: l.total, discount: l.discount, plan: l.plan })) }));
   return json({ url: out.url });
 }
 
@@ -378,20 +400,17 @@ async function webhook(request, env, url) {
     const o = await env.FILES.get(`orders/pending/${ref}.json`);
     if (o) order = await o.json();
   }
+  // A quote paid by Stripe payment link has no order here, but its customer gets the card with the code too.
+  if (!order && !ref && s.customer_details) await countCustomer(env, s.customer_details.email, s.id);
   if (!order) { console.log('order not found', ref); return json({ ok: true }); }
   if (order.emailed) return json({ ok: true });
   const site = siteUrl(env, url);
-  // First-order codes: Stripe can't tell a returning guest from a new one, so we keep a list of past buyers
-  // (by a hash of their email) and flag a discount used by someone who has ordered before.
-  const email = ((s.customer_details && s.customer_details.email) || '').trim().toLowerCase();
+  // Past buyers are kept by a hash of their email, for the second-order code. discountFlag: the code was used twice, from two
+  // payment pages open at once.
   const discount = (s.total_details && s.total_details.amount_discount) || 0;
-  if (email && env.FILES) {
-    const key = `customers/${(await hmacHex('hudsoncnc-customers', email)).slice(0, 32)}`;
-    const prior = await env.FILES.get(key);
-    order.repeatCustomer = !!prior;
-    order.discountFlag = !!(prior && discount > 0);
-    await env.FILES.put(key, JSON.stringify({ last: ref, count: ((prior && (await prior.json()).count) || 0) + 1 }));
-  }
+  const seenBefore = await countCustomer(env, s.customer_details && s.customer_details.email, ref, !!(order.code && discount > 0));
+  order.repeatCustomer = seenBefore.repeat;
+  order.discountFlag = seenBefore.again;
   order.discount = discount / 100;
   const said = (s.custom_fields || []).find((f) => f.key === 'found');
   if (said && said.dropdown && FOUND[said.dropdown.value]) order.found = said.dropdown.value;
@@ -476,8 +495,8 @@ async function orderEmail(order, s, env, site) {
     order.minimumCharge ? `${order.minimumKind === 'sign' ? 'Sign order minimum' : 'Small-order minimum'}: ${money(order.minimumCharge)}` : null,
     order.rush ? `Rush: ${money(order.rush.fee)}` : null,
     `Parts subtotal: ${money(order.subtotal)}`,
-    order.discount ? `Discount code: -${money(order.discount)}` : null,
-    order.discountFlag ? 'CHECK: this customer has ordered before but used a discount code. If it was the first-order code, you can ask them to pay the difference or let it go.' : null,
+    order.discount ? `Discount code${order.code ? ` ${order.code.name}` : ''}: -${money(order.discount)}` : null,
+    order.discountFlag ? 'CHECK: this customer has now used the second-order code twice. You can ask them to pay the difference or let it go.' : null,
     order.repeatCustomer && !order.discountFlag ? 'Returning customer.' : null,
     s.total_details && s.total_details.amount_tax ? `Tax: ${money(s.total_details.amount_tax / 100)}` : null,
     `Paid: ${money(s.amount_total / 100)}`,
