@@ -102,5 +102,13 @@ const rq = uuid(700); m.set(`requests/all/${rq}.json`, { at: new Date(), meta: {
 const list = JSON.parse((await go('/admin/job/requests')).text).requests; check(list.length === 1 && list[0].files.length === 2 && list[0].email === 'pat@example.com', 'requests with files are listed', list);
 check((await go(`/admin/request/${rq}`)).text.includes(`/admin?request=${rq}#add-job`), 'and its page links to the form');
 const from = uuid(8); await add({ ref: from, name: 'Pat', request: rq, items: [part(dxf(rect('PROFILE', 0, 0, 5, 5)))] }); check((await go(`/admin/order/${from}`)).text.includes('RQ-261226-0000'), 'the job links back to its request');
+// ---------- sign blanks ----------
+const sg = part(dxf(rect('CUT', 0, 0, 23.5, 11.5), rect('VCARVE_0.125', 5, 5, 4, 2)), { material: 'colorcore', thickness: '0.5', blank: '12x24' }), sd = measure(parseDrawing(m.get(`uploads/${sg.fileId}`).body, 'sign.dxf'), 'auto', { rev: 2 });
+const sc = priceCart([{ ...sg, kind: 'file', rev: 2, fileName: 'sign.dxf', width: sd.width, height: sd.height, cutLength: sd.cutLength, pierces: 1, groups: [] }]), sref = uuid(900);
+put({ ref: sref, number: 'HV-261227-51C4', created: new Date().toISOString(), status: 'new', livemode: true, delivery: sc.shipping[0], lines: sc.lines, subtotal: sc.subtotal });
+check((await go('/admin/batch')).text.includes(`/admin/batch/sign?ref=${sref}&amp;i=0`), 'a plastic sign has its own DXF link', sc.errors);
+const sx = await go(`/admin/batch/sign?ref=${sref}&i=0`), cut = sx.text.split('POLYLINE').find((x) => /^\r?\n8\r?\nCUT_OUTSIDE/.test(x)) || '', xs = [...cut.matchAll(/VERTEX\r?\n8\r?\nCUT_OUTSIDE\r?\n10\r?\n([\d.-]+)\r?\n20\r?\n([\d.-]+)/g)].map((q) => [+q[1], +q[2]]);
+check(xs.length >= 4 && Math.abs(Math.min(...xs.map((q) => q[0])) - 6.35) < 0.01 && Math.abs(Math.max(...xs.map((q) => q[0])) - 603.25) < 0.01 && Math.abs(Math.min(...xs.map((q) => q[1])) - 6.35) < 0.01, 'centered on its blank, 6.35 mm in on every side', [sx.status, xs]);
+check((await go(`/admin/batch/sign?ref=${job}&i=0`)).status === 404 && (await go('/admin/batch/sign?ref=x&i=0')).status === 404, 'only for sign blanks');
 console.log(bad ? `${bad} failed` : 'all passed');
 process.exitCode = bad ? 1 : 0;

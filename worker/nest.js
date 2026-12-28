@@ -569,6 +569,12 @@ function split(s, r) {
   s.free = ok.filter((a, i) => !ok.some((b, j) => j !== i && b.x <= a.x + 1e-9 && b.y <= a.y + 1e-9 && b.x + b.w >= a.x + a.w - 1e-9 && b.y + b.h >= a.y + a.h - 1e-9
     && (j < i || b.w * b.h > a.w * a.h + 1e-9)));
 }
+// One sign centered on the blank it's bought on (ColorCore, ColorBoard), for its own DXF. blank: '12x24'; the blank lies the way the sign reads.
+export function onBlank(g, blank, label, qty = 1) {
+  const [a, b] = String(blank).split('x').map(Number).sort((x, y) => x - y), [W, H] = g.w > g.h ? [b, a] : [a, b];
+  const part = { label, w: g.w, h: g.h, contours: g.contours };
+  return { W, H, spacing: 0, warnings: [], sheets: [{ title: `blank ${mmText(W, 0)} x ${mmText(H, 0)} mm${qty > 1 ? `, cut ${qty}` : ''}`, placed: [{ part, x: (W - g.w) / 2, y: (H - g.h) / 2, w: g.w, h: g.h, turn: 0 }] }] };
+}
 export function place(pt, c) {
   // c.turn quarter turns counterclockwise inside the part's box (c.rot: one), then to its spot on the sheet
   const { w, h } = c.part, [x, y] = pt, t = c.turn ?? (c.rot ? 1 : 0);

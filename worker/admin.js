@@ -5,6 +5,7 @@
 //   /admin/job...           adding, changing, and closing those jobs (worker/jobs.js)
 //   /admin/order/<ref>      one order: customer, parts, drawings, notes, status, and email templates
 //   /admin/batch            open parts grouped by material, thickness, and machine, with sheet layouts
+//   /admin/batch/sign?ref=&i=  one ColorCore or ColorBoard sign's DXF, centered on its blank
 //   /admin/batch/dxf?g=...  one DXF for a group: every copy laid out, layers by cut type and pocket depth
 //   /admin/batch/finish?g=  "Mark all cut": first asks "Anything to recut?" (tap bad parts on the sheet picture or type
 //                           their labels) and makes recut files; then ticks the group's parts, uses up its offcuts,
@@ -32,7 +33,7 @@ import { loadStock, saveStock, quarter } from './stock.js';
 import { countRush } from './rush.js';
 import { usePricing } from './settings.js';
 import { labelCard, labelPost, printPage, manyBoxes, labelsOf } from './labels.js';
-import { itemGeometry, piecesIn, pocketLayer, mmText, layout, nest, fromPlan, NEST, toDxf, partSvg, layoutSvg, sheetFor, LAYERS, marginFor, spacingFor, zonesUsed, ZONES, offcutArea, recutSheet, stockCuts } from './nest.js';
+import { itemGeometry, piecesIn, pocketLayer, mmText, layout, nest, fromPlan, NEST, toDxf, partSvg, layoutSvg, sheetFor, onBlank, LAYERS, marginFor, spacingFor, zonesUsed, ZONES, offcutArea, recutSheet, stockCuts } from './nest.js';
 import { toLbrn2 } from './lbrn2.js';
 import { trackLink } from './track.js';
 import { mailCustomer, mailOnStatus, mailCard, mailPost } from './customer-mail.js';
@@ -683,13 +684,22 @@ function sheetSummary(lay, laser) {
 async function signList(env) {
   const orders = (await listOrders(env)).filter((o) => o.status === 'new');
   const rows = [];
-  for (const o of orders) o.lines.forEach((l, i) => { if (!l.cut && MATERIALS[l.item.material] && MATERIALS[l.item.material].sign) rows.push({ o, l, label: `${o.number.slice(-4)}-${i + 1}` }); });
+  for (const o of orders) o.lines.forEach((l, i) => { if (!l.cut && MATERIALS[l.item.material] && MATERIALS[l.item.material].sign) rows.push({ o, l, i, label: `${o.number.slice(-4)}-${i + 1}` }); });
   if (!rows.length) return '';
   const buy = new Map();
   for (const r of rows) { const it = r.l.item, k = `${MATERIALS[it.material].short} ${it.color} · ${MATERIALS[it.material].thicknesses[it.thickness].label} · ${it.blank.replace('x', '″ × ')}″`; buy.set(k, (buy.get(k) || 0) + it.qty); }
-  return `<div class="card"><h2 style="margin:0">Sign blanks to order and cut</h2><p class="sub" style="margin:4px 0 8px">One blank per sign, bought for the order. Center each design on its blank at the size shown, then tick the part cut on its order page.</p>
+  return `<div class="card"><h2 style="margin:0">Sign blanks to order and cut</h2><p class="sub" style="margin:4px 0 8px">One blank per sign, bought for the order. Each DXF has the sign centered on its blank, in millimeters, with 0,0 at the blank's bottom left corner. Cut it, then tick the part cut on its order page.</p>
     <p><b>To order:</b> ${[...buy].map(([k, n]) => `${n} × ${esc(k)}`).join(' · ')}</p>
-    <table><tr><th>Label</th><th>Order</th><th>Part</th><th>Qty</th><th>Notes</th></tr>${rows.map((r) => `<tr><td class="mono"><b>${esc(r.label)}</b></td><td><a href="/admin/order/${r.o.ref}">${esc(r.o.number)}</a><div class="muted">${byLine(r.o)}</div></td><td>${esc(r.l.text)}</td><td class="mono">${esc(r.l.item.qty)}</td><td>${esc(r.l.item.note || '')}</td></tr>`).join('')}</table></div>`;
+    <table><tr><th>Label</th><th>Order</th><th>Part</th><th>Qty</th><th>Notes</th><th></th></tr>${rows.map((r) => `<tr><td class="mono"><b>${esc(r.label)}</b></td><td><a href="/admin/order/${r.o.ref}">${esc(r.o.number)}</a><div class="muted">${byLine(r.o)}</div></td><td>${esc(r.l.text)}</td><td class="mono">${esc(r.l.item.qty)}</td><td>${esc(r.l.item.note || '')}</td><td><a class="btn" href="/admin/batch/sign?ref=${encodeURIComponent(r.o.ref)}&amp;i=${r.i}">DXF</a></td></tr>`).join('')}</table></div>`;
+}
+// One sign's cut file: the design centered on its blank.
+async function signDxf(env, ref, i) {
+  const o = /^[a-f0-9-]{36}$/.test(ref) ? await getOrder(env, ref) : null, l = o && o.lines[parseInt(i, 10)], it = l && l.item;
+  const g = it && MATERIALS[it.material] && MATERIALS[it.material].sign ? await itemGeometry(it, fileText(env)).catch(() => null) : null;
+  if (!g) return html(shell('Not found', '<div class="card">There’s no drawing for that sign.</div>', 'batch'), 404);
+  const label = `${o.number.slice(-4)}-${parseInt(i, 10) + 1}`, lay = onBlank(g, it.blank, label, it.qty);
+  const notes = [`Colors: ${it.color}.`, ...batchNotes(it, lay, sheetFor(it.material, it.thickness, 'router'), 1)];
+  return new Response(toDxf(lay, groupTitle(it), notes, 1), { headers: { 'content-type': 'application/dxf', 'content-disposition': `attachment; filename="sign-${label}-${it.material}_mm.dxf"`, 'cache-control': 'no-store' } });
 }
 // Under an order's number in the batch tables: who it's for, how it leaves, and how long it has waited.
 const byLine = (o) => (isJob(o) ? `<b style="color:#0f1316">${esc(whose(o))}</b> · added ${ago(o.created)}` : `${esc(whose(o))} · ${shipping(o) ? 'ship' : 'pickup'} · ${ago(o.created)}`);
@@ -1178,6 +1188,7 @@ export async function admin(request, env, url) {
   if (p === '/admin/job' || p.startsWith('/admin/job/')) return jobPages(request, env, p, site);
   if (p === '/admin/batch') return html(await batchPage(env, (url.searchParams.get('msg') || '').slice(0, 300)));
   if (p === '/admin/batch/dxf') return batchDxf(env, url.searchParams.get('g') || '', url.searchParams.get('sheet'), site);
+  if (p === '/admin/batch/sign') return signDxf(env, url.searchParams.get('ref') || '', url.searchParams.get('i'));
   if (p === '/admin/batch/cut' && request.method === 'POST') return batchCut(request, env);
   if (p === '/admin/batch/finish') {
     if (request.method === 'POST') return finishPost(request, env);
