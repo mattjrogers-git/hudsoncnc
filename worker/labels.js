@@ -2,9 +2,9 @@
 //
 //   1. Get label prices: the order's address, box size, and packed weight (all editable first) go to EasyPost as a
 //      shipment (POST /v2/shipments). Its rates are kept on the order as labelDraft.
-//   2. Buy label: the chosen rate is bought (POST /v2/shipments/:id/buy). The label (a 4x6 PNG), tracking number and
+//   2. Buy label: the chosen rate is bought (POST /v2/shipments/:id/buy). The label (a PNG), tracking number and
 //      tracking page are kept on the order as label, the tracking number fills in, and the order moves to Shipped.
-//   3. Print label: /admin/order/<ref>/label/print shows the label at 4 x 6 inches for the shipping label printer.
+//   3. Print label: /admin/order/<ref>/label/print is the label as a one-page 4 x 6 inch PDF for the FlashLabel printer.
 //   4. Void label: asks EasyPost for a refund (POST /v2/shipments/:id/refund). USPS within 30 days, UPS within 90, and
 //      only if the carrier hasn't scanned it. The order goes back to Cut, ready to ship.
 //
@@ -16,6 +16,7 @@
 // same orders, so this, not the address the page is open on, is what keeps test orders from buying real labels.
 // Orders paid before livemode was kept: real labels on hudsoncnc.com only, test labels on the test site.
 import { SHIPPING } from '../shop/pricing.js';
+import { labelPdf } from './label-pdf.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (n) => '$' + (+n || 0).toFixed(2);
@@ -95,7 +96,7 @@ function oneCard(o, env, url) {
     return `${head}${l.test ? '<p class="sub"><b>Test label</b> (EasyPost test key): not a real label.</p>' : ''}
       <dl class="kv"><dt>Service</dt><dd>${esc(l.label)}</dd><dt>Label cost</dt><dd class="mono">${money(l.rate)}${o.delivery.live ? ` <span class="muted">(priced at ${money(o.delivery.live.rate)} at checkout)</span>` : ''}</dd>
       <dt>Tracking</dt><dd class="mono">${l.trackUrl ? `<a href="${esc(l.trackUrl)}">${esc(l.tracking)}</a>` : esc(l.tracking)}</dd><dt>Bought</dt><dd>${esc((l.at || '').slice(0, 16).replace('T', ' '))} UTC</dd></dl>
-      <div class="row" style="margin-top:12px"><a class="btn" href="${base}/print${many ? `?box=${o.boxNo}` : ''}" target="_blank">Print label (4×6)</a><a class="btn light" href="${esc(l.labelUrl)}">Label image</a>
+      <div class="row" style="margin-top:12px"><a class="btn" href="${base}/print${many ? `?box=${o.boxNo}` : ''}" target="_blank">Print label (4×6 PDF)</a><a class="btn light" href="${esc(l.labelUrl)}">Label image</a>
       <form method="post" action="${base}" onsubmit="return confirm('Void this label and ask EasyPost for a refund? Only do this if the package hasn\\'t been handed to the carrier.')">${boxIn}<input type="hidden" name="act" value="void"><button class="light">Void label</button></form></div>${old}</div>`;
   }
   if (!key) {
@@ -219,14 +220,19 @@ async function oneLabel(form, env, url, o) {
 }
 
 // ---------- print ----------
-export function printPage(o, box) {
-  if (manyBoxes(o)) { const i = parseInt(box, 10); if (!(i >= 0 && i < manyBoxes(o).length)) return null; o = boxView(o, i); }
+// The label as a 4 x 6 PDF (worker/label-pdf.js), made from its PNG each time. Works for labels bought before this too.
+// Null when there's no label; { error } when it can't be made.
+export async function printPdf(o, box) {
+  const boxes = manyBoxes(o), i = parseInt(box, 10);
+  if (boxes) { if (!(i >= 0 && i < boxes.length)) return null; o = boxView(o, i); }
   if (!o.label || !o.label.labelUrl) return null;
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>Label ${esc(o.number)}</title>
-<style>@page{size:4in 6in;margin:0}*{box-sizing:border-box}body{margin:0;background:#ddd;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif}
-.bar{padding:12px;text-align:center;font-size:14px}.bar button{font:600 15px/1 inherit;padding:10px 18px;border-radius:999px;border:0;background:#0f1316;color:#fff;cursor:pointer}
-img{display:block;width:4in;height:6in;margin:0 auto 12px;background:#fff;object-fit:contain}
-@media print{body{background:#fff}.bar{display:none}img{margin:0}}</style></head><body>
-<div class="bar"><button onclick="print()">Print</button> Print at actual size (100%), no margins, on the 4×6 label printer.${o.label.test ? ' <b>Test label: not real.</b>' : ''}</div>
-<img src="${esc(o.label.labelUrl)}" alt="Shipping label for ${esc(o.number)}"></body></html>`;
+  const name = `Label ${o.number}${boxes ? ` box ${i + 1} of ${boxes.length}` : ''}`;
+  try {
+    const res = await fetch(o.label.labelUrl, { signal: AbortSignal.timeout(15000) });
+    if (!res.ok) throw new Error(`error ${res.status}`);
+    const pdf = await labelPdf(new Uint8Array(await res.arrayBuffer()), name);
+    return new Response(pdf, { headers: { 'content-type': 'application/pdf', 'content-disposition': `inline; filename="${name.replace(/[^\w .-]/g, '')}.pdf"`, 'cache-control': 'no-store', 'x-robots-tag': 'noindex' } });
+  } catch (err) {
+    return { error: `Couldn't make the label PDF (${err && err.message}). Try again, or use Label image.` };
+  }
 }

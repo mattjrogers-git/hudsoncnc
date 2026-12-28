@@ -32,7 +32,7 @@ import { lastCleanup } from './cleanup.js';
 import { loadStock, saveStock, quarter } from './stock.js';
 import { countRush } from './rush.js';
 import { usePricing } from './settings.js';
-import { labelCard, labelPost, printPage, manyBoxes, labelsOf } from './labels.js';
+import { labelCard, labelPost, printPdf, manyBoxes, labelsOf } from './labels.js';
 import { itemGeometry, piecesIn, pocketLayer, mmText, layout, nest, fromPlan, NEST, toDxf, partSvg, layoutSvg, sheetFor, onBlank, LAYERS, marginFor, spacingFor, zonesUsed, ZONES, offcutArea, recutSheet, stockCuts } from './nest.js';
 import { toLbrn2 } from './lbrn2.js';
 import { trackLink } from './track.js';
@@ -1258,7 +1258,7 @@ export async function admin(request, env, url) {
     // Shipping labels from EasyPost (worker/labels.js).
     if (m[2] === '/label' && request.method === 'POST') { const was = o.status, msg = await labelPost(request, env, url, o); await saveOrder(env, o); await mailOnStatus(env, o, was, site); return redirect(`/admin/order/${o.ref}?msg=${encodeURIComponent(msg)}#label`); }
     if (m[2] === '/mail' && request.method === 'POST') return redirect(`/admin/order/${o.ref}?msg=${encodeURIComponent((await mailPost(request, env, o, site)).slice(0, 290))}`);
-    if (m[2] === '/label/print') { const page = printPage(o, url.searchParams.get('box')); return page ? html(page) : redirect(`/admin/order/${o.ref}#label`); }
+    if (m[2] === '/label/print') { const pdf = await printPdf(o, url.searchParams.get('box')); return pdf instanceof Response ? pdf : redirect(`/admin/order/${o.ref}${pdf ? `?msg=${encodeURIComponent(pdf.error)}` : ''}#label`); }
     if (m[2]) return html(shell('Not found', '<div class="card">Page not found.</div>'), 404);
     if (request.method === 'POST') { const was = o.status; const trouble = await saveOrderForm(request, env, o); await mailOnStatus(env, o, was, site); await refreshStock(env); return redirect(`/admin/order/${o.ref}?${trouble ? `msg=${encodeURIComponent(trouble)}` : 'saved=1'}`); }
     return html(await orderPage(env, o, site, url.searchParams.has('saved') ? 'Saved.' : (url.searchParams.get('msg') || '').slice(0, 300), isJob(o) ? '' : labelCard(o, env, url), emailed(o) ? await mailCard(env, o) : ''));
