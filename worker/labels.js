@@ -4,6 +4,8 @@
 //      shipment (POST /v2/shipments). Its rates are kept on the order as labelDraft.
 //   2. Buy label: the chosen rate is bought (POST /v2/shipments/:id/buy). The label (a PNG), tracking number and
 //      tracking page are kept on the order as label, the tracking number fills in, and the order moves to Shipped.
+//      First the parts packed are counted: the label isn't bought unless they add up to the whole order (worker/parts.js,
+//      Matt 2026-12-28), or "on purpose" is ticked. The count is kept on the label as parts.
 //   3. Print label: /admin/order/<ref>/label/print is the label as a one-page 4 x 6 inch PDF for the FlashLabel printer.
 //   4. Void label: asks EasyPost for a refund (POST /v2/shipments/:id/refund). USPS within 30 days, UPS within 90, and
 //      only if the carrier hasn't scanned it. The order goes back to Cut, ready to ship.
@@ -17,6 +19,7 @@
 // Orders paid before livemode was kept: real labels on hudsoncnc.com only, test labels on the test site.
 import { SHIPPING } from '../shop/pricing.js';
 import { labelPdf } from './label-pdf.js';
+import { totalParts, lineParts, eachOf, boxParts, partsWord, partsDue, countTrouble } from './parts.js';
 
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const money = (n) => '$' + (+n || 0).toFixed(2);
@@ -76,13 +79,32 @@ function boxView(o, i) {
   const to = other && { name: other.name, street1: other.street1, street2: other.street2, city: other.city, state: other.state, zip: other.zip, phone: other.phone, email: other.email };
   const rate = live && live.rates && live.rates[i], packing = boxes[i].packing || 0;
   const delivery = { ...o.delivery, box: boxes[i], live: rate ? { ...live, rate, packing } : undefined, amount: rate ? rate + packing : o.delivery.amount };
-  return { ...o, delivery, label: slot.label, labelDraft: slot.labelDraft, oldLabels: slot.oldLabels, ...(to ? { shipTo: to } : {}), boxNo: i, boxCount: boxes.length };
+  // The parts in the boxes that already have a label (as planned, for labels bought before parts were counted).
+  const bought = boxes.map((b, k) => (k !== i && slots[k] && slots[k].label ? slots[k].label.parts ?? boxParts(b) ?? 0 : null)).filter((n) => n !== null);
+  const others = bought.reduce((t, n) => t + n, 0), lastBox = bought.length === boxes.length - 1;
+  return { ...o, others, lastBox, delivery, label: slot.label, labelDraft: slot.labelDraft, oldLabels: slot.oldLabels, ...(to ? { shipTo: to } : {}), boxNo: i, boxCount: boxes.length };
 }
 
 // ---------- the card on the order page ----------
 export function labelCard(o, env, url) {
   const boxes = o.delivery && o.delivery.id !== 'pickup' && manyBoxes(o);
-  return boxes ? boxes.map((_, i) => oneCard(boxView(o, i), env, url)).join('') : oneCard(o, env, url);
+  return (boxes ? boxes.map((_, i) => oneCard(boxView(o, i), env, url)).join('') : oneCard(o, env, url)) + COUNT_JS;
+}
+// Checks the count before asking to buy. The server checks it again (countTrouble).
+const COUNT_JS = `<script>function buyLabel(f){var r=f.querySelector('input[name=rate]:checked'),c=f.elements.count,e=f.querySelector('.count-bad'),n=/^\\s*\\d+\\s*$/.test(c.value)?+c.value:0,left=+c.dataset.left,skip=f.elements.anyway.checked,bad='';
+if(!r)return false;if(!n)bad='Count the parts in the box and type how many.';else if(!skip&&(c.dataset.exact?n!==left:n>left))bad='You counted '+n+', but '+left+(left===1?' part belongs':' parts belong')+(c.dataset.exact?' in this box: ':' in the boxes still to ship: ')+Math.abs(left-n)+(n<left?' missing.':' too many.')+' Check the box before buying.';
+e.textContent=bad;e.hidden=!bad;if(bad){c.focus();return false}return confirm('Buy '+r.dataset.name+' for '+r.dataset.price+', with '+n+(n===1?' part':' parts')+' in the box?')}</script>`;
+// What to pack and the count to type, above the Buy button.
+function countBox(o) {
+  const { total, left, exact, want } = partsDue(o), many = o.boxCount > 1;
+  const list = many ? ((o.delivery.box && o.delivery.box.contents) || []).map((s) => `<li>${esc(s)}</li>`) : o.lines.map((l, i) => `<li><b>${lineParts(l)}</b> · Part ${i + 1}: ${esc(l.item.kind === 'file' ? l.item.fileName : l.text)}${eachOf(l.item) > 1 ? ` (${esc(l.item.qty)} × ${eachOf(l.item)} in the drawing)` : ''}</li>`);
+  return `<div style="margin:16px 0 0;padding:14px 16px;border:2px solid #0f1316;border-radius:12px;background:#fafaf8">
+      <div style="font-size:20px;font-weight:700">${many ? `${want ? `${partsWord(want)} in this box` : 'Count this box'}` : `${partsWord(total)} to pack`}</div>
+      ${many ? `<div class="muted">The whole order is ${partsWord(total)}${o.others ? `, ${o.others} already in labeled boxes` : ''}.${exact ? '' : ' Packing it differently is fine: the last box has to bring it to the total.'}</div>` : ''}
+      ${list.length ? `<ul style="margin:8px 0 0;padding-left:20px">${list.join('')}</ul>` : ''}
+      <label style="margin-top:12px;color:#0f1316;font-size:15px;font-weight:600">How many parts did you count in the box?<input type="text" inputmode="numeric" name="count" autocomplete="off" maxlength="6" data-left="${left}"${exact ? ' data-exact="1"' : ''} style="width:120px;font-size:20px;font-weight:700"></label>
+      <p class="count-bad" role="alert" hidden style="margin:10px 0 0;color:#8a2b1d;font-weight:600"></p>
+      <details style="margin-top:10px"><summary class="muted" style="cursor:pointer">Shipping a different number on purpose?</summary><label class="row" style="margin-top:8px;color:#0f1316;font-size:14px"><input type="checkbox" name="anyway" value="1"> Buy the label anyway. It’s noted in the order’s history.</label></details></div>`;
 }
 function oneCard(o, env, url) {
   if (!o.delivery || o.delivery.id === 'pickup') return '';
@@ -95,6 +117,7 @@ function oneCard(o, env, url) {
     const l = o.label;
     return `${head}${l.test ? '<p class="sub"><b>Test label</b> (EasyPost test key): not a real label.</p>' : ''}
       <dl class="kv"><dt>Service</dt><dd>${esc(l.label)}</dd><dt>Label cost</dt><dd class="mono">${money(l.rate)}${o.delivery.live ? ` <span class="muted">(priced at ${money(o.delivery.live.rate)} at checkout)</span>` : ''}</dd>
+      ${l.parts ? `<dt>Parts packed</dt><dd><b>${esc(l.parts)}</b>${many ? ` in this box. The order has ${totalParts(o)}.` : ` of ${totalParts(o)}`}</dd>` : ''}
       <dt>Tracking</dt><dd class="mono">${l.trackUrl ? `<a href="${esc(l.trackUrl)}">${esc(l.tracking)}</a>` : esc(l.tracking)}</dd><dt>Bought</dt><dd>${esc((l.at || '').slice(0, 16).replace('T', ' '))} UTC</dd></dl>
       <div class="row" style="margin-top:12px"><a class="btn" href="${base}/print${many ? `?box=${o.boxNo}` : ''}" target="_blank">Print label (4×6 PDF)</a><a class="btn light" href="${esc(l.labelUrl)}">Label image</a>
       <form method="post" action="${base}" onsubmit="return confirm('Void this label and ask EasyPost for a refund? Only do this if the package hasn\\'t been handed to the carrier.')">${boxIn}<input type="hidden" name="act" value="void"><button class="light">Void label</button></form></div>${old}</div>`;
@@ -120,9 +143,10 @@ function oneCard(o, env, url) {
   if (fresh) {
     const paid = o.delivery.live;
     const pick = (paid && d.rates.find((r) => r.carrier.toUpperCase().startsWith(paid.carrier.toUpperCase()) && r.service === paid.service)) || d.rates[0];
-    rates = d.rates.length ? `<form method="post" action="${base}" onsubmit="var r=this.querySelector('input[name=rate]:checked');return !!r&&confirm('Buy '+r.dataset.name+' for '+r.dataset.price+'?')">
+    rates = d.rates.length ? `<form method="post" action="${base}" onsubmit="return buyLabel(this)">
       ${boxIn}<input type="hidden" name="act" value="buy"><p class="sub" style="margin:0 0 8px">${esc(d.form.weight)} lb, ${esc(d.form.length)} × ${esc(d.form.width)} × ${esc(d.form.height)} in, to ${esc(d.form.name)}, ${esc(d.form.city)} ${esc(d.form.state)} ${esc(d.form.zip)}</p>
       ${d.rates.map((r) => `<label style="display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:2px 10px;align-items:start;color:#0f1316;font-size:15px;margin:10px 0"><input type="radio" name="rate" value="${esc(r.id)}" data-name="${esc(r.name)}" data-price="${money(r.rate)}"${r === pick ? ' checked' : ''} style="margin-top:3px"><b>${esc(r.name)}</b><span class="mono">${money(r.rate)}</span><span class="muted" style="grid-column:2/-1">${r.days ? `${esc(r.days)} days` : ''}${paid && r === pick ? `${r.days ? ' · ' : ''}customer paid for this service` : ''}</span></label>`).join('')}
+      ${countBox(o)}
       <div class="row" style="margin-top:12px"><button>Buy label</button>${paid ? `<span class="muted">Customer paid ${money(o.delivery.amount)}${many ? ' for this box' : ''}: ${money(paid.rate)} label plus ${money(paid.packing)} packing.</span>` : ''}</div></form>`
       : `<p class="sub">EasyPost found no prices for this box and address.${d.messages ? ` ${esc(d.messages)}` : ''}</p>`;
   }
@@ -149,7 +173,8 @@ export async function labelPost(request, env, url, o) {
   if (form.get('act') !== 'rates') o.tracking = have.map((l) => l.tracking).filter(Boolean).join(', ');
   if (have.length === boxes.length && ['new', 'hold', 'cut', 'ready'].includes(o.status)) { o.status = 'shipped'; o.log.push({ at: now, text: 'Status: Shipped' }); }
   else if (have.length < boxes.length && o.status === 'shipped' && form.get('act') === 'void') { o.status = 'cut'; o.log.push({ at: now, text: 'Status: Cut, ready to ship' }); }
-  return `Box ${i + 1}: ${msg}`;
+  const all = have.reduce((t, l) => t + (l.parts || 0), 0);
+  return `Box ${i + 1}: ${msg}${form.get('act') === 'buy' && v.label && have.length === boxes.length && have.every((l) => l.parts) ? ` ${all} of ${partsWord(totalParts(o))} packed.` : ''}`;
 }
 async function oneLabel(form, env, url, o) {
   const act = String(form.get('act') || '');
@@ -189,15 +214,17 @@ async function oneLabel(form, env, url, o) {
     const rate = d && d.rates && d.rates.find((x) => x.id === id);
     if (!rate || !d.shipment) return 'Get label prices first.';
     if (Date.now() - Date.parse(d.at) > DRAFT_HOURS * 3600e3) return 'Those prices are old. Get label prices again.';
+    const trouble = countTrouble(o, form.get('count')), counted = parseInt(form.get('count'), 10), anyway = form.get('anyway') === '1' && counted > 0;
+    if (trouble && !anyway) return `Label not bought. ${trouble}`;
     const r = await easypost(env, key.key, 'POST', `/v2/shipments/${encodeURIComponent(d.shipment)}/buy`, { rate: { id: rate.id } });
     if (!r.ok) return r.error;
     const sh = r.data, sel = sh.selected_rate || rate;
     o.label = { shipment: sh.id, carrier: carrierName(sel.carrier), service: sel.service, label: serviceName(sel.carrier, sel.service), rate: +sel.rate,
       tracking: sh.tracking_code || '', trackUrl: (sh.tracker && sh.tracker.public_url) || '', labelUrl: (sh.postage_label && sh.postage_label.label_url) || '', at: now, test: key.test,
-      to: d.form };
+      to: d.form, parts: counted };
     delete o.labelDraft;
     o.tracking = o.label.tracking;
-    o.log.push({ at: now, text: `Label bought: ${o.label.label} ${money(o.label.rate)}, tracking ${o.label.tracking}${key.test ? ' (test)' : ''}` });
+    o.log.push({ at: now, text: `Label bought: ${o.label.label} ${money(o.label.rate)}, tracking ${o.label.tracking}${key.test ? ' (test)' : ''}` }, { at: now, text: `Parts counted: ${counted}${o.boxCount > 1 ? '' : ` of ${totalParts(o)}`}${trouble ? ', bought anyway on purpose' : ''}` });
     if (['new', 'hold', 'cut', 'ready'].includes(o.status)) { o.status = 'shipped'; o.log.push({ at: now, text: 'Status: Shipped' }); }
     return `Label bought: ${o.label.label}, ${money(o.label.rate)}. Print it below.`;
   }

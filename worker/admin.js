@@ -34,6 +34,7 @@ import { countRush } from './rush.js';
 import { usePricing } from './settings.js';
 import { labelCard, labelPost, printPdf, manyBoxes, labelsOf } from './labels.js';
 import { itemGeometry, piecesIn, pocketLayer, mmText, layout, nest, fromPlan, NEST, toDxf, partSvg, layoutSvg, sheetFor, onBlank, LAYERS, marginFor, spacingFor, zonesUsed, ZONES, offcutArea, recutSheet, stockCuts } from './nest.js';
+import { totalParts, lineParts, eachOf, partsWord, knowParts } from './parts.js';
 import { toLbrn2 } from './lbrn2.js';
 import { trackLink } from './track.js';
 import { mailCustomer, mailOnStatus, mailCard, mailPost } from './customer-mail.js';
@@ -106,7 +107,7 @@ async function listOrders(env) {
 async function getOrder(env, ref) {
   if (!/^[a-f0-9-]{36}$/.test(ref)) return null;
   const o = await env.FILES.get(`orders/paid/${ref}.json`);
-  return o ? fill(await o.json()) : null;
+  return o ? knowParts(fill(await o.json()), fileText(env)) : null;
 }
 const saveOrder = (env, o) => env.FILES.put(`orders/paid/${o.ref}.json`, JSON.stringify(o));
 function fill(o) {
@@ -147,6 +148,7 @@ button,.btn{display:inline-flex;align-items:center;gap:6px;padding:9px 14px;bord
 textarea{min-height:70px}label{display:grid;gap:4px;font-size:13px;color:#545c63}.row{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .legend span{display:inline-flex;align-items:center;gap:6px;margin-right:14px;font-size:13px}.legend i{width:18px;height:0;border-top:2px solid}
 .kv{display:grid;grid-template-columns:140px 1fr;gap:4px 12px}.kv dt{color:#6b737a}.kv dd{margin:0}
+.total{font-size:20px;font-weight:700;line-height:1.2;margin:0 0 4px;white-space:nowrap}.totalbig{display:inline-block;margin:12px 0 18px;padding:8px 16px;border:2px solid #0f1316;border-radius:12px;background:#fff;font-size:24px;font-weight:700;line-height:1.2}
 .cutdown{margin:12px 0 0;padding:12px 14px;background:#fff7e0;border:1px solid #f0dca8;border-radius:10px}.cutdown ul{margin:6px 0 0;padding-left:20px}.cutdown li{margin:4px 0}
 .waiting{margin:14px 0 0;padding:18px 20px;background:#ffe08a;border:3px solid #c47a00;border-radius:12px;color:#0f1316;font-size:17px}.waiting h3{margin:0 0 6px;font-size:22px;line-height:1.25}.waiting p{margin:8px 0 0}.waiting ul{margin:0;padding-left:22px}.waiting button{font-size:17px;padding:13px 22px}
 @media print{header,form,.noprint{display:none!important}body{background:#fff}.card{border:0;padding:0}}`;
@@ -189,13 +191,14 @@ function cleanupLine(c) {
 
 async function ordersPage(env, all, msg = '') {
   const every = await listOrders(env), orders = all ? every : dueFirst(every.filter((o) => OPEN.includes(o.status)));
+  await Promise.all(orders.filter((o) => OPEN.includes(o.status)).map((o) => knowParts(o, fileText(env))));
   const jobs = orders.filter(isJob).length, paid = orders.length - jobs, n = (x, one) => `${x} ${one}${x === 1 ? '' : 's'}`;
   const close = (o) => (isJob(o) && ['cut', 'ready'].includes(o.status) ? `<form method="post" action="/admin/job/${o.ref}/close" style="margin-top:6px"><button class="light" style="padding:6px 12px;font-size:13px">Close job</button></form>` : '');
   const rows = orders.map((o) => {
     const c = customer(o);
     return `<tr><td><a href="/admin/order/${o.ref}"><b>${esc(o.number)}</b></a><div class="muted mono">${esc((o.created || '').slice(0, 10))} · ${ago(o.created)}</div></td>
       <td>${esc(whose(o))}<div class="muted">${esc(c.email || '')}</div>${jobPill(o)}</td>
-      <td>${o.lines.map((l) => `<div>${l.cut ? '✓ ' : ''}${esc(l.item.qty)} × ${esc(l.text)}</div>`).join('')}</td>
+      <td><div class="total">${partsWord(totalParts(o))}</div>${o.lines.map((l) => `<div>${l.cut ? '✓ ' : ''}${esc(l.item.qty)} × ${esc(l.text)}${eachOf(l.item) > 1 ? ` <b>(${partsWord(lineParts(l))})</b>` : ''}</div>`).join('')}</td>
       <td>${!emailed(o) ? '' : freight(o) ? 'Freight' : shipping(o) ? 'Ship' : 'Pickup'}</td><td class="mono">${isJob(o) ? '' : money(o.paid ? o.paid.amount : o.subtotal)}</td><td>${pill(o)} ${leadOf(o)}${close(o)}</td></tr>`;
   }).join('');
   return shell(all ? 'All orders' : 'Open orders', `${msg ? `<div class="card" style="background:#e3f5e8;border-color:#bfe3c9">${esc(msg)}</div>` : ''}<h1>${all ? 'All orders' : 'Open orders'}</h1><p class="sub">${paid || !jobs ? n(paid, 'order') : ''}${paid && jobs ? ' and ' : ''}${jobs ? `${n(jobs, 'job')} you added` : ''}. ${!all && orders.some(rushOpen) ? 'Rush orders, then newest first' : 'Newest first'}.</p>
@@ -227,12 +230,13 @@ async function orderPage(env, o, site, msg = '', labelHtml = '', mailHtml = '') 
     try { const g = await itemGeometry(it, fileText(env)); if (g) pic = partSvg(g, 230); } catch (e) { pic = `<div class="muted">Couldn't draw this part: ${esc(e.message)}</div>`; }
     const pl = l.plan;
     return `<div class="card part"><div>${pic}</div><div>
-      <div class="row" style="justify-content:space-between"><h2 style="margin:0">Part ${i + 1}: ${esc(it.qty)} × ${esc(it.kind === 'file' ? it.fileName : 'simple shape')}</h2>
+      <div class="row" style="justify-content:space-between"><h2 style="margin:0">Part ${i + 1}: ${esc(it.qty)} × ${esc(it.kind === 'file' ? it.fileName : 'simple shape')}${eachOf(it) > 1 ? ` = ${partsWord(lineParts(l))}` : ''}</h2>
         <label class="row" style="color:#0f1316;font-size:14px"><input type="checkbox" name="cut${i}" form="f" ${l.cut ? 'checked' : ''}> Cut</label>${l.recut && !l.cut ? `<div class="muted">${esc(l.recut.qty)} to recut in the next batch (${esc(WHY[l.recut.reason] || l.recut.reason)})</div>` : ''}</div>
       <p style="margin:6px 0">${esc(l.text)}</p>
       <dl class="kv"><dt>Material</dt><dd>${esc(mat.name)}, ${esc(th.label)}${th.measured ? ', measured' : ''}${it.color ? `, ${esc(it.color)}` : ''}</dd>
       <dt>Machine</dt><dd>${it.process === 'laser' ? 'Laser' : `Router${pl ? `: ${fmtBit(pl.bit)} bit, ${pl.passes} passes${pl.secondBit ? `, then ${fmtBit(pl.secondBit)} for tight corners` : ''}${pl.tabs ? ', tabs' : ''}` : ''}`}</dd>
       <dt>Size</dt><dd class="mono">${esc(it.width)}″ × ${esc(it.height)}″${it.kind === 'file' ? ` · ${esc(it.cutLength)}″ of cutting · ${esc(it.pierces)} paths${it.insideRadius != null ? ` · tightest inside corner ${esc(it.insideRadius)}″` : ''}` : ''}</dd>
+      ${eachOf(it) > 1 ? `<dt>Parts</dt><dd>${eachOf(it)} separate parts in the drawing × ${esc(it.qty)} = <b>${lineParts(l)}</b></dd>` : ''}
       <dt>Edges</dt><dd>${esc(it.edge)}</dd>${job ? '' : `<dt>Price</dt><dd class="mono">${esc(it.qty)} × ${money(l.unit)} = ${money(l.total)}</dd>`}
       ${it.note ? `<dt>${job ? 'Note' : 'Customer note'}</dt><dd><b>${esc(it.note)}</b></dd>` : ''}
       ${it.kind === 'file' && it.fileId ? `<dt>Drawing</dt><dd><a href="/admin/file/${esc(it.fileId)}">Download ${esc(it.fileName)}</a> (units: ${esc(it.units)})</dd>` : ''}</dl>
@@ -254,6 +258,7 @@ async function orderPage(env, o, site, msg = '', labelHtml = '', mailHtml = '') 
   return shell(o.number, `${msg ? `<div class="card" style="background:#e3f5e8;border-color:#bfe3c9">${esc(msg)}</div>` : ''}
     <div class="row" style="justify-content:space-between"><div><h1>${esc(job ? o.job.name : o.number)}</h1><p class="sub">${job ? `${esc(o.number)} · Added` : 'Paid'} ${esc((o.created || '').slice(0, 10))} (${ago(o.created)}) · ${pill(o)} ${leadOf(o)}${job && o.job.request ? ` · from request <a href="/admin/request/${esc(o.job.request)}">${esc(o.job.requestNumber)}</a>` : ''}</p></div>
       <div class="row noprint">${tell ? `<a class="btn light" href="${esc(link)}" target="_blank">Customer's status page</a><button class="light" data-link="${esc(link)}" onclick="navigator.clipboard.writeText(this.dataset.link).then(()=>{this.textContent='Copied'})">Copy its link</button>` : ''}<button class="light" onclick="print()">Print job sheet</button></div></div>
+    <div class="totalbig">${partsWord(totalParts(o))} in this ${job ? 'job' : 'order'}</div>
     ${job ? jobCards(o) : `<div class="grid">
       <div class="card"><h2 style="margin-top:0">Customer</h2><dl class="kv"><dt>Name</dt><dd>${esc(c.name || '')}</dd><dt>Email</dt><dd><a href="mailto:${esc(c.email || '')}">${esc(c.email || '')}</a></dd><dt>Phone</dt><dd>${esc(c.phone || '')}</dd>${o.notes ? `<dt>Order notes</dt><dd><b>${esc(o.notes)}</b></dd>` : ''}<dt>Came from</dt><dd>${esc(sourceDetail(o.source))}${o.found ? `<br>They say: ${esc(FOUND[o.found] || o.found)}` : ''}</dd></dl></div>
       <div class="card"><h2 style="margin-top:0">${freight(o) ? 'Freight' : shipping(o) ? 'Shipping' : 'Pickup'}</h2><dl class="kv">
@@ -264,7 +269,7 @@ async function orderPage(env, o, site, msg = '', labelHtml = '', mailHtml = '') 
       <div class="card"><h2 style="margin-top:0">Money</h2><dl class="kv"><dt>Parts</dt><dd class="mono">${money(o.subtotal)}${o.rush ? `, with ${money(o.rush.fee)} for rush` : ''}</dd>${rushMissed(o) ? `<dt>Rush date missed</dt><dd style="color:#8a2b1d"><b>Refund the rush charge: ${money(o.rush.fee)}, plus any sales tax on it.</b> It was due ${esc(rushDay(o.rush.by))}. If you were waiting on the customer, the date moved by that long.</dd>` : ''}<dt>Paid in total</dt><dd class="mono">${money(o.paid ? o.paid.amount : 0)}</dd>${o.paid && o.paid.payment_intent ? `<dt>Stripe</dt><dd><a href="https://dashboard.stripe.com/payments/${esc(o.paid.payment_intent)}">Payment and refunds</a></dd>` : ''}${o.terms ? `<dt>Terms</dt><dd>Agreed to the ${esc(termsDay(o.terms.version))} terms, ${esc(String(o.terms.agreed || '').slice(0, 16).replace('T', ' '))} UTC</dd>` : ''}</dl></div>
     </div>`}
     ${labelHtml}
-    <h2>Parts</h2>${parts.join('')}
+    <h2>Parts: ${totalParts(o)} in total</h2>${parts.join('')}
     <form id="f" method="post" class="card"><h2 style="margin-top:0">Update</h2><div class="grid">
       <label>Status<select name="status">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}"${k === o.status ? ' selected' : ''}>${esc(statusOf(o, k) || v)}</option>`).join('')}</select></label>
       ${job ? jobFields(o) : ''}${shipping(o) ? `<label>Tracking number<input type="text" name="tracking" value="${esc(o.tracking || '')}"></label>` : ''}
