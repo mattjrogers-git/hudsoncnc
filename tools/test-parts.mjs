@@ -65,5 +65,20 @@ to = await press('e', { count: 4 }); check(/Label%20not%20bought.*already%20purc
 sold = true; to = await press('e', { count: 4 }); page = (await go(to.split('#')[0])).text; check(get('e').label.tracking === '1ZKEPT' && page.includes('Print label (4×6 PDF)'), 'sold already: the label is kept, ready to print');
 globalThis.fetch = real; to = await press('e', { count: 4 }); check(!buys && get('e').label.tracking === '1ZKEPT', 'pressed again: not bought twice', to);
 put(multi()); to = await press('d', { box: 1, count: 4 }); page = (await go(to.split('#')[0])).text; check(/#label2$/.test(to) && page.indexOf('Label bought') > page.indexOf('id="label2"') && page.indexOf('Label bought') < page.indexOf('id="label3"'), 'several boxes: opens at the box that was bought', to);
+// ---------- insurance ----------
+let asked = null, confirms = true;
+globalThis.fetch = async (u, x) => { if (/\/buy$/.test(u)) { asked = JSON.parse(x.body); buys++; return new Response(JSON.stringify({ id: 'shp_1', tracking_code: '1ZINS', selected_rate: { carrier: 'UPSDAP', service: 'Ground', rate: '14.20' }, postage_label: { label_url: 'https://x/l.png' }, ...(asked.insurance && confirms ? { insurance: asked.insurance, fees: [{ type: 'PostageFee', amount: '14.20' }, { type: 'InsuranceFee', amount: '3.12000' }] } : {}) })); } return real(u, x); };
+const dear = (more) => base('f', [{ ...line(1), total: 311.81 }], { subtotal: 326.81, setupFee: 15, ...more });
+put(dear()); page = (await go(`/admin/order/${id('f')}`)).text;
+check(page.includes('name="value" value="311.81"') && page.includes('Insure this package (about $3.12)') && !/name="insure"[^>]*checked/.test(page), 'offered at what the parts sold for, without setup, and off until ticked', page.match(/name="value"[^>]*/));
+put(dear({ discount: 31.81 })); check((await go(`/admin/order/${id('f')}`)).text.includes('name="value" value="280.00"'), 'a discount code comes off the value');
+put(dear()); buys = 0; await buy('f', { count: 1, value: '311.81' }); check(buys === 1 && !('insurance' in asked) && !get('f').label.insured, 'not ticked: not insured');
+check((await go(`/admin/order/${id('f')}`)).text.includes('Not insured.'), 'and the label card says so');
+for (const value of ['', '0', 'abc', '-5', '5000.01', '1e3', '1.2.3']) { put(dear()); buys = 0; r = await buy('f', { count: 1, insure: '1', value }); check(!buys && /value to insure/.test(r.msg) && !get('f').label, `value ${JSON.stringify(value)}: nothing bought`, r.msg); }
+put(dear()); buys = 0; r = await buy('f', { count: 1, insure: '1', value: '$1,311.8' }); check(buys === 1 && asked.insurance === '1311.80' && get('f').label.insured === 1311.8 && get('f').label.insureFee === 3.12 && /insured for \$1311\.80/.test(r.msg) && get('f').log.some((x) => /^Insured for/.test(x.text)), 'insured with the label, and the charge is EasyPost’s own', [r.msg, asked]);
+check((await go(`/admin/order/${id('f')}`)).text.includes('Insured for $1311.80 ($3.12)'), 'shown on the label card');
+confirms = false; put(dear()); r = await buy('f', { count: 1, insure: '1', value: '300' }); check(!get('f').label.insured && get('f').label.tracking && /didn’t confirm the insurance/.test(r.msg), 'EasyPost doesn’t confirm it: said plainly', r.msg);
+const shared = multi(); shared.lines[0].total = 120; put(shared); page = (await go(`/admin/order/${id('d')}`)).text; check(['60.00', '40.00', '20.00'].every((v) => page.includes(`name="value" value="${v}"`)), 'several boxes share the value by their parts');
+if (process.argv[2]) { put(dear()); writeFileSync(`${process.argv[2]}/insure.html`, (await go(`/admin/order/${id('f')}`)).text); }
 console.log(bad ? `${bad} failed` : 'all passed');
 process.exitCode = bad ? 1 : 0;

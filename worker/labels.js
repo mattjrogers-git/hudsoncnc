@@ -6,6 +6,7 @@
 //      tracking page are kept on the order as label, the tracking number fills in, and the order moves to Shipped.
 //      First the parts packed are counted: the label isn't bought unless they add up to the whole order (worker/parts.js,
 //      Matt 2026-12-28), or "on purpose" is ticked. The count is kept on the label as parts.
+//      The package can be insured through EasyPost for 1% of its value (Matt 2026-12-28): off until it's ticked, with the value filled in.
 //   3. Print label: /admin/order/<ref>/label/print is the label as a one-page 4 x 6 inch PDF for the FlashLabel printer.
 //   4. Void label: asks EasyPost for a refund (POST /v2/shipments/:id/refund). USPS within 30 days, UPS within 90, and
 //      only if the carrier hasn't scanned it. The order goes back to Cut, ready to ship.
@@ -25,6 +26,7 @@ const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '
 const money = (n) => '$' + (+n || 0).toFixed(2);
 const num = (v, lo, hi) => { const n = parseFloat(v); return Number.isFinite(n) && n >= lo && n <= hi ? n : null; };
 const DRAFT_HOURS = 24;
+export const INSURE = { rate: 0.01, max: 5000 };   // EasyPost insurance: 1% of the value, up to $5,000 a package
 
 export function labelKey(env, url, o) {
   const real = env.EASYPOST_API_KEY ? { key: env.EASYPOST_API_KEY, test: false } : null;
@@ -96,9 +98,25 @@ export function labelCard(o, env, url, say) {
 // once pressed so it can't be pressed twice.
 const COUNT_JS = `<script>function buyLabel(f){var r=f.querySelector('input[name=rate]:checked'),c=f.elements.count,e=f.querySelector('.count-bad'),n=/^\\s*\\d+\\s*$/.test(c.value)?+c.value:0,left=+c.dataset.left,skip=f.elements.anyway.checked,bad='';
 if(!r)return false;if(!n)bad='Count the parts in the box and type how many.';else if(!skip&&(c.dataset.exact?n!==left:n>left))bad='You counted '+n+', but '+left+(left===1?' part belongs':' parts belong')+(c.dataset.exact?' in this box: ':' in the boxes still to ship: ')+Math.abs(left-n)+(n<left?' missing.':' too many.')+' Check the box before buying.';
-e.textContent=bad;e.hidden=!bad;if(bad){c.focus();return false}var b=f.querySelector('.buy');b.disabled=true;b.style.opacity=.5;b.textContent='Buying the label…';return true}
-function buyName(f){var r=f.querySelector('input[name=rate]:checked'),b=f.querySelector('.buy');b.disabled=false;b.style.opacity=1;b.textContent='Buy label'+(r?': '+r.dataset.name+', '+r.dataset.price:'')}
+e.textContent=bad;e.hidden=!bad;if(bad){c.focus();return false}if(f.elements.insure.checked&&!worth(f)){e.textContent='Type the value to insure, from $1 to $${INSURE.max}, or untick Insure this package.';e.hidden=false;f.elements.value.focus();return false}var b=f.querySelector('.buy');b.disabled=true;b.style.opacity=.5;b.textContent='Buying the label…';return true}
+function worth(f){var v=/^\\s*\\$?[\\d,]*\\.?\\d*\\s*$/.test(f.elements.value.value)?+f.elements.value.value.replace(/[$,\\s]/g,''):0;return v>=1&&v<=${INSURE.max}?v:0}
+function buyName(f){var r=f.querySelector('input[name=rate]:checked'),b=f.querySelector('.buy');b.disabled=false;b.style.opacity=1;b.textContent='Buy label'+(r?': '+r.dataset.name+', '+r.dataset.price:'')+(r&&f.elements.insure.checked&&worth(f)?' + $'+Math.max(.01,Math.round(worth(f)*${INSURE.rate}*100)/100).toFixed(2)+' insurance':'')}
 function buyNames(){document.querySelectorAll('.buy').forEach(function(b){buyName(b.form)})}buyNames();addEventListener('pageshow',buyNames)</script>`;
+// Insurance bought with the label. EasyPost insures what the parts sold for: not setup, rush, shipping, or tax. One box of several gets
+// its share by the number of parts in it.
+export const insureFee = (v) => Math.max(0.01, Math.round(v * INSURE.rate * 100) / 100);
+export function insureValue(o) {
+  const lines = o.lines.reduce((t, l) => t + (+l.total || 0), 0), whole = Math.max(0, lines - (+o.discount || 0));
+  const total = totalParts(o), { want } = partsDue(o), share = o.boxCount > 1 ? (want && total ? Math.min(1, want / total) : 1 / o.boxCount) : 1;
+  return Math.min(INSURE.max, Math.round(whole * share * 100) / 100);
+}
+function insureBox(o) {
+  const v = insureValue(o);
+  return `<div style="margin:12px 0 0;padding:14px 16px;border:1px solid #cfd3cf;border-radius:12px;background:#fff">
+      <label class="row" style="color:#0f1316;font-size:16px;font-weight:700"><input type="checkbox" name="insure" value="1"> Insure this package${v > 0 ? ` (about ${money(insureFee(v))})` : ''}</label>
+      <label style="margin-top:10px;color:#0f1316;font-size:15px">Value of the parts ($)<input type="text" inputmode="decimal" name="value" value="${v > 0 ? v.toFixed(2) : ''}" autocomplete="off" maxlength="8" style="width:120px"></label>
+      <p class="muted" style="margin:8px 0 0">EasyPost charges 1% of the value, up to $${INSURE.max.toLocaleString('en-US')}. Without it, UPS Ground and USPS Ground Advantage cover up to $100. Use what the parts sold for, not setup, rush, or shipping.</p></div>`;
+}
 // What to pack and the count to type, above the Buy button.
 function countBox(o) {
   const { total, left, exact, want } = partsDue(o), many = o.boxCount > 1;
@@ -125,6 +143,7 @@ function oneCard(o, env, url, say) {
     return `${head}${l.test ? '<p class="sub"><b>Test label</b> (EasyPost test key): not a real label.</p>' : ''}
       <dl class="kv"><dt>Service</dt><dd>${esc(l.label)}</dd><dt>Label cost</dt><dd class="mono">${money(l.rate)}${o.delivery.live ? ` <span class="muted">(priced at ${money(o.delivery.live.rate)} at checkout)</span>` : ''}</dd>
       ${l.parts ? `<dt>Parts packed</dt><dd><b>${esc(l.parts)}</b>${many ? ` in this box. The order has ${totalParts(o)}.` : ` of ${totalParts(o)}`}</dd>` : ''}
+      <dt>Insurance</dt><dd>${l.insured ? `Insured for ${money(l.insured)}${l.insureFee ? ` (${money(l.insureFee)})` : ''}` : 'Not insured. The carrier’s own coverage only.'}</dd>
       <dt>Tracking</dt><dd class="mono">${l.trackUrl ? `<a href="${esc(l.trackUrl)}">${esc(l.tracking)}</a>` : esc(l.tracking)}</dd><dt>Bought</dt><dd>${esc((l.at || '').slice(0, 16).replace('T', ' '))} UTC</dd></dl>
       <div class="row" style="margin-top:12px"><a class="btn" href="${base}/print${many ? `?box=${o.boxNo}` : ''}" target="_blank">Print label (4×6 PDF)</a><a class="btn light" href="${esc(l.labelUrl)}">Label image</a>
       <form method="post" action="${base}" onsubmit="return confirm('Void this label and ask EasyPost for a refund? Only do this if the package hasn\\'t been handed to the carrier.')">${boxIn}<input type="hidden" name="act" value="void"><button class="light">Void label</button></form></div>${old}</div>`;
@@ -150,10 +169,10 @@ function oneCard(o, env, url, say) {
   if (fresh) {
     const paid = o.delivery.live;
     const pick = (paid && d.rates.find((r) => r.carrier.toUpperCase().startsWith(paid.carrier.toUpperCase()) && r.service === paid.service)) || d.rates[0];
-    rates = d.rates.length ? `<form method="post" action="${base}" onsubmit="return buyLabel(this)" onchange="buyName(this)">
+    rates = d.rates.length ? `<form method="post" action="${base}" onsubmit="return buyLabel(this)" onchange="buyName(this)" oninput="buyName(this)">
       ${boxIn}<input type="hidden" name="act" value="buy"><p class="sub" style="margin:0 0 8px">${esc(d.form.weight)} lb, ${esc(d.form.length)} × ${esc(d.form.width)} × ${esc(d.form.height)} in, to ${esc(d.form.name)}, ${esc(d.form.city)} ${esc(d.form.state)} ${esc(d.form.zip)}</p>
       ${d.rates.map((r) => `<label style="display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:2px 10px;align-items:start;color:#0f1316;font-size:15px;margin:10px 0"><input type="radio" name="rate" value="${esc(r.id)}" data-name="${esc(r.name)}" data-price="${money(r.rate)}"${r === pick ? ' checked' : ''} style="margin-top:3px"><b>${esc(r.name)}</b><span class="mono">${money(r.rate)}</span><span class="muted" style="grid-column:2/-1">${r.days ? `${esc(r.days)} days` : ''}${paid && r === pick ? `${r.days ? ' · ' : ''}customer paid for this service` : ''}</span></label>`).join('')}
-      ${countBox(o)}
+      ${countBox(o)}${insureBox(o)}
       <div class="row" style="margin-top:12px"><button class="buy">Buy label</button>${paid ? `<span class="muted">Customer paid ${money(o.delivery.amount)}${many ? ' for this box' : ''}: ${money(paid.rate)} label plus ${money(paid.packing)} packing.</span>` : ''}</div></form>`
       : `<p class="sub">EasyPost found no prices for this box and address.${d.messages ? ` ${esc(d.messages)}` : ''}</p>`;
   }
@@ -224,22 +243,31 @@ async function oneLabel(form, env, url, o) {
     if (Date.now() - Date.parse(d.at) > DRAFT_HOURS * 3600e3) return 'Those prices are old. Get label prices again.';
     const trouble = countTrouble(o, form.get('count')), counted = parseInt(form.get('count'), 10), anyway = form.get('anyway') === '1' && counted > 0;
     if (trouble && !anyway) return `Label not bought. ${trouble}`;
-    const r = await easypost(env, key.key, 'POST', `/v2/shipments/${encodeURIComponent(d.shipment)}/buy`, { rate: { id: rate.id } });
+    let insure = 0;
+    if (form.get('insure') === '1') {
+      const t = String(form.get('value') || '').replace(/[$,\s]/g, '');
+      insure = /^\d+(\.\d*)?$/.test(t) ? Math.round(+t * 100) / 100 : 0;
+      if (!(insure >= 1 && insure <= INSURE.max)) return `Label not bought. Type the value to insure, from $1 to $${INSURE.max}, or untick Insure this package.`;
+    }
+    const r = await easypost(env, key.key, 'POST', `/v2/shipments/${encodeURIComponent(d.shipment)}/buy`, { rate: { id: rate.id }, ...(insure ? { insurance: insure.toFixed(2) } : {}) });
     // Pressed twice, or the answer got lost: if EasyPost did sell this label, keep it rather than losing track of it.
     if (!r.ok) {
       const had = await easypost(env, key.key, 'GET', `/v2/shipments/${encodeURIComponent(d.shipment)}`);
       if (!(had.ok && had.data.postage_label && had.data.tracking_code)) return `Label not bought. ${r.error}`;
       r.data = had.data;
     }
-    const sh = r.data, sel = sh.selected_rate || rate;
+    // What EasyPost says it insured and charged, not what was asked for.
+    const sh = r.data, sel = sh.selected_rate || rate, insured = +sh.insurance || 0, paidFee = +((sh.fees || []).find((x) => x.type === 'InsuranceFee') || {}).amount || 0;
     o.label = { shipment: sh.id, carrier: carrierName(sel.carrier), service: sel.service, label: serviceName(sel.carrier, sel.service), rate: +sel.rate,
       tracking: sh.tracking_code || '', trackUrl: (sh.tracker && sh.tracker.public_url) || '', labelUrl: (sh.postage_label && sh.postage_label.label_url) || '', at: now, test: key.test,
-      to: d.form, parts: counted };
+      to: d.form, parts: counted, ...(insured ? { insured, insureFee: paidFee || insureFee(insured) } : {}) };
     delete o.labelDraft;
     o.tracking = o.label.tracking;
     o.log.push({ at: now, text: `Label bought: ${o.label.label} ${money(o.label.rate)}, tracking ${o.label.tracking}${key.test ? ' (test)' : ''}` }, { at: now, text: `Parts counted: ${counted}${o.boxCount > 1 ? '' : ` of ${totalParts(o)}`}${trouble ? ', bought anyway on purpose' : ''}` });
+    if (insured) o.log.push({ at: now, text: `Insured for ${money(insured)} (${money(o.label.insureFee)})` });
+    else if (insure) o.log.push({ at: now, text: 'Insurance was asked for, but EasyPost didn’t confirm it' });
     if (['new', 'hold', 'cut', 'ready'].includes(o.status)) { o.status = 'shipped'; o.log.push({ at: now, text: 'Status: Shipped' }); }
-    return `Label bought: ${o.label.label}, ${money(o.label.rate)}. Print it below.`;
+    return `Label bought: ${o.label.label}, ${money(o.label.rate)}${insured ? `, insured for ${money(insured)}` : ''}.${insure && !insured ? ' EasyPost didn’t confirm the insurance: check it on their website before you ship.' : ''} Print it below.`;
   }
 
   if (act === 'void') {
