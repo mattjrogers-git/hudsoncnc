@@ -32,6 +32,13 @@ applySettings({ stock: { mode: 'order', avail: { 'baltic-birch/0.709': { free: 0
 b = priceCart([it(20, 20), it(5, 5, 1, { thickness: '0.25' })], { rush: true }); check(!b.rush.ok && b.rush.why === 'order' && b.rushFee === 0, 'not when a part is out of stock');
 b = priceCart([it(20, 20, 1, { material: 'colorcore', thickness: '0.5', blank: '24x24' })], { rush: true }); check(b.rush.why === 'order' && !b.rushFee, 'not for material that’s ordered in', b.rush);
 applySettings(null);
+// Enough material on hand for all of it.
+const onHand = (free, offcuts = []) => applySettings({ stock: { mode: 'order', avail: { 'baltic-birch/0.709': { free, offcuts } } } }), why = (...items) => priceCart(items).rush.why || 'ok';
+onHand(2, [[48, 46.875], [30.75, 48]]); check(why(it(47.5, 95.5, 2)) === 'ok' && why(it(47.5, 95.5, 3)) === 'stock', 'three sheets are not rushed when two are free', why(it(47.5, 95.5, 3)));
+check(priceCart([it(47.5, 95.5, 3)]).lead.label === 'In stock', 'their standard time stays as it was');
+check(why(it(47.5, 95.5, 2), it(10, 10, 4)) === 'stock' && why(it(10, 10, 40)) === 'ok', 'all the parts of one thickness count together');
+onHand(0, [[48, 46.875]]); check(why(it(10, 10, 4)) === 'ok' && why(it(20, 20, 6)) !== 'ok', 'an offcut is enough for a few small parts'); onHand(1); check(why(it(20, 20, 6)) === 'ok' && why(it(20, 20, 9)) === 'stock', 'one free sheet, one sheet of parts');
+applySettings(null);
 // The size limit: 3 sheets.
 const sheets = (...items) => +sheetsUsed(priceCart(items).lines).toFixed(2);
 check(sheets(it(47.5, 95.5, 3)) === 3 && priceCart([it(47.5, 95.5, 3)]).rush.ok, 'three whole sheets can be rushed', sheets(it(47.5, 95.5, 3)));
