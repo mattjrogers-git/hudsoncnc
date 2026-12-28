@@ -89,6 +89,11 @@
 .sb-cmp td:first-child { font-weight: 600; width: 22%; }
 @media (max-width: 1100px) { .sb-parts { grid-template-columns: repeat(2, minmax(0, 1fr)); } .sb-parts > div:not(:nth-child(3n+1)) { padding-left: 0; border-left: 0; } .sb-parts > div:nth-child(even) { padding-left: 24px; border-left: 1px solid var(--rule); } }
 @media (max-width: 560px) { .sb-parts { grid-template-columns: minmax(0, 1fr); } .sb-parts > div:nth-child(even) { padding-left: 0; border-left: 0; } .sb-cmp td, .sb-cmp th { padding-right: 10px; } }
+.sb-real { margin: 0; display: grid; grid-template-columns: minmax(0, 2.288fr) minmax(0, 1.002fr); gap: 16px; }
+.sb-real img { display: block; width: 100%; height: auto; border-radius: 18px; }
+.sb-real figcaption { grid-column: 1 / -1; color: var(--ink-2); line-height: 1.45; }
+.sb-real figcaption a { color: var(--accent); font-weight: 600; }
+@media (max-width: 700px) { .sb-real { grid-template-columns: minmax(0, 1fr); gap: 12px; } }
 <!--/style-->
 
 <!--body-->
@@ -164,7 +169,11 @@
 </div></section>
 
 <section class="sec" style="padding-bottom:0"><div class="wrap">
-  <figure class="wide-media rv"><img width="1200" height="1600" src="img/panel-dados.jpg" srcset="img/panel-dados-sm.jpg 540w, img/panel-dados.jpg 1200w" sizes="100vw" alt="Baltic birch plywood panels with machined slots and pockets, cut on the CNC router" style="object-position:50% 45%"><figcaption>Birch panels with machined slots and pockets</figcaption></figure>
+  <figure class="sb-real rv">
+    <img width="2000" height="874" src="img/recent/speaker-cabinet-parts.jpg" srcset="img/recent/speaker-cabinet-parts-sm.jpg 900w, img/recent/speaker-cabinet-parts.jpg 2000w" sizes="(max-width: 700px) 100vw, 70vw" loading="lazy" alt="All the plywood parts for two speaker cabinets laid out on the CNC router: driver baffles, handle panels, braces, and sides with slots">
+    <img width="1300" height="1297" src="img/recent/speaker-baffles.jpg" srcset="img/recent/speaker-baffles-sm.jpg 700w, img/recent/speaker-baffles.jpg 1300w" sizes="(max-width: 700px) 100vw, 30vw" loading="lazy" alt="Close-up of four Baltic birch speaker baffles with round driver cutouts and screw holes">
+    <figcaption>Parts for two SAWMOD speaker cabinets, cut from a customer’s files in 12 mm Baltic birch. Open-source design by <a href="https://www.jwsound.live/designs/sawmod" rel="noopener">JW Sound</a>.</figcaption>
+  </figure>
 </div></section>
 
 <section class="sec" id="material"><div class="wrap">
