@@ -1,0 +1,34 @@
+// Checks the slot warning (shop/fit-check.js): it speaks up for slots drawn for the wrong sheet and stays quiet for everything else.
+//   node tools/test-fit.mjs
+import { fitCheck, fitWords } from '../shop/fit-check.js';
+import { parseDrawing, measure } from '../shop/drawing.js';
+let bad = 0;
+const check = (ok, what, more) => { if (!ok) bad++; console.log(ok ? 'ok  ' : 'FAIL', what, ok ? '' : JSON.stringify(more)); };
+const T = 18 / 25.4;
+const run = (body, t = T, sure = true) => { const m = measure(parseDrawing(`<svg xmlns="http://www.w3.org/2000/svg" width="24in" height="24in" viewBox="0 0 24 24">${body}</svg>`, 'x.svg'), 'auto', { rev: 2 }); return fitCheck(m, m.fileOps, { t, sure }); };
+const slot = (w, x = 3, y = 3, l = 4) => `<rect x="${x}" y="${y}" width="${l}" height="${w}"/>`, board = '<rect width="12" height="12"/>';
+const turn = (s, a) => `<g transform="rotate(${a} 6 6)">${s}</g>`;
+let r = run(board + slot(0.75));
+check(r.length === 1 && r[0].loose && r[0].n === 1 && r[0].width === 0.75 && r[0].snug === 0.719, 'a 0.75 slot for 18 mm plywood is loose', r);
+check(!run(board + slot(0.719)).length, 'a snug slot is fine', run(board + slot(0.719)));
+r = run(board + slot(0.7087)); check(r.length === 1 && r[0].tight, 'a slot the same as the sheet has no room', r);
+r = run(board + slot(0.69)); check(r.length === 1 && r[0].tight, 'a slot under the sheet is too small', r);
+r = run(board + slot(0.75) + slot(0.75, 3, 6) + slot(0.75, 3, 9, 5)); check(r.length === 1 && r[0].n === 3 && r[0].runs.length === 3, 'three of them make one line', r);
+r = run(turn(board + slot(0.75), 33)); check(r.length === 1 && Math.abs(r[0].width - 0.75) < 1e-3, 'a slot at an angle', r);
+r = run(board + '<rect x="3" y="3" width="4" height=".75" rx=".125"/>'); check(r.length === 1 && r[0].loose, 'a slot with round corners', r);
+r = run('<path d="M0 0H12V12H6.75V6H6V12H0Z"/>'); check(r.length === 1 && r[0].loose, 'a half-lap notch', r);
+r = run('<path d="M0 12V0H6V6H6.75V0H12V12Z"/>'); check(r.length === 1 && r[0].loose, 'a half-lap notch from the other side', r);
+check(!run('<path d="M0 0H12V12H6.719V6H6V12H0Z"/>').length, 'a snug half-lap notch is fine');
+check(!run('<path d="M0 0H12V3H11.29V3.75H12V5H11.29V5.75H12V12H0Z"/>').length, 'the notches of a box corner are left alone');
+check(!run('<rect width="0.75" height="12"/>').length, 'a strip 0.75 wide is a part, not a slot', run('<rect width="0.75" height="12"/>'));
+check(!run('<path d="M0 0H6V12H0Z"/><path d="M6.75 0H12V12H6.75Z"/>').length, 'the space between two parts is not a slot');
+check(!run(board + '<rect x="3" y="3" width=".75" height=".75"/>').length, 'a square hole is left alone');
+check(!run(board + '<circle cx="5" cy="5" r=".375"/>').length, 'a round hole is left alone');
+check(!run(board + slot(1.5)).length && !run(board + slot(0.5)).length, 'slots nowhere near the sheet are left alone');
+check(!run(board + slot(0.75), 0.75, false).length, 'nothing is said when we don’t know what the sheet measures');
+check(run(board + slot(0.75), 0.75).length === 1 && !run(board + slot(0.76), 0.75).length, 'MDF that measures 0.75 needs 0.76');
+r = run(`${board}<g id="POCKET_0.25in">${slot(0.75)}</g>`); check(r.length === 1, 'a shelf groove', r);
+check(!run(`${board}<g id="ENGRAVE">${slot(0.75)}</g>`).length, 'an engraved shape is not a slot');
+const w = fitWords(run(board + slot(0.75) + slot(0.75, 3, 6)), { t: T, name: '3/4″ Baltic birch' }); console.log('     ' + w[0]);
+check(/^2 slots are 0\.75″ wide, and 3\/4″ Baltic birch measures 0\.709″\. If a piece of this sheet goes in them, it will be loose\. A snug slot is 0\.719″\.$/.test(w[0]), 'the words', w);
+console.log(bad ? `${bad} FAILED` : 'All good'); process.exit(bad ? 1 : 0);

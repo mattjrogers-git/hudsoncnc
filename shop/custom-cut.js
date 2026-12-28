@@ -1,6 +1,6 @@
 // Custom Cut page: reads an uploaded drawing (or builds a simple shape), draws it to scale,
 // prices it live from pricing.js, and keeps the order in this browser until checkout.
-import { SHOP, RUSH, RUSH_PROMISE, rushDay, SHIPPING, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, LASER_BACK, laserPaused, startMachine, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, actualThickness, vDepth, bevelOf, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, sizeText, setupWords, minimumNote, maxPocket, fetchSettings, needsDrawing, needsSetup, maxBreak, activeSale, SIGN, blankDims, blankUsable, blankSqFt, blankFor, shown as offered, shownThicknesses, stockState, wideInStock, thicknessOut, STOCK } from './pricing.js';
+import { SHOP, RUSH, RUSH_PROMISE, rushDay, SHIPPING, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, LASER_BACK, laserPaused, startMachine, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, actualThickness, vDepth, bevelOf, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, sizeText, setupWords, minimumNote, maxPocket, fetchSettings, needsDrawing, needsSetup, routerPlan, pocketBit, maxBreak, activeSale, SIGN, blankDims, blankUsable, blankSqFt, blankFor, shown as offered, shownThicknesses, stockState, wideInStock, thicknessOut, STOCK } from './pricing.js';
 // Reads "3/16", "1 1/2", "2", or "0.25" as inches.
 function inches(v) {
   const t = String(v || '').trim().replace(/["″]|in(ch(es)?)?$/i, '').trim();
@@ -13,6 +13,8 @@ import { parseRequest } from './describe.js';
 import { READY } from './ready.js';
 import { TERMS } from './terms.js';
 import * as seen from './priced.js';
+import { fitCheck, fitWords } from './fit-check.js';
+import { partView } from './part-view.js';
 
 // Prices changed on the shop's admin page (sheet costs, sales, and the rest). The server checks out with the same
 // numbers. If they can't be loaded, the page prices from the defaults in pricing.js and checkout still re-prices.
@@ -205,6 +207,7 @@ function drawSvg(svg, o) {
     if (L.sel) out += `<path d="${L.sel}" fill="rgba(29,79,208,.12)" fill-rule="evenodd" stroke="#1d4fd0" stroke-width="3.5" vector-effect="non-scaling-stroke" class="selpath"/>`;
     for (const h of L.hits) out += `<path class="hit" data-g="${h.g}" d="${h.d}" fill="${h.closed ? 'rgba(0,0,0,0)' : 'none'}" stroke="rgba(0,0,0,0)" stroke-width="14" vector-effect="non-scaling-stroke" pointer-events="all"/>`;
   }
+  if (o.warn) out += `<path d="${o.warn}" fill="rgba(224,138,0,.22)" stroke="#e08a00" stroke-width="3" vector-effect="non-scaling-stroke" pointer-events="none"/>`;
   for (const t of o.tags || []) out += `<g transform="translate(${t.x} ${t.y}) scale(${1 / s})" pointer-events="none"><circle r="11" fill="#fff" stroke="#1d4fd0"/><text text-anchor="middle" dy="4.5" font-family="IBM Plex Mono, monospace" font-size="12.5" font-weight="600" fill="#1d4fd0">${t.t}</text></g>`;
   for (const [x, y] of o.holes || []) out += `<circle cx="${x}" cy="${y}" r="${Math.max(o.holeR, (mini ? 1.2 : 2.5) / s)}" fill="#f7f8f6" stroke="${line}" stroke-width="${sw}" vector-effect="non-scaling-stroke"/>`;
   out += '</g>';
@@ -252,6 +255,42 @@ function drawOpts(it, preview) {
   return { d: shapePath(it), width: it.width, height: it.height, material: it.material, circle: it.shape === 'circle', holes: holeSpots(it), holeR: parseFloat(it.holeSize) / 2 };
 }
 
+// ---------- the same part in 3D, and the slot check ----------
+// Everything here comes from the same measured drawing, settings, and bits as the price, so the 3D part is the part being priced.
+const view3d = partView({ board: $('board'), reduced: reduce, count: (n) => step(n), onPick: (g) => { if (g !== state.sel && (g >= 0 || state.sel >= 0)) selectFeature(g, g >= 0); } });
+let opened = false, serial = 0;       // opened: a drawing was just uploaded, so the next picture lifts into 3D
+const outlineOf = (it) => {
+  const poly = shapePoints(it); if (poly) return poly;
+  const w = it.width, h = it.height, arc = (cx, cy, rx, ry, a0, a1, n) => Array.from({ length: n + 1 }, (_, i) => { const a = a0 + ((a1 - a0) * i) / n; return [cx + rx * Math.cos(a), cy + ry * Math.sin(a)]; }), P = Math.PI;
+  if (it.shape === 'circle' || it.shape === 'oval') return arc(w / 2, (it.shape === 'circle' ? w : h) / 2, w / 2, (it.shape === 'circle' ? w : h) / 2, 0, 2 * P, 160).slice(0, -1);
+  const r = it.shape === 'rounded' ? Math.min(it.radius, w / 2, h / 2) : 0;
+  return r > 0 ? [...arc(w - r, r, r, r, -P / 2, 0, 16), ...arc(w - r, h - r, r, r, 0, P / 2, 16), ...arc(r, h - r, r, r, P / 2, P, 16), ...arc(r, r, r, r, P, 1.5 * P, 16)] : [[0, 0], [w, 0], [w, h], [0, h]];
+};
+function show3d(it, tags, fits) {
+  const mat = MATERIALS[it.material], t = actualThickness(it.material, it.thickness), laser = it.process === 'laser', f = it.kind === 'file' ? state.file : null, plan = laser ? null : routerPlan(it);
+  if (f && !f.serial) f.serial = ++serial;
+  const corner = laser ? 0 : it.tight ? Math.max(ROUTER.minRadius, Math.min(plan.bit / 2, it.insideRadius ?? plan.bit / 2)) : plan.bit / 2;
+  const bitFor = (g) => { const o = f && g >= 0 && f.ops[g], m = f && f.m.groups[g]; if (!m) return parseFloat(it.holeSize) < plan.bit ? plan.secondBit || plan.bit : plan.bit; return typeof o === 'number' ? pocketBit(plan, m) : Math.min(m.w, m.h) < plan.bit - 1e-6 ? plan.secondBit || plan.bit : plan.bit; };
+  const part = f ? `f${f.serial}${f.units}` : `s${it.shape}`;
+  view3d.set({
+    key: JSON.stringify([part, it.material, it.thickness, t, it.process, corner, it.color, f ? f.ops : [it.width, it.height, it.radius, it.sides, it.holes, it.holeSize, it.holeInset]]), part,
+    look: [mat, { key: it.material, t, color: it.color, laser }], bits: laser ? { kerf: 0.02 } : { bit: plan.bit, bitFor },
+    build: (solid) => (f ? solid.modelFromFile(f.m, f.ops, { t, radius: corner, groupRadius: laser ? null : (g) => Math.min(corner, bitFor(g) / 2), laser })
+      : solid.modelFromShape({ width: it.width, height: it.shape === 'circle' ? it.width : it.height, outline: outlineOf(it), holes: holeSpots(it), holeR: parseFloat(it.holeSize) / 2 }, { t, radius: corner, laser })),
+    marks: (solid, model) => ({ sel: f && state.sel >= 0 ? solid.groupLines(model, state.sel) : [], warn: fits.flatMap((x) => x.runs) }),
+    labels: tags, aria: `Your part in 3D: ${fmtIn(it.width)} by ${fmtIn(it.height)}, ${mat.short}, ${t.toFixed(3)} inches thick. Arrow keys turn it, plus and minus zoom.`,
+  }, { fresh: opened });
+  opened = false;
+}
+// Slots drawn for a sheet that measures something else (a warning only: the drawing is never changed).
+function checkFit(it) {
+  const box = $('f-fit'), mat = MATERIALS[it.material], th = mat.thicknesses[it.thickness], t = actualThickness(it.material, it.thickness);
+  const list = it.kind === 'file' && state.file && !mat.sign ? fitCheck(state.file.m, state.file.ops, { t, sure: th.sure }) : [];
+  box.hidden = !list.length;
+  box.innerHTML = list.length ? '<b>Check your slots</b>' + fitWords(list, { t, name: `our ${th.label.split(' (')[0]} ${mat.short}` }).map((w) => `<span>${esc(w)}</span>`).join('') + '<span>They’re marked in orange on the picture. We cut your drawing as it is, so change it and upload again if they should fit.</span>' : '';
+  return list;
+}
+
 // ---------- live price ----------
 let shown = 0, raf = 0;
 function tick(el, to) {
@@ -269,6 +308,7 @@ function tick(el, to) {
   raf = requestAnimationFrame(step);
 }
 function emptyBoard(msg) {
+  view3d.set(null); $('f-fit').hidden = true;
   $('cc-svg').innerHTML = `<text x="250" y="205" text-anchor="middle" font-family="IBM Plex Mono, monospace" font-size="13" fill="#8a9299">${msg}</text>`;
   $('cc-scale').textContent = '';
   ['t-size', 't-cut', 't-wt'].forEach((id) => { $(id).textContent = '–'; });
@@ -345,7 +385,9 @@ function update() {
   const sp = splitPrice(spec, n.ok, p.total);
   if (it.width > 0 && it.height > 0) {
     const f = state.file, tags = sp && sp.pieces <= 60 ? f.split.flatMap((q, i) => q.at.map(([x, y]) => ({ t: i + 1, x: (x - f.m.bounds.x) * f.m.scale, y: (y - f.m.bounds.y) * f.m.scale }))) : [];
-    const s = drawSvg($('cc-svg'), { ...drawOpts(it, null), tags });
+    const fits = checkFit(it), warn = fits.flatMap((x) => x.runs).map((r) => 'M' + r.map(([x, y]) => `${x.toFixed(4)},${y.toFixed(4)}`).join('L') + 'Z').join('');
+    const s = drawSvg($('cc-svg'), { ...drawOpts(it, null), warn, tags });
+    show3d(it, tags, fits);
     $('cc-scale').textContent = `1″ = ${s.toFixed(1)} px on screen`;
   } else emptyBoard('Enter a size');
   $('plan').textContent = it.width > 0 ? planText(it, sp ? sp.list[0].p.plan : p.plan) : '';
@@ -506,7 +548,7 @@ async function loadFile(file, sample = false) {   // sample: our own example (tr
   const m = measure(drawing, 'auto', { rev: 2 });
   if (!m.contours.length) return fileError('We couldn’t find any cut lines in this file. Make sure the shapes are lines or paths, not text or an image.');
   state.file = { name: file.name, text, drawing, m, units: 'auto', sample, ops: m.fileOps.slice(), asDrawn: m.fileOps.map((o) => o !== 't'), split: splitParts(drawing, 'auto', m), how: '', parts: null };
-  state.sel = -1;
+  state.sel = -1; opened = true;
   $('units').innerHTML = Object.entries(UNIT_CHOICES).map(([k, l]) => `<option value="${k}">${k === 'auto' ? `${l} (${autoUnitsLabel(drawing)})` : l}</option>`).join('');
   $('f-units-row').hidden = false;
   const warns = drawing.warnings.map((w) => WARN[w]).filter(Boolean);
