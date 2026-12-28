@@ -11,7 +11,7 @@
 import { saveQuote } from './quotes.js';
 import { letter } from './customer-mail.js';
 import { isEmail } from './requests.js';
-import { describe } from '../shop/pricing.js';
+import { describe, RUSH } from '../shop/pricing.js';
 
 const CAP = { address: 4, day: 150 };
 const money = (n) => '$' + n.toFixed(2);
@@ -20,7 +20,7 @@ const hash = async (s) => [...new Uint8Array(await crypto.subtle.digest('SHA-256
 const plainFile = (name) => { const n = String(name || ''); return n.length <= 60 && !/:|\/|@|www\b|\.(?!svg$|dxf$)/i.test(n) ? n : 'your drawing'; };
 export const partText = (l) => `${l.item.qty} × ${l.item.kind === 'file' ? describe({ ...l.item, fileName: plainFile(l.item.fileName) }) : l.text}: ${money(l.total)}`;
 
-export async function emailQuote(env, { email, trap, source, cart, way, zip, items }, site) {
+export async function emailQuote(env, { email, trap, source, cart, way, zip, items, rush }, site) {
   const no = (error, status = 400) => ({ status, body: { error } });
   if (!env.FILES || !env.CUSTOMER_MAILER || !env.ORDER_FROM) return no('We can’t email prices right now. Your order is still saved in this browser.', 503);
   email = String(email || '').trim();
@@ -34,7 +34,8 @@ export async function emailQuote(env, { email, trap, source, cart, way, zip, ite
   const number = `Q-${day.slice(2).replace(/-/g, '')}-${id.slice(0, 4).toUpperCase()}`, link = `${site}/custom-cut?quote=${id}&utm_source=hvcnc`;
   const total = Math.round((cart.subtotal + (way ? way.amount : 0)) * 100) / 100, parts = cart.lines.map(partText);
   const fees = (cart.drawingFee || 0) + (cart.setupFee || 0) + (cart.minimumCharge || 0);
-  const facts = [['Quote', number], ['Parts', money(cart.partsTotal)], ...(fees ? [['Setup and small-order charges', money(fees)]] : []), ...(way ? [[`${way.live ? way.live.label : 'Shipping'} to ${zip}`, money(way.amount)]] : []), [way ? 'Total before tax' : 'Total before tax and shipping', money(total)]];
+  const facts = [['Quote', number], ['Parts', money(cart.partsTotal)], ...(fees ? [['Setup and small-order charges', money(fees)]] : []), ...(way ? [[`${way.live ? way.live.label : 'Shipping'} to ${zip}`, money(way.amount)]] : []), [way ? 'Total before tax' : 'Total before tax and shipping', money(total)],
+    ...(rush ? [[`To make it a rush order, ready in ${RUSH.days} business days, add`, money(cart.rush.fee)]] : [])];
   const mail = { subject: `Your price from Hudson Valley CNC: ${money(total)}`, ...letter({ head: `Your price: ${money(total)}`, hi: '',
     intro: ['Here’s the price you asked for on hudsoncnc.com. The button puts these parts back in your order, with your drawings.'], facts, go: { text: 'Open your quote', url: link }, parts,
     foot: 'The link works for 30 days and shows the price on the day you open it. Questions, or want a change? Reply to this email or call 845-384-2994.',

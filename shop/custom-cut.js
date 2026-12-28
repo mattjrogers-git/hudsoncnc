@@ -1,6 +1,6 @@
 // Custom Cut page: reads an uploaded drawing (or builds a simple shape), draws it to scale,
 // prices it live from pricing.js, and keeps the order in this browser until checkout.
-import { SHOP, SHIPPING, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, LASER_BACK, laserPaused, startMachine, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, actualThickness, vDepth, bevelOf, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, sizeText, setupWords, minimumNote, maxPocket, fetchSettings, needsDrawing, needsSetup, maxBreak, activeSale, SIGN, blankDims, blankUsable, blankSqFt, blankFor, shown as offered, shownThicknesses, stockState, wideInStock, thicknessOut, STOCK } from './pricing.js';
+import { SHOP, RUSH, rushDay, SHIPPING, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, LASER_BACK, laserPaused, startMachine, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, actualThickness, vDepth, bevelOf, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, sizeText, setupWords, minimumNote, maxPocket, fetchSettings, needsDrawing, needsSetup, maxBreak, activeSale, SIGN, blankDims, blankUsable, blankSqFt, blankFor, shown as offered, shownThicknesses, stockState, wideInStock, thicknessOut, STOCK } from './pricing.js';
 // Reads "3/16", "1 1/2", "2", or "0.25" as inches.
 function inches(v) {
   const t = String(v || '').trim().replace(/["″]|in(ch(es)?)?$/i, '').trim();
@@ -38,6 +38,10 @@ try { const kept = JSON.parse(localStorage.getItem(KEY) || '[]'); laserDropped =
 const WAY_KEY = 'hvcnc-way';
 let way = 'pickup', wayUsed = 'pickup';
 try { way = localStorage.getItem(WAY_KEY) || 'pickup'; } catch {}
+// Standard or rush. Kept only for this tab, so nobody comes back days later to a rush charge they forgot about.
+const RUSH_KEY = 'hvcnc-rush';
+let rush = false;
+try { rush = !!$('speed') && sessionStorage.getItem(RUSH_KEY) === '1'; } catch {}
 // The customer's ZIP for live shipping prices, kept with the cart too. shipQ is the last price asked for:
 // key = what it was priced on (box, packed weight, ZIP), so a changed cart or ZIP asks again.
 const ZIP_KEY = 'hvcnc-zip';
@@ -120,6 +124,7 @@ function setMode(mode) {
   $('cc-form').classList.toggle('mode-shape', mode === 'shape');
   document.querySelectorAll('input[name=mode]').forEach((r) => { r.checked = r.value === mode; });
   if (window.placeBoard) window.placeBoard();   // in custom-cut.html: the diagram's place on small screens
+  showSample();
 }
 
 // The thickness of the sheets on hand (measured on the Prices page), for pocket and V-carve limits.
@@ -351,7 +356,7 @@ function update() {
   $('t-wt').textContent = it.kind === 'file' ? String(it.pierces) : `${(p.weightLb / it.qty).toFixed(2)} lb each`;
   // When the shop doesn't take orders for out-of-stock stock, say so here instead of letting it into the cart.
   const file = needsSetup(it) ? SHOP.fileSetup : 0, fileNote = file ? ` · plus ${money(file)} setup for each material and thickness in your order` : '';
-  if (touched && (sp ? sp.ok : n.ok)) seen.priced(board(), sp ? sp.list.map((x) => x.n.item) : [it], !picked);
+  if (touched && !(state.mode === 'file' && state.file && state.file.sample) && (sp ? sp.ok : n.ok)) seen.priced(board(), sp ? sp.list.map((x) => x.n.item) : [it], !picked);
   if (sp) {
     $('p-err').textContent = sp.errors.join(' ');
     $('add').disabled = !sp.ok; setPriced(sp.ok);
@@ -489,7 +494,7 @@ const WARN = {
   use: 'This file uses linked copies (symbols or clones), which we skip. Unlink or expand them and upload again.',
   block: 'This DXF uses blocks, which we skip. Explode the blocks and upload again.',
 };
-async function loadFile(file) {
+async function loadFile(file, sample = false) {   // sample: our own example (try-b), which is priced but can't be ordered
   touched = true;
   $('f-bad').hidden = true; $('f-warn').hidden = true;
   if (!file) return;
@@ -500,7 +505,7 @@ async function loadFile(file) {
   try { drawing = parseDrawing(text, file.name); } catch { return fileError('We couldn’t read this file. Save it as SVG or DXF and try again.'); }
   const m = measure(drawing, 'auto', { rev: 2 });
   if (!m.contours.length) return fileError('We couldn’t find any cut lines in this file. Make sure the shapes are lines or paths, not text or an image.');
-  state.file = { name: file.name, text, drawing, m, units: 'auto', ops: m.fileOps.slice(), asDrawn: m.fileOps.map((o) => o !== 't'), split: splitParts(drawing, 'auto', m), how: '', parts: null };
+  state.file = { name: file.name, text, drawing, m, units: 'auto', sample, ops: m.fileOps.slice(), asDrawn: m.fileOps.map((o) => o !== 't'), split: splitParts(drawing, 'auto', m), how: '', parts: null };
   state.sel = -1;
   $('units').innerHTML = Object.entries(UNIT_CHOICES).map(([k, l]) => `<option value="${k}">${k === 'auto' ? `${l} (${autoUnitsLabel(drawing)})` : l}</option>`).join('');
   $('f-units-row').hidden = false;
@@ -514,14 +519,33 @@ async function loadFile(file) {
   if (m.tiny) warns.push(`${m.tiny} tiny speck${m.tiny > 1 ? 's' : ''} (under 1/32″) won’t be cut. Delete ${m.tiny > 1 ? 'them' : 'it'} if ${m.tiny > 1 ? 'they’re' : 'it’s'} stray points.`);
   if (warns.length) warns.push('You can still order: we’ll email you before cutting if the file needs fixing.');
   if (warns.length) { $('f-warn').innerHTML = warns.map((w) => `<span>${esc(w)}</span>`).join(''); $('f-warn').hidden = false; }
-  renderFeatures();
+  renderFeatures(); showSample();
   $('drop').classList.add('has');
-  step('drawing opened');
+  step(sample ? 'sample opened' : 'drawing opened');
   $('drop-b').innerHTML = `<span class="fname">${esc(file.name)}</span>`;
-  $('drop-s').innerHTML = '<span class="swap">Replace</span>';
+  $('drop-s').innerHTML = `<span class="swap">${sample ? 'Upload yours' : 'Replace'}</span>`;
   update();
 }
-function fileError(msg) { $('f-bad').textContent = msg; $('f-bad').hidden = false; state.file = null; $('f-units-row').hidden = true; renderFeatures(); update(); }
+// "Try a sample drawing": one tap prices a shelf bracket, for people who came without a file. The Add button then asks for theirs.
+function showSample() {
+  if (!$('try')) return;   // a page saved from before this: carry on without it
+  const on = !!(state.mode === 'file' && state.file && state.file.sample);
+  $('try').hidden = !!state.file; $('try-on').hidden = !on;
+  $('add').firstChild.textContent = on ? 'Upload your drawing ' : 'Add to order ';
+}
+const SAMPLE = { file: 'drawings/sample/sample-shelf-bracket.svg', material: 'baltic-birch', thickness: '0.709' };
+if ($('try-b')) $('try-b').addEventListener('click', async () => {
+  const m = MATERIALS[SAMPLE.material], th = m && m.thicknesses[SAMPLE.thickness];
+  try {
+    const r = await fetch(SAMPLE.file);
+    if (!r.ok) throw new Error(r.status);
+    const text = await r.text();
+    if (!picked && offered(m) && th && !th.hidden) { state.material = SAMPLE.material; state.thickness = SAMPLE.thickness; state.process = 'router'; renderMaterials(); renderThicknesses(); }
+    await loadFile(new File([text], SAMPLE.file.split('/').pop()), true);
+    $('board').scrollIntoView({ behavior: reduce ? 'auto' : 'smooth', block: 'nearest' });
+  } catch { fileError('We couldn’t open the sample. Refresh the page to try again, or upload your own drawing.'); }
+});
+function fileError(msg) { $('f-bad').textContent = msg; $('f-bad').hidden = false; state.file = null; $('f-units-row').hidden = true; showSample(); renderFeatures(); update(); }
 function remeasure() {
   if (!state.file) return;
   state.file.units = $('units').value;
@@ -548,13 +572,13 @@ async function uploadFile(f) {
 // ---------- cart ----------
 function save() { if (cart.length) step('added to order'); quoteSent(false); try { localStorage.setItem(KEY, JSON.stringify(cart)); } catch {} }
 function renderCart() {
-  const c = priceCart(cart);
+  const c = priceCart(cart, { rush });
   const list = $('cart-list');
   list.innerHTML = c.lines.map((l, i) => `<li>
       <span class="thumb"><svg viewBox="0 0 60 60" data-i="${i}"></svg></span>
       <b>${esc(l.text)}</b>
       <span class="amt">${money(l.total)}</span>
-      <span class="meta">${l.item.qty} × ${money(l.unit)}${l.discount ? ` · ${Math.round(l.discount * 100)}% off` : ''} · ${l.lead === 'order' ? (l.outOfStock ? 'out of stock, 2–3 weeks' : '2–3 weeks') : 'weekly batch'}${l.item.note ? ` · “${esc(l.item.note)}”` : ''}</span>
+      <span class="meta">${l.item.qty} × ${money(l.unit)}${l.discount ? ` · ${Math.round(l.discount * 100)}% off` : ''} · ${l.lead === 'order' ? (l.outOfStock ? 'out of stock, 2–3 weeks' : '2–3 weeks') : c.rushFee ? 'rush' : 'weekly batch'}${l.item.note ? ` · “${esc(l.item.note)}”` : ''}</span>
       <span class="acts">${l.item.kind === 'shape' ? `<button type="button" data-edit="${i}">Edit</button>` : ''}<button type="button" data-del="${i}">Remove</button></span>
     </li>`).join('');
   list.querySelectorAll('svg[data-i]').forEach((svg) => {
@@ -562,6 +586,19 @@ function renderCart() {
     drawSvg(svg, { ...drawOpts(it, cart[i] && cart[i].preview), w: 60, h: 60, pad: 6, mini: true });
   });
   $('cart-empty').hidden = c.lines.length > 0;
+
+  // Standard or rush (Matt, 2026-12-27). Shown while there's a rush spot and every part is in stock.
+  if ($('speed')) {
+    $('speed').hidden = !c.rush.ok;
+    $('speed').innerHTML = !c.rush.ok ? '' : [
+      ['', 'Standard', 'Included', 'Ready in 7–10 days.'],
+      ['1', `Rush: ready by ${rushDay(c.rush.by)}`, `+${money(c.rush.fee)}`, `${RUSH.days} business days. We cut it ahead of the weekly batch.`],
+    ].map(([v, name, price, small]) => `<label><input type="radio" name="speed" value="${v}"${!!v === !!c.rushFee ? ' checked' : ''}><b>${name}</b><em>${price}</em><small>${small}</small></label>`).join('');
+    $('speed-note').hidden = c.rush.ok || !(c.rush.why === 'order' || (c.rush.why === 'full' && rush));
+    $('speed-note').textContent = c.rush.why === 'full' ? 'Our rush spots are full right now, so this is the standard time. In a hurry? Call 845-384-2994.' : c.rush.why === 'order' ? 'No rush option on this order: part of it needs material we order in.' : '';
+    $('s-rush-row').hidden = !c.rushFee;
+    $('s-rush').textContent = money(c.rushFee);
+  }
 
   // Live shipping: price the box to the customer's ZIP (askRate). Until there's a price, shipping shows as pending.
   if (!LIVE) c.shipping = c.shipping.filter((s) => !s.liveOnly);
@@ -609,11 +646,11 @@ function renderCart() {
   $('s-tot-lab').textContent = w.quoted ? 'Total before tax and freight' : 'Total before tax';
   $('s-way').textContent = w.quoted ? 'Priced later' : w.pending ? (zipOk ? '…' : 'Enter ZIP') : w.amount ? money(w.amount) : 'Free';
   $('s-tot').textContent = money(c.subtotal + (w.pending ? 0 : w.amount));
-  $('lead-fine').textContent = c.lines.length ? `${SHOP.batch} ${w.quoted ? c.lead.text.replace(' Shipping adds 2–5 days.', '') : c.lead.text}` : SHOP.batch;
+  $('lead-fine').textContent = c.lines.length ? `${c.rushFee ? '' : `${SHOP.batch} `}${w.quoted ? c.lead.text.replace(' Shipping adds 2–5 days.', '') : c.lead.text}` : SHOP.batch;
   $('checkout').disabled = !c.lines.length || c.belowMinimum || !!w.pending;
   $('qm').hidden = !c.lines.length;
   $('c-err').textContent = '';
-  if (c.lines.length) seen.order({ subtotal: c.subtotal, way: w.id, ship: ups && !ups.pending && ups.amount ? ups.amount : null });
+  if (c.lines.length) seen.order({ subtotal: +(c.subtotal - c.rushFee).toFixed(2), way: w.id, ship: ups && !ups.pending && ups.amount ? ups.amount : null });
   showMinimum($('s-min-note'), low);
   return c;
 }
@@ -639,7 +676,7 @@ function orderText(c) {
   const files = c.lines.filter((l) => l.item.kind === 'file').map((l) => l.item.fileName);
   return ['Custom cut order from hudsoncnc.com', '',
     ...c.lines.map((l, i) => `${i + 1}. ${l.text}\n   Qty ${l.item.qty} × ${money(l.unit)} = ${money(l.total)}${l.item.kind === 'file' ? `\n   ${l.item.cutLength}″ of cutting, ${l.item.pierces} cut paths, units: ${l.item.units}${l.item.insideRadius != null ? `, tightest inside corner ${l.item.insideRadius}″` : ''}` : ''}${l.item.note ? `\n   Note: ${l.item.note}` : ''}`),
-    '', `Parts: ${money(c.partsTotal)}`, ...(c.drawingFee ? [`Drawing setup (${c.drawings}): ${money(c.drawingFee)}`] : []), ...(c.setupFee ? [`Setup (${setupWords(c)}): ${money(c.setupFee)}`] : []), ...(c.minimumCharge ? [`${c.minimumKind === 'sign' ? 'Sign order minimum' : 'Small-order minimum'}: ${money(c.minimumCharge)}`] : []), `${w.label}: ${w.pending || w.quoted ? 'please quote' : w.amount ? money(w.amount) : 'Free'}`, `Total before tax: ${money(c.subtotal + (w.pending ? 0 : w.amount))}`,
+    '', `Parts: ${money(c.partsTotal)}`, ...(c.drawingFee ? [`Drawing setup (${c.drawings}): ${money(c.drawingFee)}`] : []), ...(c.setupFee ? [`Setup (${setupWords(c)}): ${money(c.setupFee)}`] : []), ...(c.minimumCharge ? [`${c.minimumKind === 'sign' ? 'Sign order minimum' : 'Small-order minimum'}: ${money(c.minimumCharge)}`] : []), ...(c.rushFee ? [`Rush order, ready by ${rushDay(c.rush.by)}: ${money(c.rushFee)}`] : []), `${w.label}: ${w.pending || w.quoted ? 'please quote' : w.amount ? money(w.amount) : 'Free'}`, `Total before tax: ${money(c.subtotal + (w.pending ? 0 : w.amount))}`,
     files.length ? `\nDrawings to attach: ${files.join(', ')}` : '', '',
     'Name:', 'Phone:', 'Shipping address (if shipping):'].join('\n');
 }
@@ -659,6 +696,7 @@ document.addEventListener('change', (e) => {
   }
   else if (t.name === 'shape') state.shape = t.value;
   else if (t.name === 'way') { way = t.value; try { localStorage.setItem(WAY_KEY, way); } catch {} renderCart(); if (way === 'ups' && LIVE && !/^\d{5}$/.test(zip)) $('zip').focus(); return; }
+  else if (t.name === 'speed') { rush = !!t.value; try { sessionStorage.setItem(RUSH_KEY, rush ? '1' : ''); } catch {} renderCart(); const on = $('speed').querySelector(':checked'); if (on) on.focus({ preventScroll: true }); return; }
   else if (t.id === 'zip') return;
   else if (t.id === 'file') { loadFile(t.files[0]); t.value = ''; return; }
   else if (t.id === 'units') { remeasure(); return; }
@@ -731,7 +769,7 @@ function applyAsk() {
 
 const drop = $('drop');
 // "Upload a drawing" opens the file picker when there's no drawing yet, so pressing it always does something.
-$('up-btn').addEventListener('click', () => { if (!state.file) $('file').click(); });
+$('up-btn').addEventListener('click', () => { if (!state.file || state.file.sample) $('file').click(); });
 // Phones and tablets: no type filter on the picker. iOS and Android grey out .dxf (and often .svg) files they
 // can't map to a type, so the filter blocks the very files we want. The name check in loadFile still rejects other files.
 // Computers with a mouse keep the filter so the picker opens on SVG and DXF files.
@@ -742,6 +780,7 @@ drop.addEventListener('drop', (e) => { e.preventDefault(); loadFile(e.dataTransf
 
 $('cc-form').addEventListener('submit', async (e) => {
   e.preventDefault();
+  if (state.mode === 'file' && state.file && state.file.sample) { $('file').click(); return; }
   const spec = readSpec();
   if (!spec) return;
   const n = normalize(spec), hasParts = state.mode === 'file' && state.file && state.file.split;
@@ -813,9 +852,11 @@ $('checkout').addEventListener('click', async () => {
   btn.disabled = true; btn.firstChild.textContent = 'Opening checkout… ';
   $('c-err').textContent = '';
   try {
-    const res = await fetch('api/checkout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items: cart.map(({ preview, ...x }) => x), delivery: wayUsed, zip, visits: seen.visits(), source: cameFrom(), terms: TERMS.version }) });
+    const res = await fetch('api/checkout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items: cart.map(({ preview, ...x }) => x), delivery: wayUsed, zip, ...(c.rushFee ? { rush: c.rush.by } : {}), visits: seen.visits(), source: cameFrom(), terms: TERMS.version }) });
     const out = await res.json().catch(() => ({}));
     if (res.ok && out.url) { location.href = out.url; return; }
+    // The last rush spot went, or stock ran out, while the page was open: load both again, and show the standard price.
+    if (out.rush && out.rush !== 'moved') { await fetchSettings(); renderCart(); }
     if (res.status === 400 && out.error) $('c-err').textContent = out.error;
     else showFallback(c);
   } catch { showFallback(c); }
@@ -834,7 +875,7 @@ $('qm').addEventListener('submit', async (e) => {
   btn.disabled = true; btn.textContent = 'Sending…';
   let out = {};
   try {
-    const res = await fetch('api/quote-email', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, leave_blank: $('qm').elements.leave_blank.value, items: cart.map(({ preview, ...x }) => x), delivery: wayUsed, zip, visits: seen.visits(), source: cameFrom() }) });
+    const res = await fetch('api/quote-email', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ email, leave_blank: $('qm').elements.leave_blank.value, items: cart.map(({ preview, ...x }) => x), delivery: wayUsed, zip, rush, visits: seen.visits(), source: cameFrom() }) });
     out = await res.json().catch(() => ({}));
     if (res.ok && out.ok) { step('price emailed'); quoteSent(true, `Sent to ${email}. The link in it brings back these parts and drawings for 30 days.`); }
     else err.textContent = out.error || 'The email didn’t go out. Your order is still saved in this browser.';

@@ -81,6 +81,7 @@ export async function view(env, url, o, full) {
   else if (cut) [head, text] = ['Cutting your parts', `${cut} of ${lines.length} parts cut so far.`];
   else if (o.batched) [head, text] = ['In process', 'Your parts are in our current cutting batch.'];
   else if (o.lead && o.lead.label === 'Ordered in') [head, text] = ['Order received', 'We’re ordering in the material for your job, and cut it after it arrives.'];
+  else if (o.rush) [head, text] = ['Rush order received', 'Your parts are at the front of the line.'];
   else [head, text] = ['Order received', 'Your parts are in line to be cut.'];
 
   const out = { number: numberOf(o), ship, ...(ship && o.delivery.id === 'freight' ? { freight: true } : {}), head, text, tone: ['hold', 'cancelled'].includes(status) || trouble ? 'stop' : delivered || status === 'done' || status === 'ready' ? 'good' : 'going', steps, packages: packages.map(({ bought, moved, arrived, ...p }) => p) };
