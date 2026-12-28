@@ -594,8 +594,8 @@ function renderCart() {
       ['', 'Standard', 'Included', 'Ready in 7–10 days.'],
       ['1', `Rush: ready by ${rushDay(c.rush.by)}`, `+${money(c.rush.fee)}`, `${RUSH.days} business days. ${RUSH_PROMISE}`],
     ].map(([v, name, price, small]) => `<label><input type="radio" name="speed" value="${v}"${!!v === !!c.rushFee ? ' checked' : ''}><b>${name}</b><em>${price}</em><small>${small}</small></label>`).join('');
-    $('speed-note').hidden = c.rush.ok || !(c.rush.why === 'order' || (c.rush.why === 'full' && rush));
-    $('speed-note').textContent = c.rush.why === 'full' ? 'Our rush spots are full right now, so this is the standard time. In a hurry? Call 845-384-2994.' : c.rush.why === 'order' ? 'No rush option on this order: part of it needs material we order in.' : '';
+    $('speed-note').hidden = c.rush.ok || !(['order', 'big'].includes(c.rush.why) || (c.rush.why === 'full' && rush));
+    $('speed-note').innerHTML = c.rush.why === 'big' ? `Rush orders here go up to ${RUSH.maxSheets} sheets of material, and this one is bigger. Need it fast? <a href="contact.html">Ask for a quote</a> or call 845-384-2994.` : c.rush.why === 'full' ? 'Our rush spots are full right now, so this is the standard time. In a hurry? Call 845-384-2994.' : c.rush.why === 'order' ? 'No rush option on this order: part of it needs material we order in.' : '';
     $('s-rush-row').hidden = !c.rushFee;
     $('s-rush').textContent = money(c.rushFee);
   }

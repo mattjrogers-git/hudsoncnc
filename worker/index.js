@@ -217,7 +217,7 @@ async function checkout(request, env, url) {
   const cart = priceCart(items, { rush: !!wantsRush });
   if (cart.errors.length) return json({ error: cart.errors.join(' ') }, 400);
   if (!cart.lines.length) return json({ error: 'Your order is empty.' }, 400);
-  if (wantsRush && !cart.rushFee) return json({ error: cart.rush.why === 'order' ? 'Part of this order needs material we order in, so it can’t be a rush order. Pick the standard time.' : 'Our rush spots just filled up. Pick the standard time, or call 845-384-2994.', rush: cart.rush.why }, 400);
+  if (wantsRush && !cart.rushFee) return json({ error: cart.rush.why === 'order' ? 'Part of this order needs material we order in, so it can’t be a rush order. Pick the standard time.' : cart.rush.why === 'big' ? `Rush orders here go up to ${RUSH.maxSheets} sheets of material, and this one is bigger. Pick the standard time, or ask us for a rush quote.` : 'Our rush spots just filled up. Pick the standard time, or call 845-384-2994.', rush: cart.rush.why }, 400);
   if (wantsRush && cart.rush.by !== body.rush) return json({ error: `A rush order placed now is ready by ${rushDay(cart.rush.by)}. If that works, press Check out again.`, rush: 'moved' }, 400);
   // Shipping is priced live to the customer's ZIP when EasyPost is set up (worker/shiprate.js), else the flat box price.
   const zip = cleanZip(body && body.zip);

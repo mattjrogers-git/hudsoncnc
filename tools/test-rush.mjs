@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import worker from '../worker/index.js';
 import { compose } from '../worker/customer-mail.js';
 import { confirmation } from '../worker/requests.js';
-import { priceCart, applySettings, applyRush, rushBy, rushWeek, rushDay, shopClosed, RUSH } from '../shop/pricing.js';
+import { priceCart, applySettings, applyRush, sheetsUsed, rushBy, rushWeek, rushDay, shopClosed, RUSH, MATERIALS } from '../shop/pricing.js';
 import { TERMS } from '../shop/terms.js';
 let bad = 0;
 const check = (ok, what, more) => { if (!ok) bad++; console.log(ok ? 'ok  ' : 'FAIL', what, ok ? '' : JSON.stringify(more)); };
@@ -32,6 +32,15 @@ applySettings({ stock: { mode: 'order', avail: { 'baltic-birch/0.709': { free: 0
 b = priceCart([it(20, 20), it(5, 5, 1, { thickness: '0.25' })], { rush: true }); check(!b.rush.ok && b.rush.why === 'order' && b.rushFee === 0, 'not when a part is out of stock');
 b = priceCart([it(20, 20, 1, { material: 'colorcore', thickness: '0.5', blank: '24x24' })], { rush: true }); check(b.rush.why === 'order' && !b.rushFee, 'not for material that’s ordered in', b.rush);
 applySettings(null);
+// The size limit: 3 sheets.
+const sheets = (...items) => +sheetsUsed(priceCart(items).lines).toFixed(2);
+check(sheets(it(47.5, 95.5, 3)) === 3 && priceCart([it(47.5, 95.5, 3)]).rush.ok, 'three whole sheets can be rushed', sheets(it(47.5, 95.5, 3)));
+b = priceCart([it(47.5, 95.5, 4)], { rush: true }); check(b.rush.why === 'big' && !b.rushFee && b.lead.label === 'In stock', 'four are quoted', b.rush);
+b = priceCart([it(47.5, 95.5, 3), it(6, 6, 1, { thickness: '0.25' })]); check(b.rush.why === 'big', 'and so are three and a bit');
+check(sheets(it(4, 4), it(4, 4, 1, { thickness: '0.25' }), it(4, 4, 1, { material: 'mdf', thickness: Object.keys(MATERIALS.mdf.thicknesses)[0] }), it(4, 4, 1, { thickness: '0.472' })) < 0.3, 'small parts in four materials are not four sheets');
+check(sheets(it(20, 30, 6)) <= 1 && sheets(it(30, 20, 6)) === sheets(it(20, 30, 6)) && sheets(it(20, 30, 7)) > 1, 'parts turn to fit: six 20 × 30 on one sheet', [sheets(it(20, 30, 6)), sheets(it(20, 30, 7))]);
+check(sheets(it(20, 20, 6), it(4, 10, 6)) < sheets(it(20, 20, 6)) + sheets(it(4, 10, 6)) + 0.01, 'different parts share a sheet');
+applySettings({ values: { 'RUSH/maxSheets': 0 } }); check(priceCart([it(47.5, 95.5, 9)]).rush.ok, '0 on the Prices page is no limit'); applySettings(null);
 applyRush({ due: { [rushWeek(rushBy().by)]: RUSH.perWeek } }); check(priceCart([it(9, 9)], { rush: true }).rush.why === 'full', 'not when the week is full');
 applyRush(null); check(priceCart([it(9, 9)]).rush.ok, 'and back again'); applySettings({ values: { 'RUSH/on': false } }); check(!priceCart([it(9, 9)]).rush.ok, 'can be turned off on the Prices page');
 applySettings({ values: { 'RUSH/pct': 0.25, 'RUSH/min': 10 } }); check(priceCart([it(4, 4)], { rush: true }).rushFee === 10, 'its numbers can be changed there'); applySettings(null);
@@ -70,7 +79,7 @@ const tr = (await call('/api/track', { order: ref })).json; check(tr.head === 'R
 r = await call('/admin/login', new URLSearchParams({ password: 'pw' })); const cookie = r.cookie.split(';')[0], page = async (p) => (await call(p, undefined, { cookie })).text;
 stripe.length = 0; await call('/api/checkout', order({ rush: undefined })); const plain = await paid(2);
 let list = await page('/admin'); check(list.includes(`Rush: ready by ${rushDay(today)}`) && list.indexOf(ref) < list.indexOf(plain) && list.includes('Rush orders, then newest first'), 'at the top of Open orders');
-check((await page(`/admin/order/${ref}`)).includes('for rush') && (await page('/admin/batch')).includes('s-rush') && (await page('/admin/prices')).includes('Most rush orders due in one week'), 'on the order, batch and Prices pages');
+check((await page(`/admin/order/${ref}`)).includes('for rush') && (await page('/admin/batch')).includes('s-rush') && (await page('/admin/prices')).includes('Most rush orders due in one week') && (await page('/admin/prices')).includes('Most sheets in one rush order'), 'on the order, batch and Prices pages');
 
 // ---------- the limit ----------
 for (let n = 3; n < 2 + RUSH.perWeek; n++) { await call('/api/checkout', order()); await paid(n); }
@@ -90,6 +99,7 @@ await call(`/admin/order/${ref}`, new URLSearchParams({ status: 'new' }), { cook
 await call(`/admin/order/${ref}`, new URLSearchParams({ status: 'cancelled' }), { cookie });
 r = await call('/api/checkout', order({ rush: '2020-01-01' })); check(r.status === 400 && r.json.rush === 'moved' && r.json.error.includes(rushDay(today)), 'a page left open past midnight is told the new date', r.json);
 r = await call('/api/checkout', order({ items: [it(20, 20, 1, { material: 'colorcore', thickness: '0.5', blank: '24x24' })] })); check(r.status === 400 && r.json.rush === 'order', 'no rush on ordered-in material', r.json);
+r = await call('/api/checkout', order({ items: [it(47.5, 95.5, 4)] })); check(r.status === 400 && r.json.rush === 'big' && r.json.error.includes('up to 3 sheets'), 'nor on more than 3 sheets', r.json);
 mail.length = 0; await call('/api/quote-email', { email: 'sam@example.com', items: [it(20, 20, 6)], delivery: 'pickup', rush: true });
 check(mail[0].text.includes('To make it a rush order, ready in 3 business days, add: $') && mail[0].subject.endsWith(`$${priceCart([it(20, 20, 6)]).subtotal.toFixed(2)}`), 'an emailed price is the standard one, with what rush adds', mail[0]);
 const old = compose({ ...o, rush: undefined, delivery: { id: 'pickup', days: [7, 10] } }, 'received', 'https://x'); check(/Expected to be ready: \w+, \w+ \d+ to \w+, \w+ \d+/.test(old.text) && !/rush/i.test(old.text), 'standard orders read as before', old.text);

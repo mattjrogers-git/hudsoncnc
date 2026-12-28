@@ -61,8 +61,9 @@ export const LEAD = {
 
 // ---------- Rush orders ----------
 // Picked in the cart (Matt, 2026-12-27): ready in 3 business days for 50% more on the parts and setup, $50 at least. Only when
-// every part can be cut from stock, and no more than perWeek of them come due in one week (Monday to Sunday).
-export const RUSH = { on: true, pct: 0.5, min: 50, days: 3, perWeek: 5 };
+// every part can be cut from stock, and no more than perWeek of them come due in one week (Monday to Sunday). A cart that takes
+// more than maxSheets is quoted instead (0 = no limit).
+export const RUSH = { on: true, pct: 0.5, min: 50, days: 3, perWeek: 5, maxSheets: 3 };
 // Matt, 2026-12-27. Said wherever a date is promised, and in section 6 of the terms.
 export const RUSH_PROMISE = 'If we miss that date, we refund the rush charge.';
 // Rush orders already due, by the Monday of that week: { '2026-12-28': 2 }. From the server (worker/rush.js).
@@ -85,11 +86,40 @@ export function rushBy(now = new Date()) {
 export const rushWeek = (by) => plusDays(by, -((weekday(by) + 6) % 7));
 export const rushDay = (by) => new Date(`${by}T12:00:00Z`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 const rushLead = ({ by, days }) => ({ label: 'Rush', text: `Rush order: ready by ${rushDay(by)}. Shipping adds 2–5 days.`, days: [days, days], by });
-// Whether this cart can be a rush order, and what that adds. why: 'order' (a part needs material we order in) or 'full'.
+// About how many sheets a cart takes: each part's width x height laid in rows on its material's stock sheet, 10 mm apart. The last
+// sheet of each material counts for the length used, so small parts in several materials don't add up to several sheets. The batch
+// page nests by true outline, so a real batch often takes a little less.
+export function sheetsUsed(lines) {
+  const groups = new Map();
+  for (const { item: it } of lines) { const k = [it.material, it.thickness, it.process, !!it.wide].join('/'); if (!groups.has(k)) groups.set(k, []); groups.get(k).push(it); }
+  let total = 0;
+  for (const items of groups.values()) {
+    const it = items[0], th = MATERIALS[it.material].thicknesses[it.thickness], own = it.wide && th.wide ? th.wide : stockSheet(th, it.process === 'laser'), gap = 10 / 25.4;
+    const room = (m) => [Math.min(...own) - 2 * m, Math.max(...own) - 2 * m], fits = (p, [W, L]) => Math.min(p.width, p.height) <= W + 1e-6 && Math.max(p.width, p.height) <= L + 1e-6;
+    const [W, L] = room(items.every((p) => fits(p, room(0.5))) ? 0.5 : ROUTER.trim / 2), many = (a, b) => Math.floor((a + gap + 1e-6) / (b + gap));
+    // Each part lies whichever way gets more of it on a sheet, tallest rows first.
+    const parts = items.map((p) => { const [a, b] = [[p.width, p.height], [p.height, p.width]].sort((x, y) => many(W, y[0]) * many(L, y[1]) - many(W, x[0]) * many(L, x[1]))[0]; return { w: Math.min(a, W), h: Math.min(b, L), left: p.qty }; }).sort((x, y) => y.h - x.h);
+    const rows = [], used = [];   // rows: { x: width used }; used: length used on each sheet
+    for (const p of parts) {
+      for (const r of rows) { if (!p.left) break; const n = Math.min(p.left, many(W - r.x, p.w)); if (n > 0) { r.x += n * (p.w + gap); p.left -= n; } }
+      while (p.left > 0) {
+        let s = used.findIndex((y) => y + p.h <= L + 1e-6); if (s < 0) s = used.push(0) - 1;
+        const n = Math.min(p.left, Math.max(1, many(W, p.w)));
+        used[s] += p.h + gap; rows.push({ x: n * (p.w + gap) }); p.left -= n;
+      }
+    }
+    const sheets = used.length - 1 + Math.min(1, (used[used.length - 1] - gap) / L);
+    total += th.board ? sheets * own[0] * own[1] / (48 * 96) : sheets;   // a board is a narrow strip of a sheet
+  }
+  return total;
+}
+// Whether this cart can be a rush order, and what that adds. why: 'order' (a part needs material we order in), 'big' (more than
+// maxSheets) or 'full'.
 function rushOffer(lines, lead, subtotal, now) {
   if (!RUSH.on || !lines.length) return { ok: false, why: '' };
   const when = rushBy(now);
   if (lead === LEAD.order) return { ok: false, why: 'order' };
+  if (RUSH.maxSheets > 0 && sheetsUsed(lines) > RUSH.maxSheets + 1e-6) return { ok: false, why: 'big' };
   if ((rushDue[rushWeek(when.by)] || 0) >= RUSH.perWeek) return { ok: false, why: 'full' };
   return { ok: true, why: '', fee: round2(Math.max(RUSH.min, subtotal * RUSH.pct)), ...when };
 }
@@ -1223,6 +1253,7 @@ export function pricingFields() {
   add(gr, 'RUSH/pct', 'Rush charge, on parts and setup', 'pct', 'matt');
   add(gr, 'RUSH/min', 'Lowest rush charge', 'money', 'matt');
   add(gr, 'RUSH/perWeek', 'Most rush orders due in one week', 'int', 'matt', 'Counted by the week they’re due, Monday to Sunday. When a week is full, rush isn’t offered for it.');
+  add(gr, 'RUSH/maxSheets', 'Most sheets in one rush order', 'int', 'matt', 'Bigger orders ask for a quote instead. 0 = no limit. The FAQ, rush jobs and speaker pages say 3.');
   const g2 = 'Quantity discounts';
   SHOP.breaks.forEach((_, i) => {
     add(g2, `SHOP/breaks/${i}/0`, `Tier ${SHOP.breaks.length - i}: from this many`, 'int', 'claude');
