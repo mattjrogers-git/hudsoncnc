@@ -246,7 +246,7 @@ function parseSvg(text) {
     const mark = (title && readMark(title[1])) || label(a) || marks[marks.length - 1];
     for (const c of cs) contours.push({ pts: c.pts.map((p) => apply(m, p)), closed: c.closed, ...(mark ? { mark } : {}) });
   }
-  return { kind: 'svg', contours, unitsGuess: rootInPerUnit ? { custom: rootInPerUnit } : unitsGuess, warnings: [...warnings] };
+  return { kind: 'svg', contours, ...(/<svg[^>]*\sdata-finish="raised"/.test(clean.slice(0, 2000)) ? { raised: true } : {}), unitsGuess: rootInPerUnit ? { custom: rootInPerUnit } : unitsGuess, warnings: [...warnings] };
 }
 
 // ---------- DXF ----------
@@ -513,7 +513,7 @@ export function measure(drawing, units, { rev = 1 } = {}) {
     seen.add(key); cs.push(c); ops.push(o);
   }
   const m = measureShapes(cs, ops, k);
-  return { ...m, duplicates: twice, skipped, marksDropped: !useMarks && use.some((c) => opOf(c) !== 't'), noDepth: use.some((c) => c.mark && c.mark.k !== 'e' && c.mark.k !== 'b' && c.mark.k !== 'skip' && c.mark.d == null), marked: m.fileOps.some((o) => o !== 't') };
+  return { ...m, ...(drawing.raised ? { raised: true } : {}), duplicates: twice, skipped, marksDropped: !useMarks && use.some((c) => opOf(c) !== 't'), noDepth: use.some((c) => c.mark && c.mark.k !== 'e' && c.mark.k !== 'b' && c.mark.k !== 'skip' && c.mark.d == null), marked: m.fileOps.some((o) => o !== 't') };
 }
 function measureShapes(cs, ops, k) {
   const all = bounds(cs);
@@ -645,7 +645,11 @@ function featureGroups(cs, st, k, ops = null) {
 export const WIDE_STEP = 1 / 64;
 export function withCarve(m, ops) {
   const memo = m.carveMemo || (m.carveMemo = new Map());
+  // A raised sign (sign.js marks the file data-finish="raised"): the length of everything left standing in the cleared background,
+  // on the biggest pocket, so pricing.js can add the fine bit's pass around it.
+  const back = m.raised ? m.groups.reduce((b, g, i) => (typeof (ops || [])[i] === 'number' && (b < 0 || g.area > m.groups[b].area) ? i : b), -1) : -1;
   return m.groups.map((g, i) => {
+    if (i === back) return { ...g, raised: Math.round((g.len + m.contours.reduce((s, c, j) => s + (m.role[j] === 'island' && m.groupOf[j] === i ? plen(c.pts) : 0), 0) * m.scale) * 100) / 100 };
     if (!g.closed || !/^v/.test(String((ops || [])[i]))) return g;
     if (!memo.has(i)) memo.set(i, carveShape(m, i));
     return { ...g, ...memo.get(i) };

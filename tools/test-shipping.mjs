@@ -27,7 +27,7 @@ const ways = (...items) => priceCart(items).shipping.map((s) => s.id).join(), er
 check(ways(part(95.5, 47.5)) === 'pickup,freight' && ways(part(59.5, 59.5, 1, 'baltic-birch', '0.709')) === 'pickup,freight', 'over UPS size: pickup or freight');
 check(ways(part(46, 24, 60)) === 'pickup,freight' && ways(part(60, 24)) === 'pickup,ups' && ways(part(10, 10)) === 'pickup,ups' && ways() === 'pickup', 'too heavy too, and not when UPS takes it');
 for (const [m, mat] of Object.entries(MATERIALS)) for (const [k, th] of Object.entries(mat.thicknesses)) {
-  if (mat.sign || th.board || th.laserOnly) continue;
+  if (mat.sign || mat.only || th.board || th.laserOnly) continue;
   const five = !!(th.sheet && th.sheet[0] === 60), birch = m === 'baltic-birch';
   check(!!err(95.5, 47.5, 1, m, k) === five && err(95.6, 47.5, 1, m, k) && err(95.5, 47.6, 1, m, k) && !!err(59.5, 59.5, 1, m, k) === !(five || birch) && err(59.6, 59.5, 1, m, k), `${m} ${k} sizes`);
 }

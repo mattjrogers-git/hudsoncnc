@@ -2,7 +2,7 @@
 // limits taken from pricing.js, so the page always matches what the price tool takes. llms.txt and the page's built-in copy are a snapshot:
 // the page swaps in the current list when it loads.
 export function stockRows(P) {
-  return Object.values(P.MATERIALS).filter((m) => !m.hidden && !m.deleted && !m.sign).map((m) => {
+  return Object.values(P.MATERIALS).filter((m) => !m.hidden && !m.deleted && !m.sign && !m.only).map((m) => {
     const ths = Object.entries(m.thicknesses).filter(([, t]) => !t.hidden && !t.deleted).sort(([a], [b]) => a - b);
     const laser = ths.filter(([, t]) => t.laser);
     return {

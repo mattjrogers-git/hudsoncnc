@@ -199,6 +199,18 @@ export const MATERIALS = {
       '0.75': { pf: 1.25, label: '3/4″ (19\u00a0mm)', cost: 2.1818, maxW: 10, maxL: 95, lbPerSqFt: 1.6, sheet: [11, 96], board: true },
     },
   },
+  // Solid maple for signs (Matt, 2026-12-27: "1 inch thick. Charge $50 per square foot for material."). flat: cost is what the customer pays per
+  // square foot of the finished sign, with no markup or waste added; machine time and setup come on top as for any part. only: 'signs' keeps it off
+  // the quote page and the pricing connector; the sign designer offers it. The size limit is a placeholder until Matt gives one.
+  'solid-maple': {
+    only: 'signs', name: 'Solid maple', short: 'Solid maple', group: 'Wood', lead: 'order', grain: true,
+    router: { ipm: 400, passes: [[0.5, 2], [1, 3]] },
+    blurb: 'Solid hard maple: pale, dense, and smooth, and it carves crisply.',
+    edges: ['cut', 'sanded'], tones: ['#f3e3c8', '#e3cba4'],
+    thicknesses: {
+      '1': { label: '1″', cost: 50, flat: true, maxW: 23.5, maxL: 47.5, lbPerSqFt: 3.7, sheet: [24, 48] },
+    },
+  },
   'mdf': {
     name: 'MDF', short: 'MDF', group: 'Wood', lead: 'stock',
     router: { ipm: 400, passes: [[0.5, 2], [1, 3]] },
@@ -346,6 +358,11 @@ export function vFlat(g, d) {
 }
 export const POCKET = { min: 1 / 32, leave: 1 / 16, stepover: 0.4, depths: [0.0625, 0.125, 0.1875, 0.25, 0.375, 0.5] };
 export function maxPocket(thickness) { return Math.round((parseFloat(thickness) - POCKET.leave) * 1000) / 1000; }
+
+// Raised signs (Matt, 2026-12-27: "Raised is more $$"): the background is cleared with the main bit like any pocket, then a 1/8" bit clears
+// the last 1/4" around everything left standing, in a second program. Same shop rates as the rest: the carving setup, a bit change, and machine time.
+export const RAISED = { bit: 0.125, band: 0.25 };
+export const raisedMinutes = (mat, len, depth) => (len * RAISED.band / (RAISED.bit * POCKET.stepover)) * pocketPasses(mat, depth) / mat.router.ipm * SHOP.moveFactor;
 
 export const SHAPES = {
   rect: { label: 'Rectangle' }, rounded: { label: 'Rounded corners' }, circle: { label: 'Circle' }, oval: { label: 'Oval' },
@@ -591,6 +608,7 @@ export function normalize(raw, opts) {
     const groups = (Array.isArray(r.groups) ? r.groups : []).slice(0, 150).map((g) => ({
       closed: !!(g && g.closed), n: Math.max(1, Math.floor(num(g && g.n)) || 1),
       w: Math.max(0, num(g && g.w) || 0), h: Math.max(0, num(g && g.h) || 0), len: Math.max(0, num(g && g.len) || 0), area: Math.max(0, num(g && g.area) || 0),
+      ...(g && num(g.raised) > 0 ? { raised: num(g.raised) } : {}),
       ...(g && Array.isArray(g.wide) ? { wide: g.wide.slice(0, 65).map((a) => Math.max(0, num(a) || 0)), inner: Math.max(0, num(g.inner) || 0) } : {}),
     }));
     const real = actualThickness(r.material, r.thickness), deep = shop ? Math.round(real * 1000) / 1000 : maxPocket(real);
@@ -746,7 +764,8 @@ export function priceItem(it, floor = true) {
   const own = it.wide && th.wide ? th.wide : th.sheet, [sw, sl] = own ? [Math.min(...own), Math.max(...own)] : [48, 96];
   const shortSide = Math.min(it.width, it.height), longSide = Math.max(it.width, it.height);
   let sqft = ((it.width + extra) * (it.height + extra)) / 144, waste = SHOP.waste, sheetUse = '';
-  if (th.board) {
+  if (th.flat) { sqft = (it.width * it.height) / 144; waste = 0; }
+  else if (th.board) {
     // Narrow boards (the 11″ pine): a part pays for its share of the board's width along its length: the whole width when
     // only one fits across, half when two do, and so on, with 1/2″ kept off each edge as in the weekly batch.
     const across = Math.max(1, Math.floor((sw - 1 + extra) / (shortSide + extra)));
@@ -759,7 +778,7 @@ export function priceItem(it, floor = true) {
     waste = 0;
   }
   const cost = it.wide ? wideCost(th) : costFor(th, it.process);
-  const markup = sheetUse === 'sheet' ? SHOP.fullSheetMarkup : sheetUse === 'width' ? SHOP.fullWidthMarkup : markupFor(cost);
+  const markup = sheetUse === 'sheet' ? SHOP.fullSheetMarkup : sheetUse === 'width' ? SHOP.fullWidthMarkup : th.flat ? 1 : markupFor(cost);
   let material = sqft * cost * (1 + waste) * markup;
   // The strips cleared beside some beveled edges use up sheet too.
   const strips = it.kind === 'file' ? (it.groups || []).reduce((n, g, i) => { const c = bevelClear((it.ops || [])[i]); return n + (c ? g.n * c * (g.len + c) : 0); }, 0) : 0;
@@ -797,6 +816,7 @@ export function priceItem(it, floor = true) {
         // Clearing a pocket: its area divided by the stepover, plus one lap around the edge, on every pass.
         const pb = pocketBit(plan, g), passes = pocketPasses(mat, o);
         featureMin += g.n * ((g.area / (pb * POCKET.stepover) + g.len) * passes / mat.router.ipm) * SHOP.moveFactor;
+        if (g.raised > 0) { featureMin += raisedMinutes(mat, g.raised, o); carving = true; clearBit = true; }
       }
     });
     cutLen = Math.max(cutLen, 0);
@@ -849,12 +869,20 @@ function priceSign(it, mat, th) {
   let base = sqft * (th.sqftRate || 0);
   const sale = activeSale(th);
   if (sale) base *= 1 - sale.off;
-  const unit = round2(base);
+  // The blank's rate covers carved letters. Clearing the whole background for raised ones is extra: machine time and the second program.
+  const plan = routerPlan(it), at = (it.groups || []).findIndex((g, i) => g.raised > 0 && typeof (it.ops || [])[i] === 'number');
+  let raised = 0, raisedMin = 0;
+  if (at >= 0) {
+    const g = it.groups[at], o = it.ops[at];
+    raisedMin = (g.area / (pocketBit(plan, g) * POCKET.stepover) + g.len) * pocketPasses(mat, o) / mat.router.ipm * SHOP.moveFactor + raisedMinutes(mat, g.raised, o);
+    raised = round2(raisedMin * SHOP.machineRate / 60 + (ENGRAVE.setup + SHOP.secondTool) / it.qty);
+  }
+  const unit = round2(base + raised);
   return {
     unit, total: round2(unit * it.qty), discount: 0, listUnit: unit, sale: sale ? { off: sale.off, until: sale.until } : null,
-    weightLb: round2((a * c) / 144 * th.lbPerSqFt * it.qty), plan: routerPlan(it), sheetUse: '', sign: { blank: it.blank, sqft, rate: th.sqftRate },
-    minutes: { cut: 0, features: 0, pierces: 0, rapids: 0, total: 0 },
-    parts: { material: unit, cutting: 0, cleanup: 0, edge: 0, handling: 0, setup: 0 },
+    weightLb: round2((a * c) / 144 * th.lbPerSqFt * it.qty), plan, sheetUse: '', sign: { blank: it.blank, sqft, rate: th.sqftRate, ...(raised ? { raised } : {}) },
+    minutes: { cut: 0, features: round2(raisedMin), pierces: 0, rapids: 0, total: round2(raisedMin) },
+    parts: { material: round2(base), cutting: raised, cleanup: 0, edge: 0, handling: 0, setup: 0 },
   };
 }
 
@@ -876,6 +904,8 @@ export function describe(it) {
     bits.push(`${it.fileName}${it.parts > 1 ? ` (part ${it.part + 1} of ${it.parts})` : ''}, ${fmtIn(it.width)} × ${fmtIn(it.height)}`);
     const pk = {}, eng = [0], vc = [0], bv = {};
     (it.groups || []).forEach((g, i) => { const o = (it.ops || [])[i]; if (o === 'e') eng[0] += g.n; else if (bevelOf(o)) bv[bevelOf(o)] = (bv[bevelOf(o)] || 0) + g.n; else if (vDepth(o)) vc[0] += g.n; else if (typeof o === 'number') pk[o] = (pk[o] || 0) + g.n; });
+    const up = (it.groups || []).findIndex((g, i) => g.raised > 0 && typeof (it.ops || [])[i] === 'number');
+    if (up >= 0) { delete pk[it.ops[up]]; bits.push(`raised design, background cut ${fmtFrac(it.ops[up])} deep`); }
     for (const [d, n] of Object.entries(pk)) bits.push(`${n} pocket${n > 1 ? 's' : ''} ${+d >= actualThickness(it.material, it.thickness) - 1e-3 ? 'all the way through' : `${fmtFrac(+d)} deep`}`);
     for (const [a, n] of Object.entries(bv)) bits.push(`${n} edge${n > 1 ? 's' : ''} beveled ${a}°`);
     if (eng[0]) bits.push(`${eng[0]} engraved line${eng[0] > 1 ? 's' : ''}`);
@@ -1255,9 +1285,9 @@ export function pricingFields() {
     add(g, `MATERIALS/${mk}/router/ipm`, 'Profile cut feed (ipm)', 'num', 'matt', 'Cutting outlines and holes through the sheet. Pockets use it too.');
     m.router.passes.forEach(([upTo], i) => add(g, `MATERIALS/${mk}/router/passes/${i}/1`, m.router.passes.length === 1 ? 'Profile cut passes' : `Profile cut passes, stock up to ${fracLabel(upTo)}`, 'int', 'matt'));
     for (const [tk, th] of Object.entries(m.thicknesses)) {
-      const est = EST[`${mk}/${tk}`];
+      const est = EST[`${mk}/${tk}`], own = th.flat ? 'What the customer pays for the material, by the finished size: no markup is added.' : '';
       add(g, `MATERIALS/${mk}/thicknesses/${tk}/measured`, `${th.label}: measured thickness`, 'thick', 'matt', '', { th: tk });
-      add(g, `MATERIALS/${mk}/thicknesses/${tk}/cost`, th.label, 'sheet', est ? 'claude' : 'matt', est || '', { th: tk });
+      add(g, `MATERIALS/${mk}/thicknesses/${tk}/cost`, th.label, 'sheet', est ? 'claude' : 'matt', est || own, { th: tk });
       if (th.laserCost) add(g, `MATERIALS/${mk}/thicknesses/${tk}/laserCost`, `${th.label}: laser sheet`, 'sheet', 'matt', 'Laser jobs only.', { th: tk, laser: true });
       add(g, `MATERIALS/${mk}/thicknesses/${tk}/pf`, `${th.label}: price factor`, 'num', 'matt', '', { th: tk, def1: true });
       add(g, `MATERIALS/${mk}/thicknesses/${tk}/lbPerSqFt`, `${th.label}: pounds per sq ft`, 'num', 'claude', '', { th: tk });
@@ -1375,8 +1405,10 @@ function applyCatalog(s) {
   ADDED = {};
   for (const fl of pricingFields()) if (!(fl.path in DEFAULTS)) { const v = getPath(fl.path); ADDED[fl.path] = v === undefined && fl.def1 ? 1 : v; }
 }
-// What the quote page offers: materials and thicknesses not hidden (a material with every thickness hidden is hidden).
-export const shown = (m) => !!m && !m.hidden && Object.values(m.thicknesses).some((t) => !t.hidden);
+// What the quote page offers: materials and thicknesses not hidden (a material with every thickness hidden is hidden), and not kept for the sign
+// designer. shownFor('signs') is what the designer offers.
+export const shownFor = (what) => (m) => !!m && !m.hidden && (!m.only || m.only === what) && Object.values(m.thicknesses).some((t) => !t.hidden);
+export const shown = shownFor('quote');
 export const shownThicknesses = (m) => Object.entries(m.thicknesses).filter(([, t]) => !t.hidden);
 // A key for a new material ("Hard maple plywood" -> hard-maple-plywood) that isn't taken.
 export function materialKey(name, taken = MATERIALS) {
