@@ -67,4 +67,9 @@ check(made === N, `${made} random signs read, priced, and priced again by the se
     const n = (l) => g.contours.filter((q) => q.layer === l).length, want = it.style === 'raised' ? /^POCKET_/ : /^VCARVE/; check(n('CUT_OUTSIDE') === 1 && n('CUT_INSIDE') === it.D.holes.length && g.contours.filter((q) => !/^CUT_/.test(q.layer)).every((q) => want.test(q.layer)) && near(g.w, it.D.w, 0.01) && near(g.h, it.D.h, 0.01), '# cut layers', [it.style, it.D.holes.length, g.w, g.h, [...new Set(g.contours.map((q) => q.layer))]]); }
   const lay = nest(parts, sh.W, sh.H, sh.spacing, marginFor(sh, parts), { effort: 2e7 }), dxf = lay.sheets.map((_, k) => toDxf(lay, 'test', [], k)).join('');
   check(parts.length > 2 && lay.sheets.reduce((n, s) => n + s.placed.length, 0) === parts.length && /POCKET_/.test(dxf) && /VCARVE/.test(dxf) && sh.spacing > LIMITS.over + 0.1, `${parts.length} signs laid out on ${lay.sheets.length} sheet${lay.sheets.length > 1 ? 's' : ''}`, [parts.length, sh.spacing]); }
+// ---------- the rush choice ----------
+for (const [id, ok, why] of [['baltic-birch', true, ''], ['solid-maple', false, 'order'], ['colorcore', false, 'order']]) {
+  const D = design(spec({ w: 23.5, h: 11.5, max: maxOf(id, at(id).thickness, 'carved') })), r = D.ok ? priceCart([orderLines(D, { ...at(id), qty: 1 }).lines[0].item]).rush : null;
+  check(r && r.ok === ok && r.why === why, `a ${id} sign ${ok ? 'can' : 'can’t'} be a rush order`, [D.ok, r]);
+}
 console.log(bad ? `${bad} failed` : 'all passed'); process.exit(bad ? 1 : 0);
