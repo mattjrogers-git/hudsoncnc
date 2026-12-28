@@ -1261,12 +1261,13 @@ export async function admin(request, env, url) {
     const o = await getOrder(env, m[1]);
     if (!o) return html(shell('Not found', '<div class="card">No order with that number.</div>'), 404);
     // Shipping labels from EasyPost (worker/labels.js).
-    if (m[2] === '/label' && request.method === 'POST') { const was = o.status, msg = await labelPost(request, env, url, o); await saveOrder(env, o); await mailOnStatus(env, o, was, site); return redirect(`/admin/order/${o.ref}?msg=${encodeURIComponent(msg)}#label`); }
+    if (m[2] === '/label' && request.method === 'POST') { const was = o.status, msg = await labelPost(request, env, url, o), box = (msg.match(/^Box (\d+): /) || [])[1] || ''; await saveOrder(env, o); await mailOnStatus(env, o, was, site); return redirect(`/admin/order/${o.ref}?label=${box || 1}&msg=${encodeURIComponent(msg)}#label${box}`); }
     if (m[2] === '/mail' && request.method === 'POST') return redirect(`/admin/order/${o.ref}?msg=${encodeURIComponent((await mailPost(request, env, o, site)).slice(0, 290))}`);
     if (m[2] === '/label/print') { const pdf = await printPdf(o, url.searchParams.get('box')); return pdf instanceof Response ? pdf : redirect(`/admin/order/${o.ref}${pdf ? `?msg=${encodeURIComponent(pdf.error)}` : ''}#label`); }
     if (m[2]) return html(shell('Not found', '<div class="card">Page not found.</div>'), 404);
     if (request.method === 'POST') { const was = o.status; const trouble = await saveOrderForm(request, env, o); await mailOnStatus(env, o, was, site); await refreshStock(env); return redirect(`/admin/order/${o.ref}?${trouble ? `msg=${encodeURIComponent(trouble)}` : 'saved=1'}`); }
-    return html(await orderPage(env, o, site, url.searchParams.has('saved') ? 'Saved.' : (url.searchParams.get('msg') || '').slice(0, 300), isJob(o) ? '' : labelCard(o, env, url), emailed(o) ? await mailCard(env, o) : ''));
+    const msg = (url.searchParams.get('msg') || '').slice(0, 300), say = !isJob(o) && url.searchParams.has('label') ? { msg, box: parseInt(url.searchParams.get('label'), 10) - 1 } : null;   // about a label: said on its card, where the page opens
+    return html(await orderPage(env, o, site, url.searchParams.has('saved') ? 'Saved.' : say ? '' : msg, isJob(o) ? '' : labelCard(o, env, url, say), emailed(o) ? await mailCard(env, o) : ''));
   }
   return html(shell('Not found', '<div class="card">Page not found.</div>'), 404);
 }

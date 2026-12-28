@@ -53,5 +53,17 @@ r = await buy('d', { box: 1, count: 2 }); check(buys === 2 && /1 missing/.test(r
 r = await buy('d', { box: 1, count: 3 }); check(buys === 3 && get('d').status === 'shipped' && /12 of 12 parts packed/.test(r.msg), 'all boxes add up: shipped', r.msg);
 await go(`/admin/order/${id('d')}/label`, { act: 'void', box: 0 }); page = (await go(`/admin/order/${id('d')}`)).text; check(get('d').status === 'cut' && !get('d').boxLabels[0].label, 'voiding takes its parts off the count');
 const old = multi(); old.boxLabels[0] = { label: { label: 'UPS Ground', rate: 9, tracking: '1Z', at: '' } }; put(old); r = await buy('d', { box: 1, count: 7 }); check(/1 too many/.test(r.msg), 'a label from before this counts as planned', r.msg);
+// ---------- after the button is pressed ----------
+put(base('e', [line(4)])); buys = 0;
+const press = async (n, body) => { const url = `https://hudsoncnc.com/admin/order/${id(n)}/label`, r = await admin(new Request(url, { method: 'POST', headers: { cookie, 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ act: 'buy', rate: 'r1', ...body }).toString() }), env, new URL(url)); return r.headers.get('location'); };
+let to = await press('e', { count: 3 }); page = (await go(to.split('#')[0])).text;
+check(/#label$/.test(to) && page.indexOf('Label not bought.') > page.indexOf('id="label"'), 'what went wrong is said on the label card, where the page opens', to);
+check(!page.includes("return confirm('Buy") && page.includes('class="buy"'), 'no popup to buy');
+const real = globalThis.fetch; let sold = false;
+globalThis.fetch = async (u, x) => { if (/\/buy$/.test(u)) return new Response(JSON.stringify({ error: { message: 'Postage already purchased' } }), { status: 422 }); if (x.method === 'GET') return new Response(JSON.stringify(sold ? { id: 'shp_1', tracking_code: '1ZKEPT', selected_rate: { carrier: 'UPSDAP', service: 'Ground', rate: '14.20' }, postage_label: { label_url: 'https://x/l.png' } } : { id: 'shp_1', tracking_code: null, postage_label: null })); return real(u, x); };
+to = await press('e', { count: 4 }); check(/Label%20not%20bought.*already%20purchased/.test(to) && !get('e').label, 'EasyPost refuses: nothing saved, and it says why', to);
+sold = true; to = await press('e', { count: 4 }); page = (await go(to.split('#')[0])).text; check(get('e').label.tracking === '1ZKEPT' && page.includes('Print label (4×6 PDF)'), 'sold already: the label is kept, ready to print');
+globalThis.fetch = real; to = await press('e', { count: 4 }); check(!buys && get('e').label.tracking === '1ZKEPT', 'pressed again: not bought twice', to);
+put(multi()); to = await press('d', { box: 1, count: 4 }); page = (await go(to.split('#')[0])).text; check(/#label2$/.test(to) && page.indexOf('Label bought') > page.indexOf('id="label2"') && page.indexOf('Label bought') < page.indexOf('id="label3"'), 'several boxes: opens at the box that was bought', to);
 console.log(bad ? `${bad} failed` : 'all passed');
 process.exitCode = bad ? 1 : 0;
