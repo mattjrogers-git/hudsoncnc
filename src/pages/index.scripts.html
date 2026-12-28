@@ -18,6 +18,8 @@
 }
 </script>
 <script>
+// Laser cutting is back February 1, 2027 (LASER_BACK in shop/pricing.js). Until then the price box says router-cut only.
+if (Date.now() >= Date.parse('2027-02-01T05:00:00Z')) document.querySelector('[data-laser]').textContent = 'Laser- and router-cut parts, priced in seconds.';
 // Instant price tool in the hero: a dropped or chosen SVG/DXF is passed to custom-cut.html in sessionStorage
 // (the shop reads it once on load); a typed request goes as ?ask= through the form's normal GET.
 {

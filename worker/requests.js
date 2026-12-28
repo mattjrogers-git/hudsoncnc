@@ -12,12 +12,14 @@
 //   requests/all/<ref>.json      the request; a summary for the list is kept in its custom metadata
 //   requests/files/<ref>/<id>    its files, as sent. <ref> is made by the page, so files can go up while the form is filled in
 //   requests/unsent/<ref>        exists until the email has gone out; a timer retries every 10 minutes (wrangler.jsonc, triggers)
+//   requests/thanks/<YYYY-MM-DD>/<hash of the address>-<ref>   one per confirmation sent, for the daily caps; gone after 90 days
 //
 // Nobody is turned away by the spam checks. A request without a passed Turnstile check is emailed with "may be spam" in the
 // subject. Only one that fills in the hidden field, or is sent within 3 seconds, is saved without an email.
 import { EmailMessage } from 'cloudflare:email';
 import { mime, MAX_ATTACH } from './mail.js';
 import { cleanSource, sourceName, sourceDetail } from './source.js';
+import { letter } from './customer-mail.js';
 
 const MB = 1024 * 1024;
 export const LIMITS = { file: 200 * MB, files: 20, total: 500 * MB, part: 10 * MB };
@@ -154,7 +156,7 @@ async function send(request, b, env, ctx, site) {
   if (!bot) await env.FILES.put(unsentKey(r.ref), r.created);
   await saveRequest(env, r);
   // The customer is told "sent" as soon as it's saved. The email follows, and the timer sends it if this doesn't finish.
-  if (!bot) ctx.waitUntil(emailRequest(env, r, site, true).catch((e) => console.log('request email', r.ref, e && e.message)));
+  if (!bot) ctx.waitUntil(emailRequest(env, r, site, true).catch((e) => console.log('request email', r.ref, e && e.message)).then(() => confirmRequest(env, r)));
   return json({ ok: true, number: r.number });
 }
 
@@ -196,6 +198,31 @@ async function emailRequest(env, r, site, attach) {
   try { await env.MAILER.send(new EmailMessage(env.ORDER_FROM, env.ORDER_TO, mail)); }
   catch (e) { if (attached.length) return emailRequest(env, r, site, false); throw e; }
   await env.FILES.delete(unsentKey(r.ref));
+}
+// "We got your project request", to the customer (Matt, 2026-12-27). The form takes any address, so like the quote email it carries
+// nothing the sender typed except a first name that's only letters, and it's capped: CAP.address a day to one address, CAP.day in
+// all. Not sent when the bot check failed. What happened is kept on the request (thanked) and shown on its admin page.
+const CAP = { address: 3, day: 80 };
+export function confirmation(r) {
+  const first = String(r.fields.first || '').trim(), hi = /^\p{L}[\p{L}\p{M}'’ -]{0,24}$/u.test(first) ? first : '', n = r.files.length;
+  return { subject: `We got your project request, ${r.number}`, ...letter({ head: 'We got your project request', hi,
+    intro: [`We got your project request${n ? ` and your ${n === 1 ? 'file' : `${n} files`}` : ''}. We usually reply within 24 hours.`, 'If anything changes, reply here or call 845-384-2994.'],
+    facts: [['Request number', r.number]], foot: 'Matt, Hudson Valley CNC', end: 'You got this because someone typed this address on our request form. If it wasn’t you, you can ignore it.' }) };
+}
+async function confirmRequest(env, r) {
+  if (!env.CUSTOMER_MAILER || !env.ORDER_FROM || r.unchecked) return;
+  let state = 'sent', error = '';
+  try {
+    const day = new Date().toLocaleDateString('en-CA', { timeZone: 'America/New_York' });
+    const who = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(r.fields.email.toLowerCase())))].slice(0, 12).map((b) => b.toString(16).padStart(2, '0')).join('');
+    const today = (await env.FILES.list({ prefix: `requests/thanks/${day}/`, limit: 1000 })).objects;
+    if (today.length >= CAP.day || today.filter((x) => x.key.startsWith(`requests/thanks/${day}/${who}-`)).length >= CAP.address) state = 'capped';
+    else {
+      await env.FILES.put(`requests/thanks/${day}/${who}-${r.ref}`, '');
+      await env.CUSTOMER_MAILER.send({ from: { email: env.ORDER_FROM, name: 'Hudson Valley CNC' }, to: r.fields.email, replyTo: env.ORDER_TO, ...confirmation(r) });
+    }
+  } catch (e) { state = 'failed'; error = `${(e && e.code) || ''} ${(e && e.message) || e}`.trim().slice(0, 200); console.log('request confirmation', r.ref, error); }
+  try { const now = await getRequest(env, r.ref); if (now) await saveRequest(env, { ...now, thanked: { state, at: new Date().toISOString(), ...(error ? { error } : {}) } }); } catch (e) { console.log('request confirmation', r.ref, e && e.message); }
 }
 // Every 10 minutes: requests whose email hasn't gone out go again, with links instead of attachments.
 export async function retryEmails(env, now = Date.now()) {
