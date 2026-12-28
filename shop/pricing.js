@@ -63,6 +63,8 @@ export const LEAD = {
 // Picked in the cart (Matt, 2026-12-27): ready in 3 business days for 50% more on the parts and setup, $50 at least. Only when
 // every part can be cut from stock, and no more than perWeek of them come due in one week (Monday to Sunday).
 export const RUSH = { on: true, pct: 0.5, min: 50, days: 3, perWeek: 5 };
+// Matt, 2026-12-27. Said wherever a date is promised, and in section 6 of the terms.
+export const RUSH_PROMISE = 'If we miss that date, we refund the rush charge.';
 // Rush orders already due, by the Monday of that week: { '2026-12-28': 2 }. From the server (worker/rush.js).
 let rushDue = {};
 export function applyRush(r) { rushDue = (r && r.due && typeof r.due === 'object') ? r.due : {}; }

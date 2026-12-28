@@ -18,6 +18,7 @@
 // Sent by Cloudflare Email Sending through the CUSTOMER_MAILER binding (setup: worker/README.md). Orders paid in Stripe
 // test mode are emailed to the shop instead of the address typed at checkout.
 import { trackLink, packagesOf } from './track.js';
+import { RUSH_PROMISE, rushDay } from '../shop/pricing.js';
 
 const RETRY_HOURS = 24;
 export const WAIT_MIN = 30;
@@ -132,7 +133,7 @@ export function compose(o, kind, site) {
   const track = { text: 'Track your order', url: link };
   const m = {
     received: { subject: `We have your order ${o.number}`, head: 'We have your order', go: track,
-      intro: [`Thank you for your ${o.rush ? 'rush order' : 'order'}. We check every file before it’s cut, and we’ll email you if anything needs a second look.${o.rush ? ' Watch for our emails, so a question doesn’t hold up your parts.' : ''}`, ...(freight(o) ? ['You picked freight, which isn’t in what you’ve paid. We’ll email you the freight price, and it’s paid before your parts ship.'] : [])],
+      intro: [`Thank you for your ${o.rush ? 'rush order' : 'order'}. We check every file before it’s cut, and we’ll email you if anything needs a second look.${o.rush ? ' Watch for our emails, so a question doesn’t hold up your parts.' : ''}`, ...(o.rush ? [`Your parts will be ready by ${rushDay(o.rush.by)}. ${RUSH_PROMISE}`] : []), ...(freight(o) ? ['You picked freight, which isn’t in what you’ve paid. We’ll email you the freight price, and it’s paid before your parts ship.'] : [])],
       facts: [...expected, ...(ship ? [] : [['Pickup', place]])], parts: true,
       ...(o.terms ? { more: { text: 'The terms and conditions for this order', url: `${site}/terms` } } : {}) },
     cutting: { subject: `Your order ${o.number} is in process`, head: 'Your order is in process', go: track,

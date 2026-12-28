@@ -59,13 +59,13 @@ check(r.json.url && !JSON.stringify(s).includes('Rush') && !s.expires_at && !s['
 r = await call('/api/checkout', order()); s = stripe[stripe.length - 1];
 const li = Object.entries(s).filter(([k]) => /line_items\[\d+\]\[price_data\]\[product_data\]\[name\]/.test(k)), sum = li.reduce((t, [k]) => { const n = k.match(/\d+/)[0]; return t + s[`line_items[${n}][quantity]`] * s[`line_items[${n}][price_data][unit_amount]`]; }, 0);
 check(li[li.length - 1][1] === 'Rush order: ready in 3 business days' && li.length === new Set(li.map(([k]) => k)).size && sum === Math.round(priceCart([it(20, 20, 6)], { rush: true }).subtotal * 100), 'Stripe is sent a rush line, and the lines add up', [li, sum]);
-check(s['metadata[rush]'] === today && s['excluded_payment_method_types[0]'] === 'us_bank_account' && +s.expires_at > Date.now() / 1000 + 1800 && s['custom_text[submit][message]'].includes(`ready by ${rushDay(today)}`) && !s['custom_text[submit][message]'].includes('once a week'), 'no slow bank payments, an hour to pay, and the date');
+check(s['metadata[rush]'] === today && s['excluded_payment_method_types[0]'] === 'us_bank_account' && +s.expires_at > Date.now() / 1000 + 1800 && s['custom_text[submit][message]'].includes(`ready by ${rushDay(today)}`) && s['custom_text[submit][message]'].includes('we refund the rush charge') && !s['custom_text[submit][message]'].includes('once a week'), 'no slow bank payments, an hour to pay, and the date');
 check(!('shipping_options[0][shipping_rate_data][delivery_estimate][minimum][value]' in s) && s['shipping_options[0][shipping_rate_data][delivery_estimate][maximum][value]'] === String(rushBy().days), 'one date for pickup, not a range');
 check((await call('/api/pricing')).json.rush.due[week] === 0, 'an unpaid order takes no spot');
 const ref = await paid(), o = JSON.parse(m.get(`orders/paid/${ref}.json`).body);
 check(o.rush.by === today && o.rush.fee > 0 && m.has(`rush/${week}/${ref}`) && (await call('/api/pricing')).json.rush.due[week] === 1, 'a paid one does');
 check(plainMail(shop[0]).startsWith(`RUSH, ready by ${rushDay(today)}: Order HV-`) && plainMail(shop[0]).includes(`RUSH ORDER: ready by ${rushDay(today)}`) && plainMail(shop[0]).includes(`Rush: $${o.rush.fee.toFixed(2)}`), 'the shop’s email says rush', plainMail(shop[0]).slice(0, 300));
-check(mail[0].text.includes('Thank you for your rush order') && mail[0].text.includes(`Expected to be ready: by ${rushDay(today)}`), 'the customer’s email has the one date', mail[0].text);
+check(mail[0].text.includes('Thank you for your rush order') && mail[0].text.includes(`ready by ${rushDay(today)}. If we miss that date, we refund the rush charge.`) && mail[0].text.includes(`Expected to be ready: by ${rushDay(today)}`), 'the customer’s email has the one date', mail[0].text);
 const tr = (await call('/api/track', { order: ref })).json; check(tr.head === 'Rush order received' && tr.expected[0] === tr.expected[1], 'and so does the status page', tr);
 r = await call('/admin/login', new URLSearchParams({ password: 'pw' })); const cookie = r.cookie.split(';')[0], page = async (p) => (await call(p, undefined, { cookie })).text;
 stripe.length = 0; await call('/api/checkout', order({ rush: undefined })); const plain = await paid(2);
@@ -80,6 +80,13 @@ r = await call('/api/checkout', order({ rush: undefined })); check(!!r.json.url,
 await call(`/admin/order/${ref}`, new URLSearchParams({ status: 'cancelled' }), { cookie }); check(!m.has(`rush/${week}/${ref}`), 'cancelling one gives its spot back');
 r = await call('/api/checkout', order()); check(!!r.json.url, 'and it can be taken again', r.json);
 await call(`/admin/order/${ref}`, new URLSearchParams({ status: 'new' }), { cookie }); check(m.has(`rush/${week}/${ref}`), 'un-cancelling takes it back');
+// A missed date: the rush charge goes back.
+{ const k = `orders/paid/${ref}.json`, was = m.get(k).body, set = (more) => m.set(k, { body: JSON.stringify({ ...JSON.parse(was), ...more }), at: new Date() }), says = async () => (await page(`/admin/order/${ref}`)).includes('Refund the rush charge'), old = { ...o.rush, by: '2026-01-06' };
+  check(!(await says()), 'on time: nothing to refund');
+  set({ rush: old, status: 'new' }); check(await says() && (await page('/admin')).includes('Rush: was due Tue, Jan 6'), 'late and not cut: the order says to refund the rush charge');
+  set({ rush: old, status: 'cut', log: [{ at: '2026-01-07T04:59:00Z', text: 'All parts cut: Cut' }] }); check(!(await says()), 'cut before midnight in New York on the day is on time');
+  set({ rush: old, status: 'shipped', log: [{ at: '2026-01-07T05:01:00Z', text: 'All parts cut: Cut' }, { at: '2026-01-08T15:00:00Z', text: 'Status: Shipped' }] }); check(await says(), 'cut a minute later is not');
+  set({ rush: old, status: 'hold' }); check(!(await says()), 'not while it waits on the customer'); m.set(k, { body: was, at: new Date() }); }
 await call(`/admin/order/${ref}`, new URLSearchParams({ status: 'cancelled' }), { cookie });
 r = await call('/api/checkout', order({ rush: '2020-01-01' })); check(r.status === 400 && r.json.rush === 'moved' && r.json.error.includes(rushDay(today)), 'a page left open past midnight is told the new date', r.json);
 r = await call('/api/checkout', order({ items: [it(20, 20, 1, { material: 'colorcore', thickness: '0.5', blank: '24x24' })] })); check(r.status === 400 && r.json.rush === 'order', 'no rush on ordered-in material', r.json);

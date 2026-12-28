@@ -17,7 +17,7 @@
 //
 // Setup is in worker/README.md.
 import { EmailMessage } from 'cloudflare:email';
-import { SIGN, priceCart, withLiveRate, SHOP, MATERIALS, LEAD, RUSH, rushDay, fmtBit, SHIPPING, setupWords } from '../shop/pricing.js';
+import { SIGN, priceCart, withLiveRate, SHOP, MATERIALS, LEAD, RUSH, RUSH_PROMISE, rushDay, fmtBit, SHIPPING, setupWords } from '../shop/pricing.js';
 import { parseDrawing, measure, measureItem, splitParts, piecesOf, withCarve, previewPath } from '../shop/drawing.js';
 import { admin, refreshStock } from './admin.js';
 import { usePricing, publicSettings } from './settings.js';
@@ -246,7 +246,7 @@ async function checkout(request, env, url) {
   if (way.id !== 'pickup') f.append('shipping_address_collection[allowed_countries][0]', 'US');
   // A rush order's 3 days start when it's paid: no bank payments that take days to clear, and the page is good for an hour.
   if (cart.rushFee) { f.append('excluded_payment_method_types[0]', 'us_bank_account'); f.append('expires_at', String(Math.floor(Date.now() / 1000) + 3600)); }
-  f.append('custom_text[submit][message]', `${way.quoted ? 'Freight isn’t included in this total: we email you that price, and it’s paid before your parts ship. ' : ''}${cart.rushFee ? '' : `${SHOP.batch} `}${way.quoted ? cart.lead.text.replace(' Shipping adds 2–5 days.', '') : cart.lead.text} We check every file before cutting and will email you if anything needs a second look.`);
+  f.append('custom_text[submit][message]', `${way.quoted ? 'Freight isn’t included in this total: we email you that price, and it’s paid before your parts ship. ' : ''}${cart.rushFee ? '' : `${SHOP.batch} `}${way.quoted ? cart.lead.text.replace(' Shipping adds 2–5 days.', '') : cart.lead.text}${cart.rushFee ? ` ${RUSH_PROMISE}` : ''} We check every file before cutting and will email you if anything needs a second look.`);
   f.append('custom_fields[0][key]', 'notes');
   f.append('custom_fields[0][label][type]', 'custom');
   f.append('custom_fields[0][label][custom]', 'Notes for the shop (optional)');

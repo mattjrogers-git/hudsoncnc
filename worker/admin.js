@@ -25,7 +25,7 @@
 //   /admin/file/<id>        an uploaded drawing, as the customer sent it
 //
 // Sign-in is one password (the ADMIN_PASSWORD secret), kept in a signed cookie for 30 days.
-import { actualThickness, MATERIALS, SHOP, LASER, ROUTER_BITS, describe, fmtFrac, fmtBit, vDepth, bevelOf, bevelClear, shown, stockSize, SHIPPING, rushDay } from '../shop/pricing.js';
+import { actualThickness, MATERIALS, SHOP, LASER, ROUTER_BITS, describe, fmtFrac, fmtBit, vDepth, bevelOf, bevelClear, shown, stockSize, SHIPPING, rushDay, shopToday } from '../shop/pricing.js';
 import { pricesPage, savePrices, addPage, saveAdd, removePage, saveRemove, saveRestore, renamePage, saveRename } from './prices.js';
 import { lastCleanup } from './cleanup.js';
 import { loadStock, saveStock, quarter } from './stock.js';
@@ -168,7 +168,14 @@ const ago = (iso) => { const d = Math.floor((Date.now() - Date.parse(iso)) / 864
 const leadOf = (o) => (o.rush ? rushPill(o) : o.lead && o.lead.label === 'Ordered in' ? '<span class="pill s-hold">Order material</span>' : '');
 // A rush order (Matt, 2026-12-27): red until its parts are cut. dueFirst: open rush orders before the rest, soonest first.
 const rushOpen = (o) => !!o.rush && ['new', 'hold'].includes(o.status);
-const rushPill = (o) => (o.rush ? `<span class="pill${rushOpen(o) ? ' s-rush' : ''}">Rush: ready by ${esc(rushDay(o.rush.by))}</span>` : '');
+// The date was missed: the first time the shop said it was cut or ready, or today while it still waits. Not while it's on hold for the
+// customer. The rush charge is then theirs again (Matt, 2026-12-27).
+function rushMissed(o) {
+  if (!o.rush || ['hold', 'cancelled'].includes(o.status)) return false;
+  const x = o.log.find((l) => /^(All parts cut|Status: (Cut|Ready|Shipped|Picked))/.test(l.text));
+  return shopToday(x ? new Date(x.at) : new Date()) > o.rush.by;
+}
+const rushPill = (o) => (o.rush ? `<span class="pill${rushOpen(o) ? ' s-rush' : ''}">Rush: ${rushOpen(o) && rushMissed(o) ? 'was due' : 'ready by'} ${esc(rushDay(o.rush.by))}</span>` : '');
 const dueFirst = (list, of = (x) => x) => list.slice().sort((a, b) => { const x = of(a), y = of(b); return rushOpen(y) - rushOpen(x) || (rushOpen(x) ? x.rush.by.localeCompare(y.rush.by) : 0); });
 
 // What the daily cleanup (worker/cleanup.js) last did, in red when it had trouble or hasn't run for 3 days.
@@ -253,7 +260,7 @@ async function orderPage(env, o, site, msg = '', labelHtml = '', mailHtml = '') 
         : shipping(o) ? `${manyBoxes(o) ? `<dt>Boxes</dt><dd>${manyBoxes(o).map((b, i) => `<b>${i + 1}.</b> ${esc(b.name)} (${b.l}″ × ${b.w}″ × ${b.h}″), about ${Math.ceil(b.packedLb)} lb packed<div class="muted">${esc((b.contents || []).join(', '))}</div>`).join('')}${packNote(manyBoxes(o).find((b) => b.over) || manyBoxes(o).find((b) => b.cut) || {})}</dd>` : `<dt>Box</dt><dd>${o.delivery.box ? `${esc(o.delivery.box.name)} (${o.delivery.box.l}″ × ${o.delivery.box.w}″${o.delivery.box.h ? ` × ${o.delivery.box.h}″` : ''})${packNote(o.delivery.box)}` : esc(o.delivery.label)}</dd><dt>Weight</dt><dd>About ${Math.max(1, Math.ceil((o.delivery.box && o.delivery.box.packedLb) || o.weightLb || 0))} lb${o.delivery.box && o.delivery.box.packedLb ? ' packed' : ''}</dd>`}<dt>Paid service</dt><dd>${o.delivery.live ? `${esc(o.delivery.live.label)}. EasyPost priced it at ${money(o.delivery.live.rate)} to ZIP ${esc(o.delivery.live.zip)}, plus ${money(o.delivery.live.packing)} packing.` : 'Flat box price'}${o.delivery.flatFallback ? '<br><b>Check the label price: EasyPost didn’t answer at checkout, so this was charged at the flat box price.</b>' : ''}${o.zipFlag ? `<br><b>Check the label price: priced to ZIP ${esc(o.zipFlag.quoted)}, but the address is ZIP ${esc(o.zipFlag.address)}.</b>` : ''}</dd><dt>Paid for shipping</dt><dd>${money(o.delivery.amount)}</dd><dt>Address</dt><dd style="white-space:pre-line">${esc(addr)}</dd><dt>Tracking</dt><dd>${esc(o.tracking || '–')}</dd>`
         : '<dt>Where</dt><dd>30 Crispell Lane, New Paltz</dd>'}
         <dt>Promised</dt><dd>${esc(o.lead ? o.lead.text : '')}</dd></dl></div>
-      <div class="card"><h2 style="margin-top:0">Money</h2><dl class="kv"><dt>Parts</dt><dd class="mono">${money(o.subtotal)}${o.rush ? `, with ${money(o.rush.fee)} for rush` : ''}</dd><dt>Paid in total</dt><dd class="mono">${money(o.paid ? o.paid.amount : 0)}</dd>${o.paid && o.paid.payment_intent ? `<dt>Stripe</dt><dd><a href="https://dashboard.stripe.com/payments/${esc(o.paid.payment_intent)}">Payment and refunds</a></dd>` : ''}${o.terms ? `<dt>Terms</dt><dd>Agreed to the ${esc(termsDay(o.terms.version))} terms, ${esc(String(o.terms.agreed || '').slice(0, 16).replace('T', ' '))} UTC</dd>` : ''}</dl></div>
+      <div class="card"><h2 style="margin-top:0">Money</h2><dl class="kv"><dt>Parts</dt><dd class="mono">${money(o.subtotal)}${o.rush ? `, with ${money(o.rush.fee)} for rush` : ''}</dd>${rushMissed(o) ? `<dt>Rush date missed</dt><dd style="color:#8a2b1d"><b>Refund the rush charge: ${money(o.rush.fee)}, plus any sales tax on it.</b> It was due ${esc(rushDay(o.rush.by))}. If you were waiting on the customer, the date moved by that long.</dd>` : ''}<dt>Paid in total</dt><dd class="mono">${money(o.paid ? o.paid.amount : 0)}</dd>${o.paid && o.paid.payment_intent ? `<dt>Stripe</dt><dd><a href="https://dashboard.stripe.com/payments/${esc(o.paid.payment_intent)}">Payment and refunds</a></dd>` : ''}${o.terms ? `<dt>Terms</dt><dd>Agreed to the ${esc(termsDay(o.terms.version))} terms, ${esc(String(o.terms.agreed || '').slice(0, 16).replace('T', ' '))} UTC</dd>` : ''}</dl></div>
     </div>`}
     ${labelHtml}
     <h2>Parts</h2>${parts.join('')}

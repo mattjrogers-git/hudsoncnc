@@ -1,6 +1,6 @@
 // Custom Cut page: reads an uploaded drawing (or builds a simple shape), draws it to scale,
 // prices it live from pricing.js, and keeps the order in this browser until checkout.
-import { SHOP, RUSH, rushDay, SHIPPING, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, LASER_BACK, laserPaused, startMachine, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, actualThickness, vDepth, bevelOf, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, sizeText, setupWords, minimumNote, maxPocket, fetchSettings, needsDrawing, needsSetup, maxBreak, activeSale, SIGN, blankDims, blankUsable, blankSqFt, blankFor, shown as offered, shownThicknesses, stockState, wideInStock, thicknessOut, STOCK } from './pricing.js';
+import { SHOP, RUSH, RUSH_PROMISE, rushDay, SHIPPING, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, LASER_BACK, laserPaused, startMachine, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, actualThickness, vDepth, bevelOf, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, sizeText, setupWords, minimumNote, maxPocket, fetchSettings, needsDrawing, needsSetup, maxBreak, activeSale, SIGN, blankDims, blankUsable, blankSqFt, blankFor, shown as offered, shownThicknesses, stockState, wideInStock, thicknessOut, STOCK } from './pricing.js';
 // Reads "3/16", "1 1/2", "2", or "0.25" as inches.
 function inches(v) {
   const t = String(v || '').trim().replace(/["″]|in(ch(es)?)?$/i, '').trim();
@@ -592,7 +592,7 @@ function renderCart() {
     $('speed').hidden = !c.rush.ok;
     $('speed').innerHTML = !c.rush.ok ? '' : [
       ['', 'Standard', 'Included', 'Ready in 7–10 days.'],
-      ['1', `Rush: ready by ${rushDay(c.rush.by)}`, `+${money(c.rush.fee)}`, `${RUSH.days} business days. We cut it ahead of the weekly batch.`],
+      ['1', `Rush: ready by ${rushDay(c.rush.by)}`, `+${money(c.rush.fee)}`, `${RUSH.days} business days. ${RUSH_PROMISE}`],
     ].map(([v, name, price, small]) => `<label><input type="radio" name="speed" value="${v}"${!!v === !!c.rushFee ? ' checked' : ''}><b>${name}</b><em>${price}</em><small>${small}</small></label>`).join('');
     $('speed-note').hidden = c.rush.ok || !(c.rush.why === 'order' || (c.rush.why === 'full' && rush));
     $('speed-note').textContent = c.rush.why === 'full' ? 'Our rush spots are full right now, so this is the standard time. In a hurry? Call 845-384-2994.' : c.rush.why === 'order' ? 'No rush option on this order: part of it needs material we order in.' : '';
