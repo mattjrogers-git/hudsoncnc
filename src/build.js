@@ -44,7 +44,10 @@ const strip = (s) => s.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 const pageUrl = (name) => SITE + (name === 'index' ? '/' : '/' + name);
 
 // The share image: the page's first photo at full size, or the router cutting a sheet.
+// The home page has its own 1200 x 630 photo, cropped wide for text message and social previews.
+const HOME_SHARE = '/img/share-home.jpg';
 function ogImage(p) {
+  if (p.name === 'index') return SITE + HOME_SHARE;
   const m = p.body.match(/<img[^>]*\ssrc="(img\/[^"]+\.(?:jpg|jpeg|png))"/i);
   let src = m ? m[1] : 'img/machine-cutting.jpg';
   const big = src.replace(/-sm\.(jpg|jpeg|png)$/i, '.$1');
@@ -97,6 +100,7 @@ function seoHead(p, title) {
     '<meta property="og:type" content="website">\n<meta property="og:site_name" content="Hudson Valley CNC">\n' +
     '<meta property="og:title" content="' + esc(title) + '">\n<meta property="og:description" content="' + esc(p.desc) + '">\n' +
     '<meta property="og:url" content="' + url + '">\n<meta property="og:image" content="' + img + '">\n' +
+    (p.name === 'index' ? '<meta property="og:image:width" content="1200">\n<meta property="og:image:height" content="630">\n<meta property="og:image:alt" content="CNC router cutting nested parts from a plywood sheet">\n' : '') +
     '<meta name="twitter:card" content="summary_large_image">\n' +
     '<script type="application/ld+json">' + ld + '</script>\n';
 }
