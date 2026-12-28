@@ -31,6 +31,10 @@
 @media (max-width: 1100px) { .ac-uses { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .ac-thk, .ac-vs, .ac-uses { grid-template-columns: minmax(0, 1fr); } }
 .lz-off { margin: 0; padding: 16px 18px; border-radius: 14px; background: #fff3d6; color: var(--ink); line-height: 1.5; }
+.ac-plate { margin: 0; display: grid; grid-template-columns: minmax(0, 1.257fr) minmax(0, 2.108fr); gap: 16px; }
+.ac-plate img { display: block; width: 100%; height: auto; border-radius: 18px; }
+.ac-plate figcaption { grid-column: 1 / -1; color: var(--ink-2); line-height: 1.45; }
+@media (max-width: 700px) { .ac-plate { grid-template-columns: minmax(0, 1fr); gap: 12px; } }
 </style>
 </head>
 <body>
@@ -103,6 +107,14 @@
 
 <section class="sec" style="padding-top:0"><div class="wrap">
   <figure class="wide-media rv"><img width="1280" height="720" src="img/laser-test-piece.jpg" srcset="img/laser-test-piece-sm.jpg 800w, img/laser-test-piece.jpg 1280w" sizes="100vw" alt="Green acrylic test piece engraved with a cupcake, a whisk, and the words Bake the World Better, cut to a shaped outline on the laser" style="object-position:50% 45%"><figcaption>Engraved and cut free in one laser job</figcaption></figure>
+</div></section>
+
+<section class="sec" style="padding-top:0" id="engraved"><div class="wrap">
+  <figure class="ac-plate rv">
+    <img width="1600" height="1273" src="img/recent/engraved-speaker-plate.jpg" srcset="img/recent/engraved-speaker-plate-sm.jpg 800w, img/recent/engraved-speaker-plate.jpg 1600w" sizes="(max-width: 700px) 100vw, 40vw" loading="lazy" alt="Close-up of a clear acrylic speaker plate with a frosted engraved logo and small lettering, next to a millimeter ruler">
+    <img width="1600" height="759" src="img/recent/engraved-speaker-plate-full.jpg" srcset="img/recent/engraved-speaker-plate-full-sm.jpg 800w, img/recent/engraved-speaker-plate-full.jpg 1600w" sizes="(max-width: 700px) 100vw, 60vw" loading="lazy" alt="The whole clear acrylic speaker plate lying on a walnut panel, with rounded corners and four screw holes">
+    <figcaption>Customer’s replacement speaker plate, back-engraved in 1/8″ clear acrylic. Ruler in mm.</figcaption>
+  </figure>
 </div></section>
 
 <section class="sec" style="padding-top:0" id="uses"><div class="wrap">
