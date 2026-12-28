@@ -84,6 +84,10 @@
 #sb-stage.flat { height: auto; min-height: 240px; } #sb-notes li + li { margin-top: 6px; } #sb-notes a { text-decoration: underline; }
 .sb-prompt { background: #fff; border: 1px solid var(--rule-2); border-radius: 18px; overflow: hidden; } .sb-prompt summary { padding: 16px 20px; font-weight: 600; cursor: pointer; min-height: 44px; } .sb-prompt .btn { margin: 0 20px 4px; }
 .sb-prompt pre { margin: 0; padding: 16px 20px 20px; white-space: pre-wrap; overflow-wrap: anywhere; font: 400 1rem/1.6 var(--f-mono); color: var(--ink); } .sb-prompt pre:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.sb-real { margin: 0 0 clamp(28px, 4vw, 48px); display: grid; grid-template-columns: minmax(0, 1.473fr) minmax(0, 1.876fr); gap: 16px; }
+.sb-real img { display: block; width: 100%; height: auto; border-radius: 18px; }
+.sb-real figcaption { grid-column: 1 / -1; color: var(--ink-2); line-height: 1.45; }
+@media (max-width: 700px) { .sb-real { grid-template-columns: minmax(0, 1fr); gap: 12px; } }
 <!--/style-->
 
 <!--body-->
@@ -159,6 +163,11 @@
 
 <section class="sec paper" id="get"><div class="wrap">
   <div class="sec-head rv"><div><span class="eyebrow">What we cut</span><h2>Boards for holding work flat</h2></div></div>
+  <figure class="sb-real rv">
+    <img width="1600" height="1086" src="img/recent/spoilboards-set.jpg" srcset="img/recent/spoilboards-set-sm.jpg 800w, img/recent/spoilboards-set.jpg 1600w" sizes="(max-width: 700px) 100vw, 44vw" loading="lazy" alt="Five matching MDF spoilboards, each with 16 counterbored holes, laid out on the router table">
+    <img width="1600" height="853" src="img/recent/spoilboard-angle.jpg" srcset="img/recent/spoilboard-angle-sm.jpg 800w, img/recent/spoilboard-angle.jpg 1600w" sizes="(max-width: 700px) 100vw, 56vw" loading="lazy" alt="Angled view of a 3/4 inch MDF spoilboard with 16 counterbored bolt holes">
+    <figcaption>Five spoilboards for a Nomad 4, cut from a customer’s drawing in 3/4″ MDF. Each is 10.25″ × 8″ with 16 counterbored holes for M6 bolts.</figcaption>
+  </figure>
   <div class="sb-parts rv">
     <div><h3>Machine spoilboards and slats</h3><p>Boards and slats for Shapeoko, Nomad, Avid, AltMill, Onefinity, and WorkBee machines, or any size you enter.</p></div>
     <div><h3>MFT-style tops</h3><p>20 mm dog holes on a 96 mm grid, the layout most track-saw benches use, or 3/4″ holes for round bench dogs.</p></div>
