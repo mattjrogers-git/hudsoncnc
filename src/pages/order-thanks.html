@@ -29,8 +29,14 @@
   const $ = (id) => document.getElementById(id);
   $('ot-a').href = 'track#' + ref; $('ot-b').hidden = false;
   try {
-    const r = await fetch('/api/track', { method: 'POST', body: JSON.stringify({ order: ref }) }), d = await r.json();
-    if (d.number) { $('ot-n').textContent = d.number; $('ot').hidden = false; }
+    // Stripe's word that it's paid can take a few seconds. The ad count (ads.js) waits for it.
+    for (let i = 0; i < 6; i++) {
+      const r = await fetch('/api/track', { method: 'POST', body: JSON.stringify({ order: ref }) }), d = await r.json();
+      if (d.number) { $('ot-n').textContent = d.number; $('ot').hidden = false; }
+      if (d.steps && window.hvAds) window.hvAds.order(d.number, +localStorage.getItem('hvcnc-checkout'));
+      if (!d.pending) break;
+      await new Promise((ok) => setTimeout(ok, 2500));
+    }
   } catch (e) {}
 })();</script>
 <!--/scripts-->

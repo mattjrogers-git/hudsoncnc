@@ -905,7 +905,11 @@ $('checkout').addEventListener('click', async () => {
   try {
     const res = await fetch('api/checkout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items: cart.map(({ preview, ...x }) => x), delivery: wayUsed, zip, ...(c.rushFee ? { rush: c.rush.by } : {}), ...(deal ? { code: deal.code, codeEmail: deal.email } : {}), visits: seen.visits(), source: cameFrom(), terms: TERMS.version }) });
     const out = await res.json().catch(() => ({}));
-    if (res.ok && out.url) { location.href = out.url; return; }
+    if (res.ok && out.url) {
+      // What the order comes to before shipping and tax, for ads.js on the page after paying.
+      try { localStorage.setItem('hvcnc-checkout', String(+(c.subtotal - dealOff(c)).toFixed(2))); } catch { /* not kept */ }
+      location.href = out.url; return;
+    }
     // The last rush spot went, or stock ran out, while the page was open: load both again, and show the standard price.
     if (out.rush && out.rush !== 'moved') { await fetchSettings(); renderCart(); }
     if (out.code === 'no') { setDeal(null); showDeal(); renderCart(); }

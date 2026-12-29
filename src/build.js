@@ -119,7 +119,7 @@ for (const p of pages) {
     .replace(/\{\{CUR_([a-z]+)\}\}/g, (_, k) => (k === p.current ? ' aria-current="page"' : ''));
   const head = (home && !repoMode ? '<meta name="claude:viewport-fit-sides" content="cover">\n' : '') +
     FONTS + (p.style ? '\n<style>\n' + p.style + '\n</style>' : '');
-  const content = fill(top) + '\n\n<main>\n' + p.body + '\n</main>\n\n' + fill(foot) + '\n' + (p.scripts || '') + '\n';
+  const content = fill(top) + '\n\n<main>\n' + p.body + '\n</main>\n\n' + fill(foot) + '\n' + (repoMode ? '<script src="ads.js"></script>\n' : '') + (p.scripts || '') + '\n';
   let html;
   if (home && !repoMode) {
     html = '<title>' + p.title + '</title>\n' + head + '\n\n' + content;

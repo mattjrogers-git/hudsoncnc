@@ -198,6 +198,7 @@
     files.forEach(function (x) { var li = document.createElement('li'); li.textContent = x.file.name; ul.appendChild(li); });
     document.getElementById('rq-done-number').textContent = r.number ? 'Request ' + r.number : '';
     form.hidden = true; done.hidden = false;
+    if (!r.practice && r.number && window.hvAds) window.hvAds.request(r.number);   // ads.js
     done.focus({ preventScroll: true }); done.scrollIntoView({ block: 'start' });
   }
   /* the name, email, and other contact details stay for the next one */
