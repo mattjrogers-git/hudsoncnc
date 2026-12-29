@@ -3,6 +3,7 @@
 //
 //   /admin                  open orders (add ?all=1 for every order), with "Add to the weekly batch" for the shop's own jobs and parts
 //   /admin/job...           adding, changing, and closing those jobs (worker/jobs.js)
+//   /admin/shipped          shipped orders: what needs a look, what's on the way, what was delivered (worker/delivery.js)
 //   /admin/order/<ref>      one order: customer, parts, drawings, notes, status, and email templates
 //   /admin/batch            open parts grouped by material, thickness, and machine, with sheet layouts
 //   /admin/batch/sign?ref=&i=  one ColorCore or ColorBoard sign's DXF, centered on its blank
@@ -38,6 +39,7 @@ import { totalParts, lineParts, eachOf, partsWord, knowParts } from './parts.js'
 import { toLbrn2 } from './lbrn2.js';
 import { trackLink } from './track.js';
 import { mailCustomer, mailOnStatus, mailCard, mailPost } from './customer-mail.js';
+import { shippedPage, deliveryCard, deliveredDay } from './delivery.js';
 import { requestsAdmin } from './requests-admin.js';
 import { pricedPage, pricedPost } from './priced.js';
 import { quotesPage, sourcesPage } from './sales-admin.js';
@@ -155,7 +157,7 @@ textarea{min-height:70px}label{display:grid;gap:4px;font-size:13px;color:#545c63
 
 function shell(title, body, on = '') {
   return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${esc(title)} · HVCNC orders</title><style>${CSS}</style></head><body>
-<header><b>Hudson Valley CNC · Orders</b><a href="/admin" class="${on === 'orders' ? 'on' : ''}">Open orders</a><a href="/admin?all=1" class="${on === 'all' ? 'on' : ''}">All orders</a><a href="/admin/requests" class="${on === 'requests' ? 'on' : ''}">Requests</a><a href="/admin/quotes" class="${on === 'quotes' ? 'on' : ''}">Quotes</a><a href="/admin/priced" class="${on === 'priced' ? 'on' : ''}">Not ordered</a><a href="/admin/batch" class="${on === 'batch' ? 'on' : ''}">Weekly batch</a><a href="/admin/offcuts" class="${on === 'offcuts' ? 'on' : ''}">Offcuts</a><a href="/admin/stock" class="${on === 'stock' ? 'on' : ''}">Stock</a><a href="/admin/prices" class="${on === 'prices' ? 'on' : ''}">Prices</a><a href="/admin/sources" class="${on === 'sources' ? 'on' : ''}">Sources</a><a href="/admin/logout">Sign out</a></header>
+<header><b>Hudson Valley CNC · Orders</b><a href="/admin" class="${on === 'orders' ? 'on' : ''}">Open orders</a><a href="/admin?all=1" class="${on === 'all' ? 'on' : ''}">All orders</a><a href="/admin/shipped" class="${on === 'shipped' ? 'on' : ''}">Shipped</a><a href="/admin/requests" class="${on === 'requests' ? 'on' : ''}">Requests</a><a href="/admin/quotes" class="${on === 'quotes' ? 'on' : ''}">Quotes</a><a href="/admin/priced" class="${on === 'priced' ? 'on' : ''}">Not ordered</a><a href="/admin/batch" class="${on === 'batch' ? 'on' : ''}">Weekly batch</a><a href="/admin/offcuts" class="${on === 'offcuts' ? 'on' : ''}">Offcuts</a><a href="/admin/stock" class="${on === 'stock' ? 'on' : ''}">Stock</a><a href="/admin/prices" class="${on === 'prices' ? 'on' : ''}">Prices</a><a href="/admin/sources" class="${on === 'sources' ? 'on' : ''}">Sources</a><a href="/admin/logout">Sign out</a></header>
 <main>${body}</main><script>try{localStorage.setItem('hvcnc-shop','1')}catch(e){}</script></body></html>`;   // the shop's own browser: its prices aren't counted (shop/priced.js)
 }
 function loginPage(msg = '', next = '/admin') {
@@ -165,7 +167,7 @@ ${msg ? `<p style="color:#8a2b1d">${esc(msg)}</p>` : ''}
 <form method="post" action="/admin/login" style="display:grid;gap:12px"><input type="hidden" name="next" value="${esc(next)}"><label>Password<input type="password" name="password" autofocus autocomplete="current-password"></label><button>Sign in</button></form></div></main></body></html>`;
 }
 
-const pill = (o) => `<span class="pill s-${esc(o.status)}">${esc(statusOf(o))}</span>`;
+const pill = (o) => `<span class="pill s-${esc(o.status)}">${esc(o.delivered && o.status === 'done' ? `Delivered ${deliveredDay(o)}` : statusOf(o))}</span>`;
 const jobPill = (o) => (isJob(o) ? '<span class="pill">Added by you</span>' : '');
 const ago = (iso) => { const d = Math.floor((Date.now() - Date.parse(iso)) / 86400000); return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`; };
 const leadOf = (o) => (o.rush ? rushPill(o) : o.lead && o.lead.label === 'Ordered in' ? '<span class="pill s-hold">Order material</span>' : '');
@@ -221,7 +223,7 @@ function opsSummary(it) {
 const packNote = (b) => (b.over ? '<div class="muted">Pack it to this size or smaller: the price depends on it. If it comes out bigger or heavier, check the label price below before buying. Over 108″ long, 165″ length plus girth, or 150 lb, UPS charges about $1,900 more.</div>'
   : b.cut ? '<div class="muted">Cut a cardboard sheet to fit. Keep the outside to 48″ long, 30″ wide, 105″ length plus girth, and 50 lb, or UPS adds a handling fee.</div>' : '');
 
-async function orderPage(env, o, site, msg = '', labelHtml = '', mailHtml = '') {
+async function orderPage(env, o, site, msg = '', labelHtml = '', mailHtml = '', deliveryHtml = '') {
   const c = customer(o), job = isJob(o), tell = emailed(o);
   const locked = job ? await lockedLines(env, o) : [];
   const parts = await Promise.all(o.lines.map(async (l, i) => {
@@ -268,7 +270,7 @@ async function orderPage(env, o, site, msg = '', labelHtml = '', mailHtml = '') 
         <dt>Promised</dt><dd>${esc(o.lead ? o.lead.text : '')}</dd></dl></div>
       <div class="card"><h2 style="margin-top:0">Money</h2><dl class="kv"><dt>Parts</dt><dd class="mono">${money(o.subtotal)}${o.rush ? `, with ${money(o.rush.fee)} for rush` : ''}</dd>${o.discount ? `<dt>Discount${o.code ? `, ${esc(o.code.name)}` : ''}</dt><dd class="mono">-${money(o.discount)}</dd>` : ''}${rushMissed(o) ? `<dt>Rush date missed</dt><dd style="color:#8a2b1d"><b>Refund the rush charge: ${money(o.rush.fee)}, plus any sales tax on it.</b> It was due ${esc(rushDay(o.rush.by))}. If you were waiting on the customer, the date moved by that long.</dd>` : ''}<dt>Paid in total</dt><dd class="mono">${money(o.paid ? o.paid.amount : 0)}</dd>${o.paid && o.paid.payment_intent ? `<dt>Stripe</dt><dd><a href="https://dashboard.stripe.com/payments/${esc(o.paid.payment_intent)}">Payment and refunds</a></dd>` : ''}${o.terms ? `<dt>Terms</dt><dd>Agreed to the ${esc(termsDay(o.terms.version))} terms, ${esc(String(o.terms.agreed || '').slice(0, 16).replace('T', ' '))} UTC</dd>` : ''}</dl></div>
     </div>`}
-    ${labelHtml}
+    ${deliveryHtml}${labelHtml}
     <h2>Parts: ${totalParts(o)} in total</h2>${parts.join('')}
     <form id="f" method="post" class="card"><h2 style="margin-top:0">Update</h2><div class="grid">
       <label>Status<select name="status">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}"${k === o.status ? ' selected' : ''}>${esc(statusOf(o, k) || v)}</option>`).join('')}</select></label>
@@ -318,7 +320,7 @@ async function saveOrderForm(request, env, o) {
     if (!want && l.cut) { delete l.cut; o.log.push({ at: new Date().toISOString(), text: `Part ${i + 1} marked not cut` }); }
   });
   const st = String(form.get('status') || o.status);
-  if (STATUS[st] && st !== before) { o.status = st; o.log.push({ at: new Date().toISOString(), text: `Status: ${statusOf(o)}` }); }
+  if (STATUS[st] && st !== before) { o.status = st; delete o.delivered; o.log.push({ at: new Date().toISOString(), text: `Status: ${statusOf(o)}` }); }
   else advance(o);
   if (form.has('tracking')) { const t = String(form.get('tracking')).trim().slice(0, 300); if (t !== (o.tracking || '')) { o.tracking = t; if (t) o.log.push({ at: new Date().toISOString(), text: `Tracking: ${t}` }); } }
   o.shopnote = String(form.get('shopnote') || '').slice(0, 4000);
@@ -1191,6 +1193,12 @@ export async function admin(request, env, url) {
   const site = (env.SITE_URL || url.origin).replace(/\/$/, '');
   if (p === '/admin') return html(await ordersPage(env, url.searchParams.has('all'), (url.searchParams.get('msg') || '').slice(0, 300)));
   if (p === '/admin/job' || p.startsWith('/admin/job/')) return jobPages(request, env, p, site);
+  if (p === '/admin/shipped') {
+    if (request.method !== 'POST') return html(shell('Shipped', await shippedPage(env, await listOrders(env)), 'shipped'));
+    const o = await getOrder(env, String((await request.formData()).get('ref') || ''));
+    if (o && o.status === 'shipped') { o.status = 'done'; o.log.push({ at: new Date().toISOString(), text: `Status: ${statusOf(o)}` }); await saveOrder(env, o); }
+    return redirect('/admin/shipped');
+  }
   if (p === '/admin/batch') return html(await batchPage(env, (url.searchParams.get('msg') || '').slice(0, 300)));
   if (p === '/admin/batch/dxf') return batchDxf(env, url.searchParams.get('g') || '', url.searchParams.get('sheet'), site);
   if (p === '/admin/batch/sign') return signDxf(env, url.searchParams.get('ref') || '', url.searchParams.get('i'));
@@ -1267,7 +1275,7 @@ export async function admin(request, env, url) {
     if (m[2]) return html(shell('Not found', '<div class="card">Page not found.</div>'), 404);
     if (request.method === 'POST') { const was = o.status; const trouble = await saveOrderForm(request, env, o); await mailOnStatus(env, o, was, site); await refreshStock(env); return redirect(`/admin/order/${o.ref}?${trouble ? `msg=${encodeURIComponent(trouble)}` : 'saved=1'}`); }
     const msg = (url.searchParams.get('msg') || '').slice(0, 300), say = !isJob(o) && url.searchParams.has('label') ? { msg, box: parseInt(url.searchParams.get('label'), 10) - 1 } : null;   // about a label: said on its card, where the page opens
-    return html(await orderPage(env, o, site, url.searchParams.has('saved') ? 'Saved.' : say ? '' : msg, isJob(o) ? '' : labelCard(o, env, url, say), emailed(o) ? await mailCard(env, o) : ''));
+    return html(await orderPage(env, o, site, url.searchParams.has('saved') ? 'Saved.' : say ? '' : msg, isJob(o) ? '' : labelCard(o, env, url, say), emailed(o) ? await mailCard(env, o) : '', await deliveryCard(env, o)));
   }
   return html(shell('Not found', '<div class="card">Page not found.</div>'), 404);
 }

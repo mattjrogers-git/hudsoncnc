@@ -33,6 +33,7 @@ import { mime } from './mail.js';
 import { requestApi, retryEmails } from './requests.js';
 import { trackApi, trackLink } from './track.js';
 import { mailCustomer, retryCustomerMail, followUps } from './customer-mail.js';
+import { checkDeliveries } from './delivery.js';
 import { emailQuote } from './quote-mail.js';
 import { cleanSource, sourceDetail, FOUND } from './source.js';
 import { pricedApi, cleanVisits, recordEmailed, weeklyReport } from './priced.js';
@@ -46,9 +47,10 @@ const json = (body, status = 200) => new Response(JSON.stringify(body), { status
 const money = (n) => '$' + n.toFixed(2);
 
 export default {
-  // wrangler.jsonc, triggers. Every 10 minutes: request and customer emails that are due. Once a day: the 90-day cleanup the
+  // wrangler.jsonc, triggers. Every 10 minutes: request and customer emails that are due, and once an hour,
+  // which shipped orders were delivered (worker/delivery.js). Once a day: the 90-day cleanup the
   // privacy page promises, "how did your parts turn out" for orders that have arrived, and on Mondays the priced, not ordered report.
-  async scheduled(event, env) { if (event.cron === '*/10 * * * *') await Promise.allSettled([retryEmails(env), retryCustomerMail(env)]); else await Promise.allSettled([cleanup(env), followUps(env), usePricing(env).then(() => weeklyReport(env))]); },
+  async scheduled(event, env) { if (event.cron === '*/10 * * * *') await Promise.allSettled([retryEmails(env), retryCustomerMail(env), ...(new Date(event.scheduledTime).getUTCMinutes() < 10 ? [checkDeliveries(env)] : [])]); else await Promise.allSettled([cleanup(env), followUps(env), usePricing(env).then(() => weeklyReport(env))]); },
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const p = url.pathname;

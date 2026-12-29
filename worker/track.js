@@ -62,7 +62,7 @@ export async function view(env, url, o, full) {
   const done = status === 'done' || delivered ? last + 1 : status === 'shipped' ? (waiting ? 3 : 4) : status === 'cut' || status === 'ready' ? 3 : 1;
   const at = [o.emailed || o.created, lastCut(o), when(o, /^(All parts cut|Status: (Cut|Ready))/) || (packages[0] && packages[0].bought), packages.map((p) => p.moved).filter(Boolean).sort()[0] || when(o, /^Status: Shipped/), null];
   if (!ship) { at[3] = when(o, /^Status: Picked up/); at.length = 4; }
-  else at[4] = packages.map((p) => p.arrived).filter(Boolean).sort().pop() || when(o, /^Status: Picked up/);
+  else at[4] = packages.map((p) => p.arrived).filter(Boolean).sort().pop() || o.delivered || when(o, /^Status: Picked up/);
   const steps = names.map((name, i) => ({ name, state: i < done ? 'done' : i === done && status !== 'cancelled' ? 'now' : 'next', at: i < done ? at[i] || null : null }));
 
   let head, text;

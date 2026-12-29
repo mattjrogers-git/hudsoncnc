@@ -116,7 +116,8 @@ export async function followUps(env, now = Date.now()) {
   return sent;
 }
 // When the customer got it: marked by the shop, or every package's delivery scan. 0 when not yet, or not known.
-async function arrived(env, o) {
+export async function arrived(env, o) {
+  if (o.status === 'done' && o.delivered) return Date.parse(o.delivered);   // worker/delivery.js
   if (o.status === 'done') { const x = (o.log || []).filter((l) => /^Status: Picked up/.test(l.text)).pop(); return x ? Date.parse(x.at) : 0; }
   const boxes = (o.delivery && Array.isArray(o.delivery.boxes) && o.delivery.boxes.length) || 1;
   const ps = await packagesOf(env, new URL(env.SITE_URL || 'https://hudsoncnc.com'), o);
