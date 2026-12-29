@@ -4,7 +4,7 @@
    With the labels below empty, this file does nothing. They come from Google Ads > Goals > Conversions. */
 (function () {
   'use strict';
-  var ID = 'AW-18659093839', LABEL = { order: '', request: '' };
+  var ID = 'AW-18659093839', LABEL = { order: 'ufN0COiEgtgdEM_arMFF', request: 'LlBECPmGgtgdEM_arMFF' };
   var none = function () {}, KEY = 'hvcnc-gad', DAYS = 90;
   window.hvAds = { order: none, request: none };
   if (!LABEL.order || !LABEL.request) return;
