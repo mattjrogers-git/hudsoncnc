@@ -222,11 +222,11 @@ export const MATERIALS = {
       // sheets: 1/4″ $51.52, 1/2″ $90.16, 3/4″ $121.44. Laser jobs are priced from 5x5 sheets only (Matt 2026-12-15): 1/4″
       // $31.63 (laserCost, laserSheet). 3 mm comes in 5x5 only, at $18.98 a sheet, for both machines. It was laser only until
       // Matt turned it on for the router (2026-12-29): a 1/8″ compression bit, and a 1.5 mm one (fine) for tight corners.
-      // Named 3 mm, its nominal size (Matt 2026-12-29).
+      // Named 3 mm, its nominal size, and pf 1.25 like the other birch (Matt 2026-12-29).
       // Cost is the sheet price over 25 or 32 sq ft. 9 mm is still an estimate; 24 mm: $215 a sheet from Atlantic.
       // 6 mm: priced the same as 1/4″, router and laser (Matt 2026-12-15).
       // measured: what the sheets on hand measure, in mm (Matt 2026-12-22). A number typed on /admin/prices replaces it.
-      '0.118': { pf: 1.15, label: '3\u00a0mm', measured: 2.9 / 25.4, cost: 0.7592, maxW: 59.5, maxL: 59.5, lbPerSqFt: 0.4, laser: true, sheet: [60, 60], fine: 1.5 / 25.4 },
+      '0.118': { pf: 1.25, label: '3\u00a0mm', measured: 2.9 / 25.4, cost: 0.7592, maxW: 59.5, maxL: 59.5, lbPerSqFt: 0.4, laser: true, sheet: [60, 60], fine: 1.5 / 25.4 },
       '0.236': { pf: 1.25, label: '6\u00a0mm', cost: 1.61, maxW: 47.5, maxL: 95.5, lbPerSqFt: 0.8, laser: true, laserCost: 1.2652, laserSheet: [60, 60], wide: WIDE },
       '0.25':  { pf: 1.25, label: '6.35\u00a0mm (1/4″)', cost: 1.61, maxW: 47.5, maxL: 95.5, lbPerSqFt: 0.85, laser: true, laserCost: 1.2652, laserSheet: [60, 60], wide: WIDE },
       '0.354': { pf: 1.25, label: '9\u00a0mm (3/8″)', measured: 9 / 25.4, cost: 2.6, maxW: 47.5, maxL: 95.5, lbPerSqFt: 1.2, wide: WIDE },
