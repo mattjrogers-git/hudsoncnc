@@ -341,7 +341,7 @@
   .cc-form { order: -1; } html { scroll-padding-bottom: 90px; } .cc-how ol { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 560px) { .cc-hero { padding-block: 22px 6px; } .cc-hero .wrap, .cc-hero .copy { gap: 12px; } .cc-hero .crumbs, .cc-see, .cc-hero .lede .more, .cc-hero .cc-facts { display: none; } .cc-hero h1 { max-width: none; font-size: clamp(1.7rem, 8.2vw, 2.1rem); }
   .cc-facts { gap: 0 16px; margin-top: 10px; } .cc-facts div { align-content: start; } .cc-facts b { font-size: 1.1rem; } .cc-ship { font-size: .86rem; }
-  .cc-ticket { grid-template-columns: repeat(2, minmax(0, 1fr)); } .dims { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cc-how ol { grid-template-columns: minmax(0, 1fr); }
+  .dims { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cc-how ol { grid-template-columns: minmax(0, 1fr); }
   .cc-price { padding: 14px 16px; gap: 10px 14px; bottom: 8px; } .cc-price .amt b { font-size: 1.6rem; } .cc-price .amt span#p-unit { font-size: .72rem; } .cc-price .lead { display: none; } .cc-price .btn { padding: 0 18px; min-height: 46px; } }
 
 /* readability pass 2 (Dec 2026): nothing under 13px, running text 14-15px+, inputs 16px */
@@ -415,8 +415,10 @@
   .cc-price .amt span#p-unit { font-size: .875rem; }
   .info > button { width: 40px; height: 40px; }
   .seg span { min-height: 44px; }
-  .cc-mats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+/* On phones, material and thickness are pull-down menus and the part summary box is left out (Matt, 2026-12-30). */
+.cc-pick { display: none; }
+@media (max-width: 560px) { .cc-pick { display: grid; } .cc-mats, #ths, .cc-ticket { display: none; } }
 /* A saved quote from the pricing connector (?quote=) */
 .sq { display: grid; gap: 14px; min-width: 0; padding: 20px; border: 1px solid var(--accent); border-radius: 18px; background: #fff; font-size: 1rem; line-height: 1.5; scroll-margin-top: calc(var(--head-h) + 12px); }
 .sq[hidden] { display: none; }
@@ -567,6 +569,7 @@
 
     <fieldset class="cc-step">
       <legend><i>03</i> Material</legend>
+      <div class="fld cc-pick"><select id="mat-sel" name="mat" aria-label="Material"></select></div>
       <div class="cc-mats" id="mats"></div>
       <p class="cc-blurb" id="mat-blurb"></p>
       <p class="quote-alt">Need a material that isn’t listed? <button type="button" class="sp-open" data-special>See special-order materials</button></p>
@@ -574,6 +577,7 @@
 
     <fieldset class="cc-step">
       <legend><i>04</i> Thickness, machine, and finish</legend>
+      <div class="fld cc-pick"><select id="th-sel" name="th" aria-label="Thickness"></select></div>
       <div class="seg" id="ths"></div>
       <p class="cc-blurb">Nominal size, with the actual thickness in parentheses. Make slots 0.010″ wider than the actual thickness.</p>
       <details class="fcheck">

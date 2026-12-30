@@ -79,6 +79,19 @@ const radio = (name, value, checked, inner, cls = '') => `<label class="${cls}">
 function renderMaterials() {
   $('mats').innerHTML = Object.entries(MATERIALS).filter(([, m]) => offered(m)).map(([k, m]) => radio('mat', k, k === state.material,
     `<i class="sw" style="background:linear-gradient(135deg,${m.tones[0]},${m.tones[1]})"></i><small>${m.group}</small><b>${m.name}</b><span class="lead lead-${m.lead}">${m.lead === 'order' ? '2–3 weeks' : 'In stock'}</span>`, 'cc-mat')).join('');
+  // The same list as a pull-down menu, which phones show instead of the cards.
+  const sel = $('mat-sel');
+  if (!sel) return;   // a page saved from before the menus: carry on without them
+  const list = Object.entries(MATERIALS).filter(([, m]) => offered(m));
+  sel.innerHTML = [...new Set(list.map(([, m]) => m.group))].map((g) => `<optgroup label="${g}">${list.filter(([, m]) => m.group === g).map(([k, m]) => `<option value="${k}">${m.name}${m.lead === 'order' ? ' · 2–3 weeks' : ''}</option>`).join('')}</optgroup>`).join('');
+  sel.value = state.material;
+}
+// Keeps the cards or buttons and the phone's pull-down menus on the same material and thickness.
+function syncPicks() {
+  for (const [name, id, v] of [['mat', 'mat-sel', state.material], ['th', 'th-sel', state.thickness]]) {
+    if ($(id)) $(id).value = v;
+    document.querySelectorAll(`input[name=${name}]`).forEach((r) => { r.checked = r.value === v; });
+  }
 }
 function renderThicknesses() {
   const m = MATERIALS[state.material];
@@ -90,6 +103,8 @@ function renderThicknesses() {
   const blocked = (t) => noLaser(t) || (STOCK.mode === 'block' && thicknessOut(t));
   if (blocked(m.thicknesses[state.thickness])) { const ok = keys.find((k) => !blocked(m.thicknesses[k])); if (ok) state.thickness = ok; }
   $('ths').innerHTML = shownThicknesses(m).map(([k, t]) => { const sl = activeSale(t), out = thicknessOut(t); return radio('th', k, k === state.thickness, `<span>${t.label}</span>${noLaser(t) ? `<em class="sale out">Laser · back ${LASER_BACK.day}</em>` : out ? `<em class="sale out">${STOCK.mode === 'block' ? 'Out of stock' : 'Out · 2–3 wks'}</em>` : sl ? `<em class="sale">${Math.round(sl.off * 100)}% off</em>` : ''}`).replace('<input', blocked(t) ? '<input disabled' : '<input'); }).join('');
+  if ($('th-sel')) $('th-sel').innerHTML = shownThicknesses(m).map(([k, t]) => { const sl = activeSale(t), tag = noLaser(t) ? `Laser · back ${LASER_BACK.day}` : thicknessOut(t) ? (STOCK.mode === 'block' ? 'Out of stock' : 'Out · 2–3 weeks') : sl ? `${Math.round(sl.off * 100)}% off` : ''; return `<option value="${k}"${blocked(t) ? ' disabled' : ''}>${t.label}${tag ? ` · ${tag}` : ''}</option>`; }).join('');
+  syncPicks();
   renderProcs();
   $('mat-blurb').textContent = m.blurb;
   const prevEdge = $('edge').value;
@@ -744,7 +759,7 @@ document.addEventListener('change', (e) => {
   const t = e.target;
   if (t.name === 'mode') { setMode(t.value); renderFeatures(); }
   else if (t.name === 'mat') { picked = true; blankAuto = true; state.material = t.value; state.process = startMachine(MATERIALS[t.value]); renderThicknesses(); fixOps(); renderFeatures(); }
-  else if (t.name === 'th') { picked = true; state.thickness = t.value; renderProcs(); if (MATERIALS[state.material].sign) renderBlanks(); fixOps(); renderFeatures(); }
+  else if (t.name === 'th') { picked = true; state.thickness = t.value; syncPicks(); renderProcs(); if (MATERIALS[state.material].sign) renderBlanks(); fixOps(); renderFeatures(); }
   else if (t.name === 'proc') { state.process = t.value; fixOps(); renderFeatures(); }
   else if (t.closest && t.closest('#feat-list')) {
     const li = t.closest('li'), g = +li.dataset.g, f = state.file;
