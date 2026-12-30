@@ -970,6 +970,11 @@ function exemptProblem() {
   if (exBusy) return ['ex-file', 'Your form is still uploading. Try again in a moment.'];
   return ex.file ? null : ['ex-file', 'Add your completed form.'];
 }
+// Updated as they type, not when they leave a box: a line that appears then moves the button they're pressing.
+function exReady() {
+  const onFile = ex.reason === ON_FILE;
+  $('ex-ok').textContent = ex.on && !exBusy && !exemptProblem() ? `No sales tax will be charged.${onFile ? '' : ' We check your form before cutting and email you if it needs a fix.'}` : '';
+}
 function showEx() {
   const r = REASONS[ex.reason], onFile = ex.reason === ON_FILE;
   $('ex-on').checked = !!ex.on; $('ex-body').hidden = !ex.on;
@@ -979,7 +984,7 @@ function showEx() {
   $('ex-seller').textContent = r && ex.reason !== 'government' ? `Sign and date it, and put this as the seller: ${SELLER}.` : '';
   $('ex-pick').classList.toggle('has', !!ex.file);
   $('ex-file-lab').textContent = exBusy ? 'Uploading…' : ex.file ? `${ex.fileName} (tap to change)` : 'Add your completed form (PDF or photo)';
-  $('ex-ok').textContent = ex.on && !exBusy && !exemptProblem() ? `No sales tax will be charged.${onFile ? '' : ' We check your form before cutting and email you if it needs a fix.'}` : '';
+  exReady();
 }
 if ($('ex-on')) {
   $('ex-why').insertAdjacentHTML('beforeend', `${Object.entries(REASONS).map(([k, r]) => `<option value="${k}">${esc(r.label)}</option>`).join('')}<option value="${ON_FILE}">You already have my certificate on file</option>`);
@@ -987,9 +992,8 @@ if ($('ex-on')) {
   const changed = (d) => { $('ex-err').textContent = ''; setEx(d); showEx(); };
   $('ex-on').addEventListener('change', (e) => { changed({ on: e.target.checked, email: ex.email || (deal ? deal.email : '') }); renderCart(); });
   $('ex-why').addEventListener('change', (e) => changed({ reason: e.target.value }));
-  $('ex-email').addEventListener('input', (e) => { const v = e.target.value; setEx({ email: v.trim() }); $('ex-err').textContent = ''; });
-  $('ex-name').addEventListener('input', (e) => { setEx({ name: e.target.value }); $('ex-err').textContent = ''; });
-  for (const id of ['ex-email', 'ex-name']) $(id).addEventListener('change', showEx);
+  $('ex-email').addEventListener('input', (e) => { const v = e.target.value; setEx({ email: v.trim() }); $('ex-err').textContent = ''; exReady(); });
+  $('ex-name').addEventListener('input', (e) => { setEx({ name: e.target.value }); $('ex-err').textContent = ''; exReady(); });
   $('ex-file').addEventListener('change', async (e) => {
     const f = e.target.files[0]; e.target.value = '';
     if (!f || exBusy) return;
