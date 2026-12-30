@@ -418,7 +418,8 @@
 }
 /* On phones, material and thickness are pull-down menus and the part summary box is left out (Matt, 2026-12-30). */
 .cc-pick { display: none; }
-@media (max-width: 560px) { .cc-pick { display: grid; } .cc-mats, #ths, .cc-ticket { display: none; } }
+@media (max-width: 560px) { .cc-pick { display: grid; } .cc-mats, #ths, .cc-ticket, .th-note { display: none; }
+  .cc-price { grid-template-columns: minmax(0, 1fr); } .cc-price .btn { width: 100%; justify-content: center; } }
 /* A saved quote from the pricing connector (?quote=) */
 .sq { display: grid; gap: 14px; min-width: 0; padding: 20px; border: 1px solid var(--accent); border-radius: 18px; background: #fff; font-size: 1rem; line-height: 1.5; scroll-margin-top: calc(var(--head-h) + 12px); }
 .sq[hidden] { display: none; }
@@ -579,7 +580,7 @@
       <legend><i>04</i> Thickness, machine, and finish</legend>
       <div class="fld cc-pick"><select id="th-sel" name="th" aria-label="Thickness"></select></div>
       <div class="seg" id="ths"></div>
-      <p class="cc-blurb">Nominal size, with the actual thickness in parentheses. Make slots 0.010″ wider than the actual thickness.</p>
+      <p class="cc-blurb th-note">Nominal size, with the actual thickness in parentheses. Make slots 0.010″ wider than the actual thickness.</p>
       <details class="fcheck">
         <summary>Thicknesses are nominal, as is common with plywood</summary>
         <div>
