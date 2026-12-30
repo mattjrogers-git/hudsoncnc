@@ -6,6 +6,7 @@
 //   priced/          prices people saw, for the weekly report (worker/priced.js), after 87 days
 //   orders/pending/  orders that were started and never paid
 //   uploads/         drawings that no paid order and no newer unpaid order uses
+//   certs/           tax exemption forms that no paid order, newer unpaid order, or customer on file uses (worker/exempt.js)
 // Files added to a project request that was never sent go after 2 days (worker/requests.js). Sent requests are never touched.
 // Paid orders and their drawings are never touched. Nothing is guessed: if any order can't be read, no drawing is deleted
 // that day. What it did is kept in cleanup/last.json and shown at the bottom of /admin.
@@ -33,6 +34,7 @@ async function drawingsIn(env, keys, gone) {
       if (!o) { if (gone) return gone.push(key); throw new Error(`${key} disappeared`); }
       const order = JSON.parse(await o.text());
       if (!order || !Array.isArray(order.lines)) throw new Error(`${key} has no parts list`);
+      if (order.exempt) for (const id of [order.exempt.file, ...(order.exempt.past || [])]) ids.add(id);
       for (const { item: it } of order.lines.filter(Boolean)) if (it && it.fileId) ids.add(it.fileId);
     }));
   }
@@ -69,12 +71,17 @@ export async function cleanup(env, now = Date.now()) {
     done.unpaid = await removeAll(env, (await listAll(env, 'orders/pending/')).filter(old).map((o) => o.key));
     // Old drawings are listed first and orders read after, so an order placed meanwhile still counts.
     const drawings = (await listAll(env, 'uploads/')).filter(old).map((o) => o.key);
-    if (drawings.length) {
+    const certs = (await listAll(env, 'certs/')).filter(old).map((o) => o.key);
+    if (drawings.length || certs.length) {
       // An unpaid order moves to orders/paid/ when it's paid, so unpaid ones are read first and one that has gone is fine:
       // it's in the paid list, read after.
       const used = await drawingsIn(env, (await listAll(env, 'orders/pending/')).map((o) => o.key), []);
       for (const id of await drawingsIn(env, (await listAll(env, 'orders/paid/')).map((o) => o.key))) used.add(id);
       done.drawings = await removeAll(env, drawings.filter((key) => !used.has(key.slice('uploads/'.length))));
+      if (certs.length) {
+        for (const { key } of await listAll(env, 'exempt/')) { const o = await env.FILES.get(key); if (o) used.add(JSON.parse(await o.text()).file); }
+        done.certs = await removeAll(env, certs.filter((key) => !used.has(key.slice('certs/'.length))));
+      }
     }
   } catch (e) { done.error = String((e && e.message) || e).slice(0, 300); }
   try { done.requestFiles = await cleanRequests(env, now); } catch (e) { done.error = done.error || String((e && e.message) || e).slice(0, 300); }

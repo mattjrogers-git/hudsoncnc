@@ -78,6 +78,7 @@
     <p>You pay on a page run by Stripe. Stripe collects your payment details, name, email, phone number, billing details, shipping address, and any note for the shop. Our site never receives your card number. We send Stripe a description of each part, which can include your file name and note.</p>
     <p>We save the order when checkout starts, with where you came from, as kept in your browser, and the version of our terms you agreed to and when. The payment page also asks how you found us, and you can skip it. After you pay, we add your name, email, phone number, address, what you paid, and Stripe's payment reference, and email the order and drawings to the shop's Gmail inbox. That email has download links that work for 90 days.</p>
     <p>We also keep a code made from your email address (a hash), with your order count and last order, to tell who can use our second-order discount and when it has been used.</p>
+    <p>If your order is tax exempt, we keep the exemption form you add, with your name and email, to show New York why we didn’t charge tax. We store it with Cloudflare, and a copy comes to the shop's Gmail inbox with your order. Stripe gets the name and email you give with it, and that you’re exempt, but not the form.</p>
     <p>If we ship your order and buy the label through EasyPost, EasyPost receives your name, address, phone number, and email for the label.</p>
     <p>We email you when your order is paid, when it goes into production, and when it ships or is ready for pickup. After you have it, we send one email asking how the parts turned out, with a link to leave a review. Cloudflare sends these emails for us, so it receives your email address and what the email says.</p>
     <p>Our order status page gets package tracking from EasyPost. Anyone who enters your order number sees the order’s status and package tracking, including the towns where it was scanned, but not your name, address, parts, or price. Your private link also shows your parts and the town they’re going to, and can put the same parts and drawings in a new order, so share it only with people you want to see that.</p>
@@ -104,6 +105,7 @@
       <li>Saved quotes, and orders that were started and not paid: deleted within 90 days.</li>
       <li>Prices you looked at: deleted within 90 days. The weekly summaries, which list parts and file names, are kept as long as we need them to set prices.</li>
       <li>Paid orders, their drawings, and the email address code: 7 years, for taxes and reorders.</li>
+      <li>Tax exemption forms: 7 years with a paid order, or for as long as we keep yours on file. Forms that don’t end up with a paid order are deleted within 90 days.</li>
       <li>Order emails, project requests and their files, and other messages: as long as we need them for the job, and up to 7 years.</li>
       <li>Server logs and visit counts: kept by Cloudflare and GoatCounter under their own settings.</li>
     </ul>

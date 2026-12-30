@@ -4,6 +4,7 @@
 //   POST /api/upload          store an uploaded SVG or DXF in R2, after checking it can be measured
 //   POST /api/ship-rate       a live shipping price to the customer's ZIP from EasyPost (worker/shiprate.js)
 //   POST /api/code            can this email use the second-order code? (worker/codes.js)
+//   POST /api/exempt/upload    a tax exemption certificate, for a tax-exempt order (worker/exempt.js)
 //   POST /api/checkout        re-price the order from shop/pricing.js and open a Stripe Checkout page
 //   POST /api/stripe-webhook  when a payment completes, email the shop the order and its drawings
 //   POST /api/track           an order's status and package tracking, for the page /track (worker/track.js)
@@ -41,6 +42,7 @@ import { TERMS, termsDay } from '../shop/terms.js';
 import { countRush } from './rush.js';
 import { CODE, codeOff } from '../shop/codes.js';
 import { codeProblem, countCustomer, cleanEmail } from './codes.js';
+import { certUpload, readExempt, exemptCustomer, exemptMail } from './exempt.js';
 
 const MAX_UPLOAD = 5 * 1024 * 1024;
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
@@ -57,7 +59,7 @@ export default {
     try {
       // Prices changed on the admin page apply to everything below (quote page, checkout, and the batch pages).
       if (p.startsWith('/api/') || p === '/admin' || p.startsWith('/admin/') || (p === '/mcp' && mcpOn(env))) await usePricing(env).catch((e) => console.log('pricing settings', e && e.message));
-      const limiter = request.method !== 'POST' ? null : p === '/mcp' ? env.MCP_LIMIT : ['/api/upload', '/api/ship-rate', '/api/checkout'].includes(p) ? env.ORDER_LIMIT : ['/api/request', '/api/request/upload'].includes(p) ? env.REQUEST_LIMIT : ['/api/track', '/api/code'].includes(p) ? env.TRACK_LIMIT : p === '/api/quote-email' ? env.QUOTE_LIMIT : p === '/api/priced' ? env.PRICED_LIMIT : null;
+      const limiter = request.method !== 'POST' ? null : p === '/mcp' ? env.MCP_LIMIT : ['/api/upload', '/api/exempt/upload', '/api/ship-rate', '/api/checkout'].includes(p) ? env.ORDER_LIMIT : ['/api/request', '/api/request/upload'].includes(p) ? env.REQUEST_LIMIT : ['/api/track', '/api/code'].includes(p) ? env.TRACK_LIMIT : p === '/api/quote-email' ? env.QUOTE_LIMIT : p === '/api/priced' ? env.PRICED_LIMIT : null;
       if (await tooFast(limiter, request)) return json({ error: 'Too many requests. Wait a minute and try again.' }, 429);
       if (p === '/mcp') return await mcp(request, env, siteUrl(env, url));
       if (p.startsWith('/api/quote/') && request.method === 'GET') return await getQuote(env, p.slice('/api/quote/'.length));
@@ -67,6 +69,7 @@ export default {
       if (p === '/api/ship-rate' && request.method === 'POST') return await shipRate(request, env);
       if (p === '/api/priced' && request.method === 'POST') return await pricedApi(request, env);
       if (p === '/api/upload' && request.method === 'POST') return await upload(request, env);
+      if (p === '/api/exempt/upload' && request.method === 'POST') return await certUpload(request, env);
       if (p === '/api/code' && request.method === 'POST') { const b = await request.json().catch(() => null), bad = await codeProblem(env, b && b.code, b && b.email); return bad ? json({ error: bad }, 400) : json({ ok: true }); }
       if (p === '/api/checkout' && request.method === 'POST') return await checkout(request, env, url);
       if (p === '/api/stripe-webhook' && request.method === 'POST') return await webhook(request, env, url);
@@ -228,6 +231,14 @@ async function checkout(request, env, url) {
   // The second-order code: checked again here, whatever the cart showed.
   const code = body.code ? { name: CODE.name, email: cleanEmail(body.codeEmail), off: codeOff(cart) } : null;
   if (code) { const bad = await codeProblem(env, body.code, body.codeEmail); if (bad) return json({ error: bad, code: 'no' }, 400); }
+  // A tax-exempt order: the certificate has to be here before the tax comes off (worker/exempt.js).
+  let exempt = null;
+  if (body.exempt) {
+    const x = await readExempt(env, body.exempt);
+    if (x.error) return json({ error: x.error, exempt: 'no' }, 400);
+    exempt = x.exempt;
+    if (code && code.email !== exempt.email) return json({ error: 'Use the same email address for your discount code and your tax exemption.', exempt: 'no' }, 400);
+  }
   // Shipping is priced live to the customer's ZIP when EasyPost is set up (worker/shiprate.js), else the flat box price.
   const zip = cleanZip(body && body.zip);
   const upsWay = cart.shipping.find((s) => s.id === 'ups');
@@ -346,8 +357,18 @@ async function checkout(request, env, url) {
     const coupon = await made.json();
     if (!made.ok) { console.log('stripe coupon error', made.status, coupon && coupon.error && coupon.error.message); return json({ error: 'We couldn’t apply your code just now. Try again in a minute, or call 845-384-2994.' }, 400); }
     f.append('discounts[0][coupon]', coupon.id);
-    f.append('customer_email', code.email);
+    if (!exempt) f.append('customer_email', code.email);
     f.append('metadata[code]', code.name);
+  }
+
+  // Tax exempt: Stripe Tax charges none to a customer marked exempt. Their email is fixed on the payment page, like a code's.
+  if (exempt) {
+    const id = await exemptCustomer(env.STRIPE_API || 'https://api.stripe.com', stripeKey(env, url), exempt);
+    if (!id) return json({ error: 'We couldn’t set up your tax-exempt order just now. Try again in a minute, or call 845-384-2994.', exempt: 'later' }, 400);
+    f.append('customer', id);
+    f.append('customer_update[address]', 'auto');
+    if (way.id !== 'pickup') f.append('customer_update[shipping]', 'auto');
+    f.append('metadata[tax_exempt]', exempt.reason);
   }
 
   const res = await fetch(`${env.STRIPE_API || 'https://api.stripe.com'}/v1/checkout/sessions`, {
@@ -361,7 +382,7 @@ async function checkout(request, env, url) {
     return json({ error: 'Checkout could not start. Please try again, or send the order as a quote request.' }, 502);
   }
   // Keep the full, re-priced order so the payment webhook can email it with the drawings.
-  if (env.FILES) await env.FILES.put(`orders/pending/${ref}.json`, JSON.stringify({ ref, number, session: out.id, created: new Date().toISOString(), delivery: way, lead: cart.lead, source: cleanSource(body.source), visits: cleanVisits(body.visits), terms, subtotal: cart.subtotal, drawings: cart.drawings, drawingFee: cart.drawingFee, setups: cart.setups, setupFee: cart.setupFee, minimumCharge: cart.minimumCharge, minimumKind: cart.minimumKind, ...(cart.rushFee ? { rush: { fee: cart.rushFee, by: cart.rush.by } } : {}), ...(code ? { code: { name: code.name, off: code.off } } : {}), weightLb: cart.weightLb, lines: cart.lines.map((l) => ({ text: l.text, item: l.item, unit: l.unit, total: l.total, discount: l.discount, plan: l.plan })) }));
+  if (env.FILES) await env.FILES.put(`orders/pending/${ref}.json`, JSON.stringify({ ref, number, session: out.id, created: new Date().toISOString(), delivery: way, lead: cart.lead, source: cleanSource(body.source), visits: cleanVisits(body.visits), terms, subtotal: cart.subtotal, drawings: cart.drawings, drawingFee: cart.drawingFee, setups: cart.setups, setupFee: cart.setupFee, minimumCharge: cart.minimumCharge, minimumKind: cart.minimumKind, ...(cart.rushFee ? { rush: { fee: cart.rushFee, by: cart.rush.by } } : {}), ...(code ? { code: { name: code.name, off: code.off } } : {}), ...(exempt ? { exempt } : {}), weightLb: cart.weightLb, lines: cart.lines.map((l) => ({ text: l.text, item: l.item, unit: l.unit, total: l.total, discount: l.discount, plan: l.plan })) }));
   return json({ url: out.url });
 }
 
@@ -406,6 +427,7 @@ async function webhook(request, env, url) {
   if (!order && !ref && s.customer_details) await countCustomer(env, s.customer_details.email, s.id);
   if (!order) { console.log('order not found', ref); return json({ ok: true }); }
   if (order.emailed) return json({ ok: true });
+  if (order.exempt && s.customer_details && !s.customer_details.name) s.customer_details.name = order.exempt.name;   // Stripe may leave it out for a customer it already has
   const site = siteUrl(env, url);
   // Past buyers are kept by a hash of their email, for the second-order code. discountFlag: the code was used twice, from two
   // payment pages open at once.
@@ -414,6 +436,7 @@ async function webhook(request, env, url) {
   order.repeatCustomer = seenBefore.repeat;
   order.discountFlag = seenBefore.again;
   order.discount = discount / 100;
+  order.tax = ((s.total_details && s.total_details.amount_tax) || 0) / 100;
   const said = (s.custom_fields || []).find((f) => f.key === 'found');
   if (said && said.dropdown && FOUND[said.dropdown.value]) order.found = said.dropdown.value;
   // Shipping was priced to the ZIP typed in the cart; flag it when the address given at checkout is somewhere else.
@@ -475,9 +498,12 @@ async function orderEmail(order, s, env, site) {
     }
     if (it.note) lines.push(`   Part note: ${it.note}`);
   }
+  const ex = await exemptMail(env, order, site);
+  if (ex && ex.file) files.unshift(ex.file);   // first, so big drawings can't push it out
   const boxes = manyBoxes(order);
   const text = [
     order.rush ? `RUSH ORDER: ready by ${rushDay(order.rush.by)}` : null,
+    ex ? ex.line : null,
     `New paid order ${order.number || ''}: ${money(s.amount_total / 100)}`,
     `Order page: ${site}/admin/order/${order.ref}`,
     `Customer's status page: ${trackLink(site, order)}`,

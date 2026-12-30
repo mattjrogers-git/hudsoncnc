@@ -181,6 +181,21 @@
 .ship-zip input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-2); }
 .ship-zip small { grid-column: 1 / -1; color: var(--ink-2); font-size: .82rem; line-height: 1.45; }
 .ship-zip small:empty { display: none; }
+.exempt { border-top: 1px solid var(--rule-2); padding-top: 16px; }
+.exempt .agree span { font-weight: 600; }
+.ex-body { display: grid; gap: 8px; padding-top: 14px; }
+.ex-body[hidden], .ex-body [hidden] { display: none; }
+.ex-body label { font-weight: 600; font-size: .95rem; margin-top: 4px; }
+.ex-body select, .ex-body input:not([type=file]) { width: 100%; min-width: 0; min-height: 48px; padding: 0 14px; border: 1px solid #8b949a; border-radius: 12px; background: #fff; color: var(--ink); font: 400 1rem/1.2 var(--f-sans); }
+.ex-body select:focus, .ex-body input:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-2); }
+.ex-body .ex-pick { display: flex; align-items: center; justify-content: center; margin: 4px 0 0; min-height: 48px; padding: 10px 16px; border: 1px dashed #6b757c; border-radius: 12px; background: #fff; color: var(--ink); font-size: 1rem; line-height: 1.3; text-align: center; cursor: pointer; overflow-wrap: anywhere; }
+.ex-body .ex-pick:hover { border-color: var(--accent); }
+.ex-body .ex-pick.has { border-style: solid; }
+.ex-body .ex-pick:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-2); }
+.ex-pick input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.ex-body p { margin: 0; font-size: .95rem; line-height: 1.5; color: var(--ink-2); }
+.ex-body a { color: var(--accent); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.ex-body .ex-err { color: #b4321f; } .ex-body p:empty { display: none; }
 .code { border-top: 1px solid var(--rule-2); padding-top: 16px; }
 .code summary { cursor: pointer; font-weight: 600; font-size: 1rem; line-height: 1.4; }
 .code form { display: grid; gap: 8px; padding-top: 12px; }
@@ -664,6 +679,18 @@
           <button type="submit" id="code-go">Apply code</button>
           <p class="code-err" id="code-err" role="alert"></p><p id="code-ok" role="status"></p>
         </form></details>
+      <div class="exempt" id="ex-box"><label class="agree"><input type="checkbox" id="ex-on" aria-controls="ex-body"><span>My order is tax exempt in New York</span></label>
+        <div class="ex-body" id="ex-body" hidden>
+          <label for="ex-why">Reason</label><select id="ex-why"><option value="">Pick one</option></select>
+          <p id="ex-form"></p>
+          <label for="ex-email">Your email</label><input id="ex-email" type="email" autocomplete="email" maxlength="200" placeholder="you@example.com">
+          <div id="ex-new" class="ex-body" style="padding:0">
+            <label for="ex-name">Name on the form</label><input id="ex-name" type="text" autocomplete="organization" maxlength="120" placeholder="Business or organization">
+            <label class="ex-pick" id="ex-pick"><span id="ex-file-lab">Add your completed form (PDF or photo)</span><input type="file" id="ex-file"></label>
+            <p id="ex-seller"></p>
+          </div>
+          <p class="ex-err" id="ex-err" role="alert"></p><p id="ex-ok" role="status"></p>
+        </div></div>
       <div class="sumrows">
         <div><span>Parts</span><span id="s-sub">$0.00</span></div>
         <div id="s-draw-row" hidden title="We draw your part and check the cut file before it goes on the machine. Charged once per design, not per piece."><span id="s-draw-lab">Drawing setup</span><span id="s-draw">$0.00</span></div>
@@ -693,7 +720,7 @@
         <p class="qm-ok" id="qm-ok" role="status"></p>
       </form>
       <p class="fine" id="lead-fine"></p>
-      <p class="fine">Secure checkout through Stripe: card, bank, Cash App, Klarna, and Amazon Pay, plus Apple Pay or Google Pay where your browser supports them. Sales tax is added at checkout where it applies.</p>
+      <p class="fine">Secure checkout through Stripe: card, bank, Cash App, Klarna, and Amazon Pay, plus Apple Pay or Google Pay where your browser supports them. Sales tax is added at checkout where it applies. Tax exempt? Tick the box above and add your form.</p>
       <p class="fine">Every file is checked before cutting. If a drawing has unconnected lines or other problems, we email you to fix it, or we redraw it for a quoted fee, before anything is cut.</p>
     </aside>
   </div>

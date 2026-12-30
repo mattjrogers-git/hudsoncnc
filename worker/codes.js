@@ -7,7 +7,8 @@ const hex = async (secret, msg) => {
   return [...new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(msg)))].map((b) => b.toString(16).padStart(2, '0')).join('');
 };
 export const cleanEmail = (v) => { const e = typeof v === 'string' ? v.trim().toLowerCase() : ''; return e.length <= 200 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e) ? e : ''; };
-const keyOf = async (email) => `customers/${(await hex('hudsoncnc-customers', email)).slice(0, 32)}`;
+export const emailHash = async (email) => (await hex('hudsoncnc-customers', email)).slice(0, 32);
+const keyOf = async (email) => `customers/${await emailHash(email)}`;
 const read = async (env, key) => { const o = await env.FILES.get(key); return o ? await o.json() : null; };
 
 // null when the code can be used, or what to tell the customer. One answer for "no order" and "already used", so the form

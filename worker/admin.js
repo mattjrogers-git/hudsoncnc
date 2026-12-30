@@ -48,6 +48,7 @@ import { termsDay } from '../shop/terms.js';
 import { isJob, emailed, jobEmail, whose, JOB_STATUS, jobForm, requestChoices, addJob, changePart } from './jobs.js';
 import { isEmail } from './requests.js';
 import { loadInventory, saveInventory, available, keeper, offcutMin, makeOffcut, setStatus, blankSizes, KEEP_WHOLE, pieceRects, laserFit } from './offcuts.js';
+import { exemptPill, exemptCard, exemptPost, isOnFile, openCert, fixWords } from './exempt.js';
 
 const COOKIE = 'hv_admin';
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -170,7 +171,7 @@ ${msg ? `<p style="color:#8a2b1d">${esc(msg)}</p>` : ''}
 const pill = (o) => `<span class="pill s-${esc(o.status)}">${esc(o.delivered && o.status === 'done' ? `Delivered ${deliveredDay(o)}` : statusOf(o))}</span>`;
 const jobPill = (o) => (isJob(o) ? '<span class="pill">Added by you</span>' : '');
 const ago = (iso) => { const d = Math.floor((Date.now() - Date.parse(iso)) / 86400000); return d <= 0 ? 'today' : d === 1 ? 'yesterday' : `${d} days ago`; };
-const leadOf = (o) => (o.rush ? rushPill(o) : o.lead && o.lead.label === 'Ordered in' ? '<span class="pill s-hold">Order material</span>' : '');
+const leadOf = (o) => exemptPill(o) + (o.rush ? rushPill(o) : o.lead && o.lead.label === 'Ordered in' ? '<span class="pill s-hold">Order material</span>' : '');
 // A rush order (Matt, 2026-12-27): red until its parts are cut. dueFirst: open rush orders before the rest, soonest first.
 const rushOpen = (o) => !!o.rush && ['new', 'hold'].includes(o.status);
 // The date was missed: the first time the shop said it was cut or ready, or today while it still waits. Not while it's on hold for the
@@ -223,7 +224,7 @@ function opsSummary(it) {
 const packNote = (b) => (b.over ? '<div class="muted">Pack it to this size or smaller: the price depends on it. If it comes out bigger or heavier, check the label price below before buying. Over 108″ long, 165″ length plus girth, or 150 lb, UPS charges about $1,900 more.</div>'
   : b.cut ? '<div class="muted">Cut a cardboard sheet to fit. Keep the outside to 48″ long, 30″ wide, 105″ length plus girth, and 50 lb, or UPS adds a handling fee.</div>' : '');
 
-async function orderPage(env, o, site, msg = '', labelHtml = '', mailHtml = '', deliveryHtml = '') {
+async function orderPage(env, o, site, msg = '', labelHtml = '', mailHtml = '', deliveryHtml = '', taxHtml = '') {
   const c = customer(o), job = isJob(o), tell = emailed(o);
   const locked = job ? await lockedLines(env, o) : [];
   const parts = await Promise.all(o.lines.map(async (l, i) => {
@@ -255,6 +256,7 @@ async function orderPage(env, o, site, msg = '', labelHtml = '', mailHtml = '', 
     ['Shipped', mail(`Your order ${o.number} has shipped`, `Hi ${first},\n\nYour parts are on the way by ${sent[0] ? sent[0].carrier : freight(o) ? 'freight' : 'UPS'}${manyBoxes(o) ? ` in ${manyBoxes(o).length} boxes` : ''}. Tracking: ${o.tracking || '(add tracking number)'}\n\nFollow it here: ${link}${sig}`)],
     ...(freight(o) ? [['Freight price', mail(`Freight for your order ${o.number}`, `Hi ${first},\n\nThank you for your order. Your parts are too big for UPS, so here is the price to send them by freight:\n\nPallet and packing: $__\nFreight to your address: $__\nTotal: $__\n\nYou can pay it here: (payment link)\n\nWe'll ship once it's paid. You can also pick up at the shop for free, or cancel for a full refund any time before we cut.${sig}`)]] : []),
     ['File needs fixing', mail(`A question about your drawing for ${o.number}`, `Hi ${first},\n\nWe checked your drawing before cutting and found something that needs fixing:\n\n(describe the problem)\n\nYou can reply with a fixed file, or we can redraw it for you for $__. If you'd rather not go ahead, we'll cancel the order and refund it in full.${sig}`)],
+    ...(o.exempt && o.exempt.status !== 'ok' ? [['Tax form needs fixing', mail(`Your tax exemption form for ${o.number}`, `Hi ${first},\n\n${fixWords(o)}${sig}`)]] : []),
     ['Material ordered', mail(`Your order ${o.number}: material on order`, `Hi ${first},\n\nWe've ordered the material for your parts. We'll cut them as soon as it arrives, usually within 2–3 weeks of your order, and email you when they're ready.${follow}${sig}`)],
   ];
   return shell(o.number, `${msg ? `<div class="card" style="background:#e3f5e8;border-color:#bfe3c9">${esc(msg)}</div>` : ''}
@@ -270,7 +272,7 @@ async function orderPage(env, o, site, msg = '', labelHtml = '', mailHtml = '', 
         <dt>Promised</dt><dd>${esc(o.lead ? o.lead.text : '')}</dd></dl></div>
       <div class="card"><h2 style="margin-top:0">Money</h2><dl class="kv"><dt>Parts</dt><dd class="mono">${money(o.subtotal)}${o.rush ? `, with ${money(o.rush.fee)} for rush` : ''}</dd>${o.discount ? `<dt>Discount${o.code ? `, ${esc(o.code.name)}` : ''}</dt><dd class="mono">-${money(o.discount)}</dd>` : ''}${rushMissed(o) ? `<dt>Rush date missed</dt><dd style="color:#8a2b1d"><b>Refund the rush charge: ${money(o.rush.fee)}, plus any sales tax on it.</b> It was due ${esc(rushDay(o.rush.by))}. If you were waiting on the customer, the date moved by that long.</dd>` : ''}<dt>Paid in total</dt><dd class="mono">${money(o.paid ? o.paid.amount : 0)}</dd>${o.paid && o.paid.payment_intent ? `<dt>Stripe</dt><dd><a href="https://dashboard.stripe.com/payments/${esc(o.paid.payment_intent)}">Payment and refunds</a></dd>` : ''}${o.terms ? `<dt>Terms</dt><dd>Agreed to the ${esc(termsDay(o.terms.version))} terms, ${esc(String(o.terms.agreed || '').slice(0, 16).replace('T', ' '))} UTC</dd>` : ''}</dl></div>
     </div>`}
-    ${deliveryHtml}${labelHtml}
+    ${taxHtml}${deliveryHtml}${labelHtml}
     <h2>Parts: ${totalParts(o)} in total</h2>${parts.join('')}
     <form id="f" method="post" class="card"><h2 style="margin-top:0">Update</h2><div class="grid">
       <label>Status<select name="status">${Object.entries(STATUS).map(([k, v]) => `<option value="${k}"${k === o.status ? ' selected' : ''}>${esc(statusOf(o, k) || v)}</option>`).join('')}</select></label>
@@ -1263,8 +1265,9 @@ export async function admin(request, env, url) {
     if (res instanceof Response) return res;
     if (res) return res.to ? redirect(res.to) : html(shell(res.title, res.html, 'requests'), res.status || 200);
   }
+  if (p.startsWith('/admin/cert/')) return openCert(env, p.slice('/admin/cert/'.length));
   if (p.startsWith('/admin/file/')) return adminFile(env, p.slice('/admin/file/'.length));
-  const m = p.match(/^\/admin\/order\/([a-f0-9-]{36})(\/label(?:\/print)?|\/mail)?$/);
+  const m = p.match(/^\/admin\/order\/([a-f0-9-]{36})(\/label(?:\/print)?|\/mail|\/exempt)?$/);
   if (m) {
     const o = await getOrder(env, m[1]);
     if (!o) return html(shell('Not found', '<div class="card">No order with that number.</div>'), 404);
@@ -1272,10 +1275,11 @@ export async function admin(request, env, url) {
     if (m[2] === '/label' && request.method === 'POST') { const was = o.status, msg = await labelPost(request, env, url, o), box = (msg.match(/^Box (\d+): /) || [])[1] || ''; await saveOrder(env, o); await mailOnStatus(env, o, was, site); return redirect(`/admin/order/${o.ref}?label=${box || 1}&msg=${encodeURIComponent(msg)}#label${box}`); }
     if (m[2] === '/mail' && request.method === 'POST') return redirect(`/admin/order/${o.ref}?msg=${encodeURIComponent((await mailPost(request, env, o, site)).slice(0, 290))}`);
     if (m[2] === '/label/print') { const pdf = await printPdf(o, url.searchParams.get('box')); return pdf instanceof Response ? pdf : redirect(`/admin/order/${o.ref}${pdf ? `?msg=${encodeURIComponent(pdf.error)}` : ''}#label`); }
+    if (m[2] === '/exempt' && request.method === 'POST' && !isJob(o)) { const said = await exemptPost(request, env, o); await saveOrder(env, o); return redirect(`/admin/order/${o.ref}?msg=${encodeURIComponent(said)}`); }
     if (m[2]) return html(shell('Not found', '<div class="card">Page not found.</div>'), 404);
     if (request.method === 'POST') { const was = o.status; const trouble = await saveOrderForm(request, env, o); await mailOnStatus(env, o, was, site); await refreshStock(env); return redirect(`/admin/order/${o.ref}?${trouble ? `msg=${encodeURIComponent(trouble)}` : 'saved=1'}`); }
     const msg = (url.searchParams.get('msg') || '').slice(0, 300), say = !isJob(o) && url.searchParams.has('label') ? { msg, box: parseInt(url.searchParams.get('label'), 10) - 1 } : null;   // about a label: said on its card, where the page opens
-    return html(await orderPage(env, o, site, url.searchParams.has('saved') ? 'Saved.' : say ? '' : msg, isJob(o) ? '' : labelCard(o, env, url, say), emailed(o) ? await mailCard(env, o) : '', await deliveryCard(env, o)));
+    return html(await orderPage(env, o, site, url.searchParams.has('saved') ? 'Saved.' : say ? '' : msg, isJob(o) ? '' : labelCard(o, env, url, say), emailed(o) ? await mailCard(env, o) : '', await deliveryCard(env, o), isJob(o) ? '' : exemptCard(o, await isOnFile(env, o))));
   }
   return html(shell('Not found', '<div class="card">Page not found.</div>'), 404);
 }

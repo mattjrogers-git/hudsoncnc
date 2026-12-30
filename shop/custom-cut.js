@@ -13,6 +13,7 @@ import { parseRequest } from './describe.js';
 import { READY } from './ready.js';
 import { TERMS } from './terms.js';
 import { CODE, isCode, codeOff } from './codes.js';
+import { REASONS, ON_FILE, SELLER, CERT } from './exempt.js';
 import * as seen from './priced.js';
 import { fitCheck, fitWords } from './fit-check.js';
 import { partView } from './part-view.js';
@@ -55,6 +56,11 @@ const CODE_KEY = 'hvcnc-code';
 let deal = null;
 try { deal = $('code-form') && JSON.parse(sessionStorage.getItem(CODE_KEY) || 'null'); } catch {}
 const setDeal = (d) => { deal = d; try { if (d) sessionStorage.setItem(CODE_KEY, JSON.stringify(d)); else sessionStorage.removeItem(CODE_KEY); } catch {} };
+// A tax-exempt order (exempt.js, worker/exempt.js), kept for this tab: { on, reason, email, name, file (its id), fileName }.
+const EX_KEY = 'hvcnc-exempt';
+let ex = {};
+try { ex = ($('ex-on') && JSON.parse(sessionStorage.getItem(EX_KEY) || 'null')) || {}; } catch {}
+const setEx = (d) => { ex = { ...ex, ...d }; try { sessionStorage.setItem(EX_KEY, JSON.stringify(ex)); } catch {} };
 const dealOff = (c) => (deal && c.lines.length ? codeOff(c) : 0);
 let shipQ = { key: '', status: 'idle', way: null, error: '' };
 // Where this visitor came from (site.js), sent with an order or an emailed quote.
@@ -693,7 +699,7 @@ function renderCart() {
   const low = minimumNote(c);
   $('s-min-lab').textContent = low ? low.label : '';
   $('s-way-lab').textContent = w.id === 'pickup' ? 'Pickup' : w.quoted ? 'Freight' : 'Shipping';
-  $('s-tot-lab').textContent = w.quoted ? 'Total before tax and freight' : 'Total before tax';
+  $('s-tot-lab').textContent = ex.on ? (w.quoted ? 'Total before freight, tax exempt' : 'Total, tax exempt') : w.quoted ? 'Total before tax and freight' : 'Total before tax';
   $('s-way').textContent = w.quoted ? 'Priced later' : w.pending ? (zipOk ? '…' : 'Enter ZIP') : w.amount ? money(w.amount) : 'Free';
   const off = dealOff(c);
   if ($('s-code-row')) { $('s-code-row').hidden = !off; $('s-code-lab').textContent = `${Math.round(CODE.pct * 100)}% off, ${CODE.name}`; $('s-code').textContent = `-${money(off)}`; }
@@ -900,11 +906,13 @@ $('checkout').addEventListener('click', async () => {
   const btn = $('checkout');
   // Nobody pays without agreeing to the terms; the server checks it again.
   if (!$('agree').checked) { $('agree-err').textContent = 'Please tick this box to agree to the terms before you check out.'; $('agree').focus(); return; }
+  const exBad = exemptProblem();
+  if (exBad) { $('ex-err').textContent = exBad[1]; $(exBad[0]).focus(); return; }
   step('checkout opened'); seen.checkout();
   btn.disabled = true; btn.firstChild.textContent = 'Opening checkout… ';
   $('c-err').textContent = '';
   try {
-    const res = await fetch('api/checkout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items: cart.map(({ preview, ...x }) => x), delivery: wayUsed, zip, ...(c.rushFee ? { rush: c.rush.by } : {}), ...(deal ? { code: deal.code, codeEmail: deal.email } : {}), visits: seen.visits(), source: cameFrom(), terms: TERMS.version }) });
+    const res = await fetch('api/checkout', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ items: cart.map(({ preview, ...x }) => x), delivery: wayUsed, zip, ...(c.rushFee ? { rush: c.rush.by } : {}), ...(deal ? { code: deal.code, codeEmail: deal.email } : {}), ...(ex.on ? { exempt: { reason: ex.reason, email: ex.email, name: ex.name, file: ex.file } } : {}), visits: seen.visits(), source: cameFrom(), terms: TERMS.version }) });
     const out = await res.json().catch(() => ({}));
     if (res.ok && out.url) {
       // What the order comes to before shipping and tax, for ads.js on the page after paying.
@@ -914,7 +922,8 @@ $('checkout').addEventListener('click', async () => {
     // The last rush spot went, or stock ran out, while the page was open: load both again, and show the standard price.
     if (out.rush && out.rush !== 'moved') { await fetchSettings(); renderCart(); }
     if (out.code === 'no') { setDeal(null); showDeal(); renderCart(); }
-    if (res.status === 400 && out.error) $('c-err').textContent = out.error;
+    if (out.exempt === 'no') { $('ex-err').textContent = out.error; $('ex-box').scrollIntoView({ block: 'center', behavior: reduce ? 'auto' : 'smooth' }); }
+    else if (res.status === 400 && out.error) $('c-err').textContent = out.error;
     else showFallback(c);
   } catch { showFallback(c); }
   btn.disabled = false; btn.firstChild.textContent = 'Check out securely ';
@@ -947,6 +956,56 @@ if ($('code-form')) {
     } catch { err.textContent = 'We couldn’t reach the server. Check your connection and try again.'; }
     btn.disabled = false;
   });
+}
+
+// ---------- tax exempt (exempt.js, worker/exempt.js) ----------
+let exBusy = false;
+// What's missing before checkout: [the field, what to say], or null.
+function exemptProblem() {
+  if (!ex.on) return null;
+  if (!ex.reason) return ['ex-why', 'Pick the reason your order is tax exempt.'];
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ex.email || '')) return ['ex-email', 'Enter your email address.'];
+  if (ex.reason === ON_FILE) return null;
+  if (!(ex.name || '').trim()) return ['ex-name', 'Enter the name on your form.'];
+  if (exBusy) return ['ex-file', 'Your form is still uploading. Try again in a moment.'];
+  return ex.file ? null : ['ex-file', 'Add your completed form.'];
+}
+function showEx() {
+  const r = REASONS[ex.reason], onFile = ex.reason === ON_FILE;
+  $('ex-on').checked = !!ex.on; $('ex-body').hidden = !ex.on;
+  $('ex-why').value = ex.reason || ''; $('ex-email').value = ex.email || ''; $('ex-name').value = ex.name || '';
+  $('ex-new').hidden = onFile || !r;
+  $('ex-form').innerHTML = onFile ? 'Use the email from the order you sent it with.' : r ? `You need ${esc(r.form)}.${r.url ? ` <a href="${r.url}" target="_blank" rel="noopener">Get the blank form</a>` : ''}${r.help ? ` ${esc(r.help)}` : ''}` : 'We need a New York form for orders picked up or shipped in New York. Other states’ forms don’t count here.';
+  $('ex-seller').textContent = r && ex.reason !== 'government' ? `Sign and date it, and put this as the seller: ${SELLER}.` : '';
+  $('ex-pick').classList.toggle('has', !!ex.file);
+  $('ex-file-lab').textContent = exBusy ? 'Uploading…' : ex.file ? `${ex.fileName} (tap to change)` : 'Add your completed form (PDF or photo)';
+  $('ex-ok').textContent = ex.on && !exBusy && !exemptProblem() ? `No sales tax will be charged.${onFile ? '' : ' We check your form before cutting and email you if it needs a fix.'}` : '';
+}
+if ($('ex-on')) {
+  $('ex-why').insertAdjacentHTML('beforeend', `${Object.entries(REASONS).map(([k, r]) => `<option value="${k}">${esc(r.label)}</option>`).join('')}<option value="${ON_FILE}">You already have my certificate on file</option>`);
+  $('ex-file').accept = CERT.accept;
+  const changed = (d) => { $('ex-err').textContent = ''; setEx(d); showEx(); };
+  $('ex-on').addEventListener('change', (e) => { changed({ on: e.target.checked, email: ex.email || (deal ? deal.email : '') }); renderCart(); });
+  $('ex-why').addEventListener('change', (e) => changed({ reason: e.target.value }));
+  $('ex-email').addEventListener('input', (e) => { const v = e.target.value; setEx({ email: v.trim() }); $('ex-err').textContent = ''; });
+  $('ex-name').addEventListener('input', (e) => { setEx({ name: e.target.value }); $('ex-err').textContent = ''; });
+  for (const id of ['ex-email', 'ex-name']) $(id).addEventListener('change', showEx);
+  $('ex-file').addEventListener('change', async (e) => {
+    const f = e.target.files[0]; e.target.value = '';
+    if (!f || exBusy) return;
+    let bad = f.size > CERT.max ? 'Files up to 10 MB, please.' : '';
+    if (!bad) {
+      exBusy = true; changed({});
+      try {
+        const res = await fetch('api/exempt/upload', { method: 'POST', headers: { 'x-file-name': encodeURIComponent(f.name), 'content-type': 'application/octet-stream' }, body: f });
+        const out = await res.json().catch(() => ({}));
+        if (res.ok && out.id) setEx({ file: out.id, fileName: out.name }); else bad = (res.status < 500 && out.error) || 'We couldn’t upload your form. Try again in a minute, or call 845-384-2994.';
+      } catch { bad = 'We couldn’t reach the server. Check your connection and try again.'; }
+      exBusy = false;
+    }
+    changed({}); $('ex-err').textContent = bad;
+  });
+  showEx();
 }
 
 $('agree').addEventListener('change', () => { $('agree-err').textContent = ''; });
