@@ -87,6 +87,10 @@ Labels (`worker/labels.js`): each shipping order's page has a **Shipping label**
 
 Matt, 2026-12-30. In the cart, **My order is tax exempt in New York** asks for a reason, an email, the name on the form, and the completed form (PDF or photo, up to 10 MB). Checkout makes a Stripe customer marked `tax_exempt: exempt` and opens the payment page for them, so Stripe Tax charges nothing and reports the sale as exempt. The order email starts with TAX EXEMPT and has the form attached, and the order shows **Check tax form** until it's answered on the order page: **Looks good**, **keep it on file** (blanket certificates: that email can then pick "You already have my certificate on file"), or **Not right**, which shows the tax to bill and adds a ready-written email. A form that comes after paying can be added on the order page too; refund the tax in Stripe. New York wants a good form within 90 days of the sale, kept at least 3 years.
 
+## Tax on pickups
+
+Matt, 2026-12-30. New York taxes a sale where the customer gets the goods, so pickups are taxed at 30 Crispell Lane, wherever the buyer lives. Checkout makes a Stripe customer with the shop as its shipping address (`worker/stripe-customer.js`), which is what Stripe Tax goes by when no address is asked for. Shipped and freight orders are taxed by the address given at checkout. If Stripe can't make the customer, the order still goes through and is taxed by the billing address, as before.
+
 ## Running orders: /admin
 
 Sign in at `https://hudsoncnc.com/admin` with `ADMIN_PASSWORD`.

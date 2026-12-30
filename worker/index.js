@@ -42,7 +42,8 @@ import { TERMS, termsDay } from '../shop/terms.js';
 import { countRush } from './rush.js';
 import { CODE, codeOff } from '../shop/codes.js';
 import { codeProblem, countCustomer, cleanEmail } from './codes.js';
-import { certUpload, readExempt, exemptCustomer, exemptMail } from './exempt.js';
+import { certUpload, readExempt, exemptMail } from './exempt.js';
+import { stripeCustomer } from './stripe-customer.js';
 
 const MAX_UPLOAD = 5 * 1024 * 1024;
 const json = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' } });
@@ -357,19 +358,20 @@ async function checkout(request, env, url) {
     const coupon = await made.json();
     if (!made.ok) { console.log('stripe coupon error', made.status, coupon && coupon.error && coupon.error.message); return json({ error: 'We couldn’t apply your code just now. Try again in a minute, or call 845-384-2994.' }, 400); }
     f.append('discounts[0][coupon]', coupon.id);
-    if (!exempt) f.append('customer_email', code.email);
     f.append('metadata[code]', code.name);
   }
 
-  // Tax exempt: Stripe Tax charges none to a customer marked exempt. Their email is fixed on the payment page, like a code's.
-  if (exempt) {
-    const id = await exemptCustomer(env.STRIPE_API || 'https://api.stripe.com', stripeKey(env, url), exempt);
-    if (!id) return json({ error: 'We couldn’t set up your tax-exempt order just now. Try again in a minute, or call 845-384-2994.', exempt: 'later' }, 400);
-    f.append('customer', id);
-    f.append('customer_update[address]', 'auto');
-    if (way.id !== 'pickup') f.append('customer_update[shipping]', 'auto');
-    f.append('metadata[tax_exempt]', exempt.reason);
-  }
+  // Pickups are taxed at the shop, and exempt orders not at all: both through the customer Stripe opens the page for
+  // (worker/stripe-customer.js). An email given here is fixed on the payment page.
+  const pickup = way.id === 'pickup';
+  const cus = exempt || (tax && pickup) ? await stripeCustomer(env.STRIPE_API || 'https://api.stripe.com', stripeKey(env, url), { exempt, email: code ? code.email : '', pickup }) : null;
+  if (exempt && !cus) return json({ error: 'We couldn’t set up your tax-exempt order just now. Try again in a minute, or call 845-384-2994.', exempt: 'later' }, 400);
+  if (cus) {
+    f.append('customer', cus);
+    if (!exempt) f.append('customer_update[name]', 'auto');
+    if (!pickup) { f.append('customer_update[address]', 'auto'); f.append('customer_update[shipping]', 'auto'); }
+  } else if (code) f.append('customer_email', code.email);
+  if (exempt) f.append('metadata[tax_exempt]', exempt.reason);
 
   const res = await fetch(`${env.STRIPE_API || 'https://api.stripe.com'}/v1/checkout/sessions`, {
     method: 'POST',

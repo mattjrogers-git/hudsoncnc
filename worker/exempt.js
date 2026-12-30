@@ -65,15 +65,6 @@ export async function readExempt(env, given) {
   if (!file) return { error: 'Add your exemption form again: we don’t have the file.' };
   return { exempt: { reason, name, email, file: g.file, fileName: (file.customMetadata && file.customMetadata.name) || 'certificate', at: new Date().toISOString(), status: 'check' } };
 }
-// The Stripe customer for this order, marked tax exempt. Pressing Check out again reuses it (the idempotency key). null: Stripe said no.
-export async function exemptCustomer(api, key, x) {
-  const body = new URLSearchParams({ name: x.name, email: x.email, tax_exempt: 'exempt', description: `Tax exempt: ${REASONS[x.reason].label}`, 'metadata[certificate]': x.file }).toString();
-  const res = await fetch(`${api}/v1/customers`, { method: 'POST', headers: { authorization: `Bearer ${key}`, 'content-type': 'application/x-www-form-urlencoded', 'idempotency-key': `exempt-${await emailHash(body)}` }, body });
-  const out = await res.json().catch(() => null);
-  if (!res.ok || !out || !out.id) { console.log('stripe customer error', res.status, out && out.error && out.error.message); return null; }
-  return out.id;
-}
-
 // ---------- the shop's side ----------
 export const needsLook = (o) => !!(o.exempt && o.exempt.status === 'check' && !['cancelled'].includes(o.status));
 export const exemptPill = (o) => (needsLook(o) ? '<span class="pill s-hold">Check tax form</span>' : '');

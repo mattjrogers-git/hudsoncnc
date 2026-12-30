@@ -48,7 +48,7 @@ await order(); check(!last('/v1/checkout/sessions').customer && !last('/v1/custo
 customerDown = true; r = await order({ exempt: good }); check(r.status === 400 && /couldn’t set up/.test(r.json.error), 'Stripe down: says so, never charges tax quietly', r); customerDown = false;
 
 const one = await buy(good), cu = last('/v1/customers');
-check(cu.tax_exempt === 'exempt' && cu.email === 'pat@example.com' && one.s.customer === 'cus_1' && !one.s.customer_email && one.s['customer_update[address]'] === 'auto' && !one.s['customer_update[shipping]'], 'Stripe gets an exempt customer', [cu, one.s]);
+check(cu.tax_exempt === 'exempt' && cu.email === 'pat@example.com' && one.s.customer === 'cus_1' && !one.s.customer_email && cu['shipping[address][postal_code]'] === '12561' && !one.s['customer_update[address]'] && !one.s['customer_update[shipping]'], 'Stripe gets an exempt customer', [cu, one.s]);
 let o = paid(one.ref); check(o.exempt.status === 'check' && o.exempt.file === file && o.tax === 0, 'kept with the order, to check', o.exempt);
 check(/^TAX EXEMPT: Pat’s Shop/.test(lastMail()) && shop.at(-1).includes('TAX-my st-120.pdf'), 'the shop’s email leads with it and has the form', lastMail().slice(0, 200));
 let h = await page(one.ref); check(h.includes('Look this over before you cut') && h.includes(`/admin/cert/${file}`) && h.includes('Tax form needs fixing'), 'the order page asks for a look');
@@ -65,6 +65,16 @@ check((await page(late)).includes('$7.41'), 'a taxed order says what to refund w
 await act(late, { do: 'file', reason: 'farm', cert: [new Blob([PDF]), 'st125.pdf'] }); o = paid(late); check(o.exempt.reason === 'farm' && o.exempt.email === 'sam@example.com' && (await page(late)).includes('Refund it in Stripe'), 'and it can be added', o.exempt);
 r = await order({ exempt: { ...good, email: 'other@example.com' }, code: 'THANKS10', codeEmail: 'pat@example.com' }); check(r.status === 400 && /same email/.test(r.json.error), 'a code needs the same email', r);
 r = await order({ exempt: good, code: 'THANKS10', codeEmail: 'pat@example.com' }); let s = last('/v1/checkout/sessions'); check(r.json.url && s.customer && !s.customer_email && s['discounts[0][coupon]'], 'a code and an exemption work together', r);
+
+// Pickups are taxed at the shop (worker/stripe-customer.js). Needs Stripe Tax on, as it is on the live site.
+env.STRIPE_AUTOMATIC_TAX = 'true';
+const made = () => stripe.filter((x) => x.path === '/v1/customers').length;
+let was = made(); r = await order(); s = last('/v1/checkout/sessions'); let c = last('/v1/customers');
+check(r.json.url && made() === was + 1 && s.customer === 'cus_1' && s['automatic_tax[enabled]'] === 'true' && c['shipping[address][line1]'] === '30 Crispell Lane' && c['shipping[address][state]'] === 'NY' && !c.tax_exempt && !c.email, 'a pickup is taxed at the shop', [c, s]);
+r = await order({ code: 'THANKS10', codeEmail: 'pat@example.com' }); s = last('/v1/checkout/sessions'); check(r.json.url && last('/v1/customers').email === 'pat@example.com' && s.customer && !s.customer_email, 'with a code, its email goes on the customer', s);
+was = made(); r = await order({ delivery: 'ups', zip: '07030' }); s = last('/v1/checkout/sessions'); check(r.json.url && made() === was && !s.customer && s['shipping_address_collection[allowed_countries][0]'] === 'US', 'a shipped order is still taxed by its address', [r, s]);
+r = await order({ delivery: 'ups', zip: '07030', exempt: good }); s = last('/v1/checkout/sessions'); check(r.json.url && !last('/v1/customers')['shipping[name]'] && s['customer_update[shipping]'] === 'auto' && s['customer_update[address]'] === 'auto', 'a shipped exempt order uses the address given at checkout', [r, s]);
+customerDown = true; r = await order({ code: 'THANKS10', codeEmail: 'pat@example.com' }); s = last('/v1/checkout/sessions'); check(r.json.url && !s.customer && s.customer_email === 'pat@example.com', 'Stripe won’t make the customer: the order still goes through', r); customerDown = false;
 
 // Forms nobody ordered with go; the ones in use stay.
 const orphan = (await send(PDF)).json.id; await act(late, { do: 'keep' });
