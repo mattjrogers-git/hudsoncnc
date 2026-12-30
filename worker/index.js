@@ -367,6 +367,8 @@ async function checkout(request, env, url) {
   const cus = exempt || (tax && pickup) ? await stripeCustomer(env.STRIPE_API || 'https://api.stripe.com', stripeKey(env, url), { exempt, email: code ? code.email : '', pickup }) : null;
   if (cus && cus.id) {
     f.append('customer', cus.id);
+    // Stripe offers bank transfer (wiring the money later) once there's a customer. Leave it out, as on every other order.
+    f.append(`excluded_payment_method_types[${cart.rushFee ? 1 : 0}]`, 'customer_balance');
     if (!exempt) f.append('customer_update[name]', 'auto');
     if (!pickup) { f.append('customer_update[address]', 'auto'); f.append('customer_update[shipping]', 'auto'); }
   } else {
