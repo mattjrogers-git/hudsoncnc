@@ -45,7 +45,7 @@ for (const [what, x] of [['no email', { ...good, email: '' }], ['no reason', { .
   r = await order({ exempt: x }); check(r.status === 400 && r.json.exempt === 'no' && !stripe.length, `refused: ${what}`, r);
 }
 await order(); check(!last('/v1/checkout/sessions').customer && !last('/v1/customers'), 'an ordinary order makes no Stripe customer');
-customerDown = true; r = await order({ exempt: good }); check(r.status === 400 && /couldn’t set up/.test(r.json.error), 'Stripe down: says so, never charges tax quietly', r); customerDown = false;
+env.STRIPE_AUTOMATIC_TAX = 'true'; customerDown = true; r = await order({ exempt: good }); { const x = last('/v1/checkout/sessions'); check(r.json.url && !x['automatic_tax[enabled]'] && !x.customer && x.customer_email === 'pat@example.com' && /500 down/.test(x['metadata[customer_error]']), 'Stripe won’t make the customer: still no tax charged', [r, x]); } customerDown = false; delete env.STRIPE_AUTOMATIC_TAX;
 
 const one = await buy(good), cu = last('/v1/customers');
 check(cu.tax_exempt === 'exempt' && cu.email === 'pat@example.com' && one.s.customer === 'cus_1' && !one.s.customer_email && cu['shipping[address][postal_code]'] === '12561' && !one.s['customer_update[address]'] && !one.s['customer_update[shipping]'], 'Stripe gets an exempt customer', [cu, one.s]);

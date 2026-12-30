@@ -89,7 +89,7 @@ Matt, 2026-12-30. In the cart, **My order is tax exempt in New York** asks for a
 
 ## Tax on pickups
 
-Matt, 2026-12-30. New York taxes a sale where the customer gets the goods, so pickups are taxed at 30 Crispell Lane, wherever the buyer lives. Checkout makes a Stripe customer with the shop as its shipping address (`worker/stripe-customer.js`), which is what Stripe Tax goes by when no address is asked for. Shipped and freight orders are taxed by the address given at checkout. If Stripe can't make the customer, the order still goes through and is taxed by the billing address, as before.
+Matt, 2026-12-30. New York taxes a sale where the customer gets the goods, so pickups are taxed at 30 Crispell Lane, wherever the buyer lives. Checkout makes a Stripe customer with the shop as its shipping address (`worker/stripe-customer.js`), which is what Stripe Tax goes by when no address is asked for. Shipped and freight orders are taxed by the address given at checkout. If Stripe can't make the customer, the order still goes through and is taxed by the billing address, as before; an exempt order gets no tax but isn't in Stripe's tax report. The reason is on the checkout session in Stripe (`metadata.customer_error`). A restricted `STRIPE_LIVE_SECRET_KEY` needs **Customers: Write**.
 
 ## Running orders: /admin
 

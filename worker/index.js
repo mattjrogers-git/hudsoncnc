@@ -365,12 +365,17 @@ async function checkout(request, env, url) {
   // (worker/stripe-customer.js). An email given here is fixed on the payment page.
   const pickup = way.id === 'pickup';
   const cus = exempt || (tax && pickup) ? await stripeCustomer(env.STRIPE_API || 'https://api.stripe.com', stripeKey(env, url), { exempt, email: code ? code.email : '', pickup }) : null;
-  if (exempt && !cus) return json({ error: 'We couldn’t set up your tax-exempt order just now. Try again in a minute, or call 845-384-2994.', exempt: 'later' }, 400);
-  if (cus) {
-    f.append('customer', cus);
+  if (cus && cus.id) {
+    f.append('customer', cus.id);
     if (!exempt) f.append('customer_update[name]', 'auto');
     if (!pickup) { f.append('customer_update[address]', 'auto'); f.append('customer_update[shipping]', 'auto'); }
-  } else if (code) f.append('customer_email', code.email);
+  } else {
+    // Without the customer, an exempt order still pays no tax: Stripe Tax is left off, so it isn't in Stripe's tax report. A pickup
+    // is taxed by the billing address. Stripe's reason is kept on the payment page's metadata.
+    if (exempt) f.delete('automatic_tax[enabled]');
+    if (exempt || code) f.append('customer_email', (exempt || code).email);
+    if (cus) f.append('metadata[customer_error]', cus.error);
+  }
   if (exempt) f.append('metadata[tax_exempt]', exempt.reason);
 
   const res = await fetch(`${env.STRIPE_API || 'https://api.stripe.com'}/v1/checkout/sessions`, {
