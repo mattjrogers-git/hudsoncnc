@@ -140,12 +140,13 @@ function rushOffer(lines, lead, subtotal, now) {
 export const ROUTER_BITS = [[0.18, 0.125], [0.335, 6 / 25.4], [1, 8 / 25.4]];
 // Bits Matt keeps for holes (2026-12-06): 1/8″, 6 mm, and 12 mm downcut in wood; 1/8″, 6 mm, and 8 mm in plastic.
 // The standard inside corner a bit leaves: half its width (1/16″, 3 mm, 4 mm).
-export function fmtRadius(b) { const n = fmtBit(b); return n.endsWith('mm') ? `${Math.round(b * 25.4 * 5) / 10}\u00a0mm` : fmtFrac(b / 2); }
+export function fmtRadius(b) { const n = fmtBit(b); return n.endsWith('mm') ? `${Math.round(b * 25.4 * 50) / 100}\u00a0mm` : fmtFrac(b / 2); }
 export const HOLE_BITS = { wood: [0.125, 6 / 25.4, 12 / 25.4], plastic: [0.125, 6 / 25.4, 8 / 25.4] };
 // A bit's name: metric bits in mm (6 mm), inch bits as fractions (1/8″).
 export function fmtBit(b) {
   const mm = b * 25.4;
-  return Math.abs(mm - Math.round(mm)) < 0.02 && Math.abs(b * 64 - Math.round(b * 64)) > 0.01 ? `${Math.round(mm)}\u00a0mm` : fmtFrac(b);
+  const half = Math.round(mm * 2) / 2;   // 1.5 mm too
+  return Math.abs(mm - half) < 0.02 && Math.abs(b * 64 - Math.round(b * 64)) > 0.01 ? `${half}\u00a0mm` : fmtFrac(b);
 }
 // The laser bed (Matt, 2026-12-14): 1000 × 800 mm, X across and Y front to back, 0,0 at the front left (as in LightBurn).
 // The weekly batch nests laser parts on sheets cut down to that size or smaller, 5 mm in from the edges (the LightBurn
@@ -169,7 +170,8 @@ const WIDE = [60, 60];
 // Each material: router feed (inches per minute) and passes ([up to this thickness, number of passes]).
 // Matt's numbers (2026-12-05): wood and PVC at 400 ipm, acrylic at 150; wood 2 passes up to 1/2″ and
 // 3 passes for 3/4″ and 1″; PVC always 1 pass. Acrylic uses the same passes as wood. Each thickness: label, cost ($ per sq ft we pay), maxW x maxL (largest part,
-// inches), lbPerSqFt (for shipping and handling), laser: true where the laser can cut it, and laserOnly: true where only the laser does.
+// inches), lbPerSqFt (for shipping and handling), laser: true where the laser can cut it, laserOnly: true where only the laser does (none now),
+// and fine: a bit smaller than the 1/8″ one that this sheet can be finished with (holes and corners too tight for 1/8″).
 // Price is worked out as a router job on either machine. The one difference: a laser job pays for material at laserCost
 // where a thickness has one (Baltic birch 1/8″ and 1/4″, priced from 5x5 sheets).
 export const MATERIALS = {
@@ -218,11 +220,13 @@ export const MATERIALS = {
     thicknesses: {
       // True metric sizes. LeNoble quote 323806 (Sasha, 2026-12-15), BB/BB grade, plus 15% (Matt). The router cuts from 4x8
       // sheets: 1/4″ $51.52, 1/2″ $90.16, 3/4″ $121.44. Laser jobs are priced from 5x5 sheets only (Matt 2026-12-15): 1/4″
-      // $31.63 (laserCost, laserSheet). 1/8″ is laser only (Matt 2026-12-15), from 5x5 at $18.98 a sheet.
+      // $31.63 (laserCost, laserSheet). 3 mm comes in 5x5 only, at $18.98 a sheet, for both machines. It was laser only until
+      // Matt turned it on for the router (2026-12-29): a 1/8″ compression bit, and a 1.5 mm one (fine) for tight corners.
+      // Named 3 mm, its nominal size (Matt 2026-12-29).
       // Cost is the sheet price over 25 or 32 sq ft. 9 mm is still an estimate; 24 mm: $215 a sheet from Atlantic.
       // 6 mm: priced the same as 1/4″, router and laser (Matt 2026-12-15).
       // measured: what the sheets on hand measure, in mm (Matt 2026-12-22). A number typed on /admin/prices replaces it.
-      '0.118': { pf: 1.15, label: '3\u00a0mm (1/8″)', measured: 2.9 / 25.4, cost: 0.7592, maxW: 59.5, maxL: 59.5, lbPerSqFt: 0.4, laser: true, laserOnly: true, sheet: [60, 60] },
+      '0.118': { pf: 1.15, label: '3\u00a0mm', measured: 2.9 / 25.4, cost: 0.7592, maxW: 59.5, maxL: 59.5, lbPerSqFt: 0.4, laser: true, sheet: [60, 60], fine: 1.5 / 25.4 },
       '0.236': { pf: 1.25, label: '6\u00a0mm', cost: 1.61, maxW: 47.5, maxL: 95.5, lbPerSqFt: 0.8, laser: true, laserCost: 1.2652, laserSheet: [60, 60], wide: WIDE },
       '0.25':  { pf: 1.25, label: '6.35\u00a0mm (1/4″)', cost: 1.61, maxW: 47.5, maxL: 95.5, lbPerSqFt: 0.85, laser: true, laserCost: 1.2652, laserSheet: [60, 60], wide: WIDE },
       '0.354': { pf: 1.25, label: '9\u00a0mm (3/8″)', measured: 9 / 25.4, cost: 2.6, maxW: 47.5, maxL: 95.5, lbPerSqFt: 1.2, wide: WIDE },
@@ -640,7 +644,7 @@ export function normalize(raw, opts) {
   if (!(qty >= 1)) qty = 1;
   if (qty > SHOP.maxQty) errors.push(`For more than ${SHOP.maxQty} pieces, ask for a quote.`);
   const note = typeof r.note === 'string' ? r.note.replace(/\s+/g, ' ').slice(0, 200) : '';
-  const process = th.laserOnly || (r.process === 'laser' && th.laser) ? 'laser' : 'router';   // laserOnly: 1/8″ birch
+  const process = th.laserOnly || (r.process === 'laser' && th.laser) ? 'laser' : 'router';
   const tight = process === 'router' && (r.tight === true || r.tight === 'true');
   const base = { kind, material: r.material, thickness: r.thickness, process, color, edge, qty, note, ...(tight ? { tight } : {}) };
   if (mat.sign) {
@@ -792,12 +796,14 @@ export function pocketBit(plan, g) {
   return fits.length ? Math.max(...fits) : ROUTER_BITS[0][1];
 }
 
+// The tightest inside corner the router leaves in a sheet: 1/16″ radius, or less where it can be finished with a smaller bit (th.fine).
+export const minCorner = (th) => (th && th.fine ? th.fine / 2 : ROUTER.minRadius);
 // The router bit for a thickness, how many passes it takes, and whether a second, smaller bit is needed.
 export function routerPlan(it) {
-  const mat = MATERIALS[it.material], t = parseFloat(it.thickness);
+  const mat = MATERIALS[it.material], t = parseFloat(it.thickness), th = mat.thicknesses[it.thickness], tightest = minCorner(th);
   const bit = (ROUTER_BITS.find(([upTo]) => t <= upTo) || ROUTER_BITS[ROUTER_BITS.length - 1])[1];
   const passes = passesFor(mat, t);
-  const small = ROUTER_BITS[0][1];
+  const small = (th && th.fine) || ROUTER_BITS[0][1];
   // A second, smaller bit is needed for holes and slots narrower than the main bit, and, only when the customer asks
   // for them (it.tight), for inside corners tighter than the main bit's radius. Otherwise inside corners come out at
   // the standard radius, half the bit (Matt, 2026-12-06).
@@ -806,10 +812,10 @@ export function routerPlan(it) {
   let narrow = Infinity, corner = Infinity;
   if (it.kind === 'file') {
     (it.groups || []).forEach((g, i) => { const o = (it.ops || [])[i]; if (g.closed && o !== 'e' && !vDepth(o) && !bevelOf(o) && g.h > 0 && g.h < bit - 1e-6) narrow = Math.min(narrow, g.h); });
-    if (it.tight && it.insideRadius != null && it.insideRadius < bit / 2 - 1e-6) corner = 2 * Math.max(it.insideRadius, ROUTER.minRadius);
+    if (it.tight && it.insideRadius != null && it.insideRadius < bit / 2 - 1e-6) corner = 2 * Math.max(it.insideRadius, tightest);
   } else {
     if (HOLE_LAYOUTS[it.holes].count > 0 && parseFloat(it.holeSize) < bit) narrow = parseFloat(it.holeSize);
-    if (it.tight && it.shape === 'star') corner = 2 * ROUTER.minRadius;
+    if (it.tight && it.shape === 'star') corner = 2 * tightest;
   }
   const tight = narrow < Infinity || corner < Infinity;
   const pool = corner < Infinity || it.kind === 'file' ? ROUTER_BITS.map(([, b]) => b) : HOLE_BITS[mat.group === 'Wood' ? 'wood' : 'plastic'];

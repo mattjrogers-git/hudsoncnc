@@ -285,6 +285,8 @@ function thicknessOf(mk, m, v) {
   const byKey = list.find(([k]) => k === v.trim());
   if (byKey) return byKey[0];
   const want = plain(v);
+  // 3 mm birch is named by its mm size only, so its inch name is matched here.
+  if (mk === 'baltic-birch' && /^(1\/8|0?\.125)( ?("|in|inch))?$/.test(want) && list.some(([k]) => k === '0.118')) return '0.118';
   const none = () => fail(`${m.short} doesn't come in that thickness online. Choose one of: ${list.map(([k, t]) => `${k} (${t.label})`).join(', ')}.`);
   let hits = list.filter(([, t]) => plain(t.label) === want);
   if (!hits.length) {

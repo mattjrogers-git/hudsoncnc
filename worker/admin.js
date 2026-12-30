@@ -27,7 +27,7 @@
 //   /admin/file/<id>        an uploaded drawing, as the customer sent it
 //
 // Sign-in is one password (the ADMIN_PASSWORD secret), kept in a signed cookie for 30 days.
-import { actualThickness, MATERIALS, SHOP, LASER, ROUTER_BITS, describe, fmtFrac, fmtBit, vDepth, bevelOf, bevelClear, shown, stockSize, SHIPPING, rushDay, shopToday } from '../shop/pricing.js';
+import { actualThickness, minCorner, MATERIALS, SHOP, LASER, ROUTER_BITS, describe, fmtFrac, fmtBit, vDepth, bevelOf, bevelClear, shown, stockSize, SHIPPING, rushDay, shopToday } from '../shop/pricing.js';
 import { pricesPage, savePrices, addPage, saveAdd, removePage, saveRemove, saveRestore, renamePage, saveRename } from './prices.js';
 import { lastCleanup } from './cleanup.js';
 import { loadStock, saveStock, quarter } from './stock.js';
@@ -614,7 +614,7 @@ function batchNotes(it, lay, sh, only = 0) {
   if (layers.has('ENGRAVE')) n.push(sh.laser ? 'ENGRAVE: score on the line.' : 'ENGRAVE: engrave on the line, shallow.');
   const second = [...new Set(sheets.flatMap((s) => s.placed.filter((c) => c.part.second).map((c) => `${c.part.label} (${fmtBit(c.part.second).replace('″', '"')}${c.part.tight ? ', customer asked for tight corners' : ''})`)))];
   if (!sh.laser) n.push(`Inside corners: the ${fmtBit(sh.plan.bit).replace('″', '"')} bit's own radius unless listed below.`);
-  if (second.length) n.push(`Second, smaller bit for holes narrower than the main bit, or tight corners: ${second.join(', ')}. Tightest corner: 1.6 mm radius.`);
+  if (second.length) n.push(`Second, smaller bit for holes narrower than the main bit, or tight corners: ${second.join(', ')}. Tightest corner: ${sz(minCorner(th))} mm radius.`);
   const grain = [...new Set(sheets.flatMap((s) => s.placed.filter((c) => c.part.grain).map((c) => c.part.label)))];
   const across = sheets.map((s, i) => (s.grainX ? (only || i + 1) : 0)).filter(Boolean);
   if (grain.length) n.push(`Grain runs along ${across.length === sheets.length ? 'X' : `Y${across.length ? ` (along X on sheet ${across.join(', ')})` : ''}`}. Kept lengthwise with the grain (${!lay.shapes || mat.grain ? 'over 2:1' : 'over 305 mm long and 2.5:1'}): ${grain.join(', ')}.`);

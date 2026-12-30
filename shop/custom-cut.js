@@ -1,6 +1,6 @@
 // Custom Cut page: reads an uploaded drawing (or builds a simple shape), draws it to scale,
 // prices it live from pricing.js, and keeps the order in this browser until checkout.
-import { SHOP, RUSH, RUSH_PROMISE, rushDay, SHIPPING, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, LASER_BACK, laserPaused, startMachine, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, actualThickness, vDepth, bevelOf, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, sizeText, setupWords, minimumNote, maxPocket, fetchSettings, needsDrawing, needsSetup, routerPlan, pocketBit, maxBreak, activeSale, SIGN, blankDims, blankUsable, blankSqFt, blankFor, shown as offered, shownThicknesses, stockState, wideInStock, thicknessOut, STOCK } from './pricing.js';
+import { SHOP, RUSH, RUSH_PROMISE, rushDay, SHIPPING, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, LASER_BACK, laserPaused, startMachine, minCorner, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, actualThickness, vDepth, bevelOf, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, sizeText, setupWords, minimumNote, maxPocket, fetchSettings, needsDrawing, needsSetup, routerPlan, pocketBit, maxBreak, activeSale, SIGN, blankDims, blankUsable, blankSqFt, blankFor, shown as offered, shownThicknesses, stockState, wideInStock, thicknessOut, STOCK } from './pricing.js';
 // Reads "3/16", "1 1/2", "2", or "0.25" as inches.
 function inches(v) {
   const t = String(v || '').trim().replace(/["″]|in(ch(es)?)?$/i, '').trim();
@@ -276,7 +276,7 @@ const outlineOf = (it) => {
 function show3d(it, tags, fits) {
   const mat = MATERIALS[it.material], t = actualThickness(it.material, it.thickness), laser = it.process === 'laser', f = it.kind === 'file' ? state.file : null, plan = laser ? null : routerPlan(it);
   if (f && !f.serial) f.serial = ++serial;
-  const corner = laser ? 0 : it.tight ? Math.max(ROUTER.minRadius, Math.min(plan.bit / 2, it.insideRadius ?? plan.bit / 2)) : plan.bit / 2;
+  const corner = laser ? 0 : it.tight ? Math.max(minCorner(mat.thicknesses[it.thickness]), Math.min(plan.bit / 2, it.insideRadius ?? plan.bit / 2)) : plan.bit / 2;
   const bitFor = (g) => { const o = f && g >= 0 && f.ops[g], m = f && f.m.groups[g]; if (!m) return parseFloat(it.holeSize) < plan.bit ? plan.secondBit || plan.bit : plan.bit; return typeof o === 'number' ? pocketBit(plan, m) : Math.min(m.w, m.h) < plan.bit - 1e-6 ? plan.secondBit || plan.bit : plan.bit; };
   const part = f ? `f${f.serial}${f.units}` : `s${it.shape}`;
   view3d.set({
@@ -399,6 +399,7 @@ function update() {
   } else emptyBoard('Enter a size');
   $('plan').textContent = it.width > 0 ? planText(it, sp ? sp.list[0].p.plan : p.plan) : '';
   $('tight-fld').style.display = m.sign ? 'none' : '';
+  $('tight-r').textContent = fmtRadius(2 * minCorner(th));
   $('tight-fld').hidden = !(it.width > 0) || it.process === 'laser' || (it.kind !== 'file' && it.shape !== 'star');
   $('t-size').textContent = sp ? `${sp.pieces} parts` : it.kind !== 'file' && it.shape === 'circle' ? `⌀ ${fmtIn(it.width)}` : `${fmtIn(it.width)} × ${fmtIn(it.height)}`;
   $('t-cut').textContent = `${perimeter(it).toFixed(1)}″`;
@@ -461,7 +462,7 @@ function planText(it, plan) {
   let out = bits.join(', ') + '.';
   if (plan.tabs) out += ` Held with tabs (parts under ${SHOP.tabsUnder}″ × ${SHOP.tabsUnder}″), which we sand off.`;
   // Standard inside corners: the bit's radius, unless the customer asks for tighter ones.
-  out += it.tight ? ` Inside corners: as tight as ${frac(ROUTER.minRadius)} radius.`
+  out += it.tight ? ` Inside corners: as tight as ${fmtRadius(2 * minCorner(m.thicknesses[it.thickness]))} radius.`
     : ` Inside corners come out rounded to about ${fmtRadius(plan.bit)} radius, the bit's own curve.${it.kind === 'file' && it.insideRadius != null && it.insideRadius < plan.bit / 2 - 1e-6 ? ' Your drawing has tighter ones: tick the box below if they matter.' : ''}${m.thicknesses[it.thickness].laser ? ' The laser cuts them nearly sharp.' : ''}`;
   return out;
 }

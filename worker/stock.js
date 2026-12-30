@@ -16,6 +16,19 @@ const empty = () => ({ schema: SCHEMA, mode: 'order', counts: {}, avail: {}, log
 
 // 5' x 5' Baltic birch on hand when those counts started (Matt, 2026-12-26). Put in once; the Stock page keeps them from then on.
 const START = { tag: '5x5-2026-12-26', counts: { 'baltic-birch/0.709/5x5': 2, 'baltic-birch/0.945/5x5': 2 } };
+// A shelf count Matt gave in chat. Put in once, unless he has changed that count on the Stock page since; open orders still come out of it.
+const COUNTED = { tag: 'birch-3mm-2026-12-29', at: '2026-12-30T00:32:00.000Z', key: 'baltic-birch/0.118', n: 10 };
+export function addCounted(s) {
+  const { tag, at, key, n } = COUNTED;
+  if ((s.started || []).includes(tag)) return s;
+  const out = { ...s, started: [...(s.started || []), tag] }, from = key in s.counts ? s.counts[key] : null;
+  if (from === n || (s.log || []).some((l) => l.key === key && l.at > at)) return out;
+  const a = (s.avail || {})[key] || {}, reserved = a.reserved || 0;
+  out.counts = { ...s.counts, [key]: n };
+  out.avail = { ...s.avail, [key]: { ...a, free: quarter(n - reserved), reserved, offcuts: a.offcuts || [] } };
+  out.log = [{ at, key, from, to: n, why: 'counted by Matt' }, ...(s.log || [])];
+  return out;
+}
 export function addStart(s) {
   if ((s.started || []).includes(START.tag)) return s;
   const out = { ...s, started: [...(s.started || []), START.tag], counts: { ...s.counts }, avail: { ...s.avail }, log: [...(s.log || [])] };
@@ -30,7 +43,7 @@ export async function loadStock(env, fresh = false) {
   const o = await env.FILES.get(KEY);
   let s = null;
   try { s = o ? await o.json() : null; } catch { s = null; }
-  cache = addStart({ ...empty(), ...(s || {}) });
+  cache = addCounted(addStart({ ...empty(), ...(s || {}) }));
   cachedAt = Date.now();
   return cache;
 }

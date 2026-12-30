@@ -265,7 +265,7 @@ section('warnings and tampered orders');
 if (P.laserPaused()) {
   section('laser paused');
   await bad('price_simple_part', { ...plain, machine: 'laser' }, 'laser refused', /paused until February 1/);
-  await bad('price_simple_part', { ...plain, thickness: '0.118' }, 'laser-only thickness refused', /paused until February 1/);
+  await good('price_simple_part', { ...plain, thickness: '0.118' }, '3 mm birch on the router');
   const r = await http('/api/checkout', { headers: { 'content-type': 'application/json' }, body: JSON.stringify({ delivery: 'pickup', items: [{ ...th('acrylic-clear', '0.118'), shape: 'rect', width: 8, height: 8, qty: 4, process: 'laser' }] }) });
   check([400, 503].includes(r.status), 'checkout refuses a laser part', `${r.status} ${r.text}`);
 }
