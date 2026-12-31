@@ -6,7 +6,7 @@
 @font-face { font-family: "IBM Plex Mono"; font-style: normal; font-display: swap; font-weight: 400; src: url(fonts/ibm-plex-mono-latin-ext-400-normal.woff2) format("woff2"); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF; }
 @font-face { font-family: "IBM Plex Mono"; font-style: normal; font-display: swap; font-weight: 500; src: url(fonts/ibm-plex-mono-latin-ext-500-normal.woff2) format("woff2"); unicode-range: U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1D00-1DBF,U+1E00-1E9F,U+1EF2-1EFF,U+2020,U+20A0-20AB,U+20AD-20C4,U+2113,U+2C60-2C7F,U+A720-A7FF; }
 /* Direction C, "Bright precision": a gallery-white industrial site. One semi-expanded grotesk, hairline rules,
-   spec data in mono like a job ticket, router-bed blue as the single accent, and the shop's own end mill as the cursor. */
+   spec data in mono like a job ticket, router-bed blue as the single accent, and the shop's own end mill as the cursor over anything you can carve. */
 :root {
   --bg: #ffffff; --paper: #f4f5f3; --paper-2: #eceeeb; --rule: #e1e4e2; --rule-2: #cdd2cf;
   --ink: #0f1316; --ink-2: #545c63; --ink-3: #5f676e;
@@ -353,19 +353,18 @@ section.sec { padding-block: clamp(72px, 10vw, 140px); }
 @media (prefers-reduced-motion: reduce) { .js .rv.pre { transform: none; opacity: 1; } }
 
 /* ---------- end mill cursor ---------- */
-.em-on, .em-on a, .em-on button, .em-on summary, .em-on .sheet, .em-on .band { cursor: none; }
-.em-on input, .em-on textarea, .em-on select { cursor: auto; }
+/* shown only over a cutting area ([data-carve]); the cut is centered on the dot */
+:where(button:not(:disabled), summary) { cursor: pointer; }
+.milling { cursor: none; }
+.milling :where(a, button, summary, label) { cursor: pointer; }
 .em { position: fixed; left: 0; top: 0; z-index: 100; pointer-events: none; width: 0; height: 0; }
 .em .tool { position: absolute; left: -9px; bottom: 0; width: 18px; height: 54px; transform-origin: 50% 100%; transition: transform .25s var(--ease), opacity .2s; }
 .em .shank { position: absolute; left: 2px; right: 2px; top: 0; height: 24px; border-radius: 2px 2px 0 0; background: linear-gradient(90deg, #8d969d, #e6eaed 40%, #b8c0c6 60%, #737c83); }
 .em .flutes { position: absolute; left: 1px; right: 1px; top: 23px; bottom: 0; border-radius: 0 0 3px 3px; background: repeating-linear-gradient(155deg, #4c555c 0 3px, #d9dee2 3px 6px, #8c959c 6px 9px); background-size: 100% 18px; animation: spin .18s linear infinite; box-shadow: inset 2px 0 2px rgba(0,0,0,.25), inset -2px 0 2px rgba(255,255,255,.25); }
 .em .tool::after { content: ""; position: absolute; left: 50%; bottom: -3px; width: 20px; height: 6px; transform: translateX(-50%); border-radius: 50%; background: radial-gradient(rgba(0,0,0,.28), transparent 70%); }
 @keyframes spin { to { background-position: 0 18px; } }
-.em .ring { position: absolute; width: 44px; height: 44px; left: -22px; top: -22px; border-radius: 50%; border: 1.5px solid var(--accent); opacity: 0; transform: scale(.5); transition: opacity .25s, transform .3s var(--ease); }
-.em.link .ring { opacity: 1; transform: scale(1); }
-.em.link .tool { transform: translate(14px, -10px) rotate(28deg) scale(.82); }
-.em.carving .tool { transform: translateY(3px); }
-.em.text .tool { opacity: 0; }
+.em .ring { position: absolute; z-index: 1; left: 0; top: 0; width: var(--cut, 15px); height: var(--cut, 15px); min-width: 11px; min-height: 11px; transform: translate(-50%, -50%); border-radius: 50%; border: 1.5px solid var(--accent); box-shadow: 0 0 0 1px rgba(255,255,255,.8); }
+.em .ring::after { content: ""; position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; transform: translate(-50%, -50%); border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1px #fff; }
 .em.hide { display: none; }
 /* cursor per tool (set by the tool rack) */
 .em .tool { transition: transform .25s var(--ease), opacity .2s, width .3s var(--ease), left .3s var(--ease); }
@@ -504,8 +503,6 @@ section.sec { padding-block: clamp(72px, 10vw, 140px); }
 @media (hover: none) { .masonry span { opacity: 1; transform: none; } }
 .lb { border: 0; padding: 0; background: transparent; max-width: 100vw; max-height: 100vh; width: 100vw; height: 100vh; overflow: hidden; }
 .lb::backdrop { background: rgba(10,13,16,.9); }
-.em-on .lb, .em-on .lb * { cursor: auto; }
-.em-on .lb button { cursor: pointer; }
 .lb[open] { display: grid; place-items: center; }
 .lb figure { margin: 0; display: grid; gap: 14px; justify-items: center; padding: 64px 72px 32px; }
 .lb img { max-width: min(1400px, calc(100vw - 144px)); max-height: calc(100vh - 150px); width: auto; height: auto; border-radius: 12px; }
