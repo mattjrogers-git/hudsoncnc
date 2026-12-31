@@ -85,26 +85,32 @@
     });
   }
 
-  /* ---------- end mill cursor ---------- */
+  /* ---------- end mill cursor: only over a cutting area; everywhere else keeps the visitor's own cursor ---------- */
   var em = document.querySelector('.em');
-  var mx = -100, my = -100;
+  var mx = -100, my = -100, cutEl = null;
   var useMill = em && fine && !reduce;
-  if (useMill) {
-    root.classList.add('em-on'); em.classList.remove('hide');
+  // links, buttons, and fields inside a cutting area keep the normal cursor too
+  function overCut(t) {
+    var area = useMill && t && t.closest ? t.closest('[data-carve]') : null;
+    if (area && t.closest('a, button, summary, label, input, textarea, select, [contenteditable]')) area = null;
+    if (area === cutEl) return;
+    if (cutEl) cutEl.classList.remove('milling');
+    if (area) { area.classList.add('milling'); if (area.carver) em.style.setProperty('--cut', area.carver.toolWidth().toFixed(1) + 'px'); }
+    cutEl = area;
+    em.classList.toggle('hide', !area);
+  }
+  if (fine) {
     addEventListener('pointermove', function (e) {
-      if (e.pointerType !== 'mouse' && e.pointerType !== 'pen') return;
-      mx = e.clientX; my = e.clientY; tx = mx; ty = my;
-      var t = e.target;
-      var isText = t.closest && t.closest('input, textarea, select, [contenteditable]');
-      var isLink = t.closest && t.closest('a, button, summary, label');
-      em.classList.toggle('text', !!isText);
-      em.classList.toggle('link', !!isLink && !isText);
-      em.classList.toggle('carving', !!(t.closest && t.closest('[data-carve]')) && !isLink);
+      if (e.pointerType !== 'mouse' && e.pointerType !== 'pen') { overCut(null); return; }
+      mx = tx = e.clientX; my = ty = e.clientY;
+      overCut(e.target);
     }, { passive: true });
-    document.addEventListener('pointerleave', function () { mx = my = -100; });
+    // the page can scroll under a still mouse
+    addEventListener('scroll', function () { if (useMill && mx >= 0) overCut(document.elementFromPoint(mx, my)); }, { passive: true });
+    root.addEventListener('pointerleave', function () { mx = my = -100; overCut(null); });
   }
   (function loop() {
-    if (useMill) em.style.transform = 'translate(' + mx + 'px,' + my + 'px)';
+    if (cutEl) em.style.transform = 'translate(' + mx + 'px,' + my + 'px)';
     if (peekOn) { px += (tx - px) * 0.18; py += (ty - py) * 0.18; peek.style.transform = 'translate(' + (px + 170) + 'px,' + (py - 40) + 'px) translate(-50%,-50%) scale(1)'; }
     requestAnimationFrame(loop);
   })();
@@ -160,7 +166,7 @@
   }
 
   function Carver(el) {
-    this.el = el; this.kind = el.dataset.carve; this.canvas = el.querySelector('canvas');
+    el.carver = this; this.el = el; this.kind = el.dataset.carve; this.canvas = el.querySelector('canvas');
     this.ctx = this.canvas.getContext('2d');
     this.chips = []; this.dirty = true; this.last = null; this.demo = null; this.visible = true;
     this.used = { pocket: false, v: false, bowl: false, burn: false };
