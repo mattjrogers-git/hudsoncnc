@@ -241,8 +241,10 @@ export const MATERIALS = {
     blurb: 'Same many-ply birch build as BB, with more knots and patches on the faces. Sound and strong, and it costs less. Not finish sanded. Router-cut only.',
     edges: ['cut', 'sanded'], tones: ['#e6cfa6', '#cdb083'],
     thicknesses: {
-      // Matt 2026-12-08: 30 sheets on hand, 5x5, true 12.3 mm because it isn't finish sanded. $45 a 5x5 sheet (Matt, Nov 2026).
-      '0.484': { pf: 1.25, label: '12.3 mm (1/2″)', cost: 1.8, maxW: 59.5, maxL: 59.5, lbPerSqFt: 1.6, sheet: [60, 60] },
+      // spec: sold as 12 mm, give or take 0.5 mm, because it isn't sanded and varies more (Matt, 2026-12-31). The name always shows that. A
+      // measured thickness from /admin/prices still sets pocket limits. The key stays 0.484 (12.3 mm, what the first sheets measured), so
+      // stock and old orders stay attached. $45 a 5x5 sheet (Matt, Nov 2026).
+      '0.484': { pf: 1.25, label: '12\u00a0mm (1/2″)', spec: { mm: 12, tol: 0.5 }, cost: 1.8, maxW: 59.5, maxL: 59.5, lbPerSqFt: 1.6, sheet: [60, 60] },
     },
   },
   'acx': {
@@ -400,7 +402,8 @@ export function actualThickness(material, thickness) {
 // Made from the label written with each thickness, its key (the listed thickness in inches), and what Matt measured, if he has. A size sold
 // only in mm keeps that name: "6 mm (0.236″)". Where a label's mm and the key disagree (MDF: 6 mm or 0.25″) it says "about" until it's
 // measured, and a size with nothing but its nominal name gets no parentheses. sure: whether the actual thickness is known.
-export function thicknessLabel(raw, key, measured) {
+// spec: a size sold to a tolerance shows that, whatever the sheets measure: "1/2″ (12 mm ± 0.5 mm)".
+export function thicknessLabel(raw, key, measured, spec) {
   const t = String(raw).replace(/[\u201d"]/g, '\u2033'), listed = parseFloat(key), nb = '\u00a0';
   const inch = (/(?:\d+ )?\d+\/\d+\u2033|\d+(?:\.\d+)?\u2033/.exec(t) || [])[0], said = (/([\d.]+)\s*mm/.exec(t) || [])[1];
   const mm = (v) => String(Math.round(v * 254) / 10), three = (v) => `${Math.round(v * 1000) / 1000}\u2033`;
@@ -409,7 +412,8 @@ export function thicknessLabel(raw, key, measured) {
   const rest = t.replace(/\([^)]*\)/g, '').replace(inch || '', '').replace(/[\d.]+\s*mm/, '').replace(/\s+/g, ' ').trim();
   const frac = inch && /^(?:(\d+) )?(\d+)\/(\d+)/.exec(inch), nominal = !inch ? null : frac ? (+frac[1] || 0) + frac[2] / frac[3] : parseFloat(inch);
   let real = '', sure = true;
-  if (measured) real = `${mm(measured)}${nb}mm, ${three(measured)}`;
+  if (spec) real = `${spec.mm}${nb}mm ±${nb}${spec.tol}${nb}mm`;
+  else if (measured) real = `${mm(measured)}${nb}mm, ${three(measured)}`;
   else if (said && Math.abs(said - listed * 25.4) >= 0.3) { real = `about ${said}${nb}mm`; sure = false; }
   else if (!inch) real = three(listed);
   else if (!said && Math.abs(nominal - listed) < 1e-6) sure = false;
@@ -1575,7 +1579,7 @@ export function applySettings(s) {
   }
   for (const m of Object.values(MATERIALS)) for (const [tk, th] of Object.entries(m.thicknesses)) {
     if (th.raw === undefined) th.raw = th.label;   // as written in this file, or typed on the admin page
-    const l = thicknessLabel(th.raw, tk, th.measured);
+    const l = thicknessLabel(th.raw, tk, th.measured, th.spec);
     th.label = l.text; th.sure = l.sure;
   }
   // Keep the quantity tiers biggest first, the way priceItem looks them up.
