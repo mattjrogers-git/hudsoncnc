@@ -1,4 +1,4 @@
-// Checks the second-order code (shop/codes.js, worker/codes.js) from the cart to the shop's email, against a stand-in for R2 and Stripe:
+// Checks the discount codes (shop/codes.js, worker/codes.js) from the cart to the shop's email, against a stand-in for R2 and Stripe:
 //   node --import ./tools/no-cloudflare.mjs tools/test-codes.mjs
 import http from 'node:http';
 import crypto from 'node:crypto';
@@ -16,7 +16,9 @@ const FILES = { get: async (k) => (m.has(k) ? wrap(k, m.get(k)) : null), head: a
 const api = http.createServer(async (q, s) => { let t = ''; for await (const c of q) t += c; stripe.push({ path: q.url, ...Object.fromEntries(new URLSearchParams(t)) }); s.setHeader('content-type', 'application/json');
   if (q.url === '/v1/coupons') { s.statusCode = couponDown ? 500 : 200; s.end(couponDown ? '{"error":{"message":"down"}}' : '{"id":"co_1"}'); } else s.end('{"id":"cs_1","url":"https://pay.example"}'); });
 await new Promise((r) => api.listen(0, r));
-const env = { FILES, ADMIN_PASSWORD: 'pw', SITE_URL: 'https://hudsoncnc.com', ORDER_FROM: 'orders@hudsoncnc.com', ORDER_TO: 'shop@example.com', FILE_LINK_SECRET: 'k', STRIPE_SECRET_KEY: 'sk', STRIPE_WEBHOOK_SECRET: 'wh', STRIPE_API: `http://127.0.0.1:${api.address().port}`, MAILER: { send: async (x) => { shop.push(String(x.raw)); } }, CUSTOMER_MAILER: { send: async () => {} } };
+// A stand-in for the sent code, since the real one isn't in this repo.
+const SENT_CODE_HASH = crypto.createHmac('sha256', 'hudsoncnc-codes').update('TRYIT99').digest('hex');
+const env = { SENT_CODE_HASH, FILES, ADMIN_PASSWORD: 'pw', SITE_URL: 'https://hudsoncnc.com', ORDER_FROM: 'orders@hudsoncnc.com', ORDER_TO: 'shop@example.com', FILE_LINK_SECRET: 'k', STRIPE_SECRET_KEY: 'sk', STRIPE_WEBHOOK_SECRET: 'wh', STRIPE_API: `http://127.0.0.1:${api.address().port}`, MAILER: { send: async (x) => { shop.push(String(x.raw)); } }, CUSTOMER_MAILER: { send: async () => {} } };
 const call = async (path, body, headers = {}) => { const r = await worker.fetch(new Request(`https://test.workers.dev${path}`, { method: 'POST', headers, body: typeof body === 'string' ? body : JSON.stringify(body) }), env, { waitUntil() {} }); return { status: r.status, json: await r.json() }; };
 const item = { kind: 'shape', shape: 'rect', width: 20, height: 20, material: 'baltic-birch', thickness: '0.709', process: 'router', edge: 'cut', holes: 'none', qty: 6 };
 const order = (more = {}) => call('/api/checkout', { items: [item], delivery: 'pickup', terms: TERMS.version, ...more });
@@ -47,8 +49,21 @@ let o = JSON.parse(m.get(`orders/paid/${second}.json`)); check(o.discount === ce
 check(lastMail().includes(`Discount code THANKS10: -$${(cents / 100).toFixed(2)}`) && lastMail().includes('Returning customer') && !lastMail().includes('CHECK: this customer'), 'and in the shop’s email', lastMail());
 r = await call('/api/code', { code: 'THANKS10', email: 'pat@example.com' }); check(r.status === 400, 'then it’s used up', r);
 r = await order(use); check(r.status === 400, 'at checkout too', r);
-await pay('pat@example.com', cents, two); check(lastMail().includes('used the second-order code twice'), 'two payment pages open at once are flagged', lastMail());
+await pay('pat@example.com', cents, two); check(lastMail().includes('used THANKS10 twice'), 'two payment pages open at once are flagged', lastMail());
 await hook({ id: 'cs_q', customer_details: { email: 'quote@example.com' } }); await hook({ id: 'cs_q', customer_details: { email: 'quote@example.com' } });
 r = await call('/api/code', { code: 'THANKS10', email: 'quote@example.com' }); check(r.json.ok, 'a quote paid by payment link counts as a first order', r);
 check([...m].filter(([k]) => k.startsWith('customers/')).every(([k, v]) => !k.includes('@') && !v.includes('@')) && JSON.parse([...m].filter(([k]) => k.startsWith('customers/'))[1][1]).count === 1, 'no addresses are kept, and a repeated report counts once');
+// The code Matt sends: a new customer, once per email, apart from THANKS10.
+const sent = { code: ' tryit99', codeEmail: 'New@example.com' };
+r = await call('/api/code', { code: 'tryit 99', email: 'new@example.com' }); check(r.json.ok && r.json.code === 'TRYIT99', 'the sent code works with no past order', r);
+r = await call('/api/code', { code: 'TRYIT99', email: '' }); check(r.json.error === 'Enter your email address.', 'and asks for an email', r);
+r = await call('/api/code', { code: 'TRYIT98', email: 'new@example.com' }); check(r.status === 400, 'a near miss does not', r);
+r = await order({ ...sent, rush: rushBy().by }); co = last('/v1/coupons'); s = last('/v1/checkout/sessions');
+check(r.json.url && +co.amount_off === cents && co.name === '10% off your order' && s.customer_email === 'new@example.com' && s['metadata[code]'] === 'TRYIT99', '10% off all but the rush charge', [r, co, s]);
+await order(sent); const again = last('/v1/checkout/sessions').client_reference_id;
+await pay('new@example.com', cents, s.client_reference_id); check(lastMail().includes(`Discount code TRYIT99: -$${(cents / 100).toFixed(2)}`) && !lastMail().includes('Returning customer') && !lastMail().includes('CHECK: this customer'), 'in the shop’s email', lastMail());
+r = await order(sent); check(r.status === 400 && /already been used/.test(r.json.error), 'then it’s used up', r);
+r = await call('/api/code', { code: 'THANKS10', email: 'new@example.com' }); check(r.json.ok, 'and THANKS10 still works for their second order', r);
+await pay('new@example.com', cents, again); check(lastMail().includes('used TRYIT99 twice'), 'two payment pages are flagged', lastMail());
+r = await call('/api/code', { code: 'TRYIT99', email: 'pat@example.com' }); check(r.json.ok, 'a past customer can be sent it too', r);
 void first; api.close(); console.log(bad ? `${bad} FAILED` : 'all good'); process.exit(bad ? 1 : 0);

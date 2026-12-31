@@ -3,7 +3,7 @@
 //
 //   POST /api/upload          store an uploaded SVG or DXF in R2, after checking it can be measured
 //   POST /api/ship-rate       a live shipping price to the customer's ZIP from EasyPost (worker/shiprate.js)
-//   POST /api/code            can this email use the second-order code? (worker/codes.js)
+//   POST /api/code            can this email use this discount code? (worker/codes.js)
 //   POST /api/exempt/upload    a tax exemption certificate, for a tax-exempt order (worker/exempt.js)
 //   POST /api/checkout        re-price the order from shop/pricing.js and open a Stripe Checkout page
 //   POST /api/stripe-webhook  when a payment completes, email the shop the order and its drawings
@@ -41,7 +41,7 @@ import { pricedApi, cleanVisits, recordEmailed, weeklyReport } from './priced.js
 import { TERMS, termsDay } from '../shop/terms.js';
 import { countRush } from './rush.js';
 import { CODE, codeOff } from '../shop/codes.js';
-import { codeProblem, countCustomer, cleanEmail } from './codes.js';
+import { codeProblem, findCode, countCustomer, cleanEmail } from './codes.js';
 import { certUpload, readExempt, exemptMail } from './exempt.js';
 import { stripeCustomer } from './stripe-customer.js';
 
@@ -71,7 +71,7 @@ export default {
       if (p === '/api/priced' && request.method === 'POST') return await pricedApi(request, env);
       if (p === '/api/upload' && request.method === 'POST') return await upload(request, env);
       if (p === '/api/exempt/upload' && request.method === 'POST') return await certUpload(request, env);
-      if (p === '/api/code' && request.method === 'POST') { const b = await request.json().catch(() => null), bad = await codeProblem(env, b && b.code, b && b.email); return bad ? json({ error: bad }, 400) : json({ ok: true }); }
+      if (p === '/api/code' && request.method === 'POST') { const b = await request.json().catch(() => null), bad = await codeProblem(env, b && b.code, b && b.email); return bad ? json({ error: bad }, 400) : json({ ok: true, code: (await findCode(env, b.code)).name }); }
       if (p === '/api/checkout' && request.method === 'POST') return await checkout(request, env, url);
       if (p === '/api/stripe-webhook' && request.method === 'POST') return await webhook(request, env, url);
       if (p === '/api/track' && request.method === 'POST') return await trackApi(request, env, url);
@@ -229,9 +229,9 @@ async function checkout(request, env, url) {
   if (!cart.lines.length) return json({ error: 'Your order is empty.' }, 400);
   if (wantsRush && !cart.rushFee) return json({ error: cart.rush.why === 'order' ? 'Part of this order needs material we order in, so it can’t be a rush order. Pick the standard time.' : cart.rush.why === 'big' ? `Rush orders here go up to ${RUSH.maxSheets} sheets of material, and this one is bigger. Pick the standard time, or ask us for a rush quote.` : cart.rush.why === 'stock' ? 'We don’t have enough of this material on hand for a rush order. Pick the standard time, or call 845-384-2994.' : 'Our rush spots just filled up. Pick the standard time, or call 845-384-2994.', rush: cart.rush.why }, 400);
   if (wantsRush && cart.rush.by !== body.rush) return json({ error: `A rush order placed now is ready by ${rushDay(cart.rush.by)}. If that works, press Check out again.`, rush: 'moved' }, 400);
-  // The second-order code: checked again here, whatever the cart showed.
-  const code = body.code ? { name: CODE.name, email: cleanEmail(body.codeEmail), off: codeOff(cart) } : null;
-  if (code) { const bad = await codeProblem(env, body.code, body.codeEmail); if (bad) return json({ error: bad, code: 'no' }, 400); }
+  // A discount code: checked again here, whatever the cart showed.
+  if (body.code) { const bad = await codeProblem(env, body.code, body.codeEmail); if (bad) return json({ error: bad, code: 'no' }, 400); }
+  const code = body.code ? { ...await findCode(env, body.code), email: cleanEmail(body.codeEmail), off: codeOff(cart) } : null;
   // A tax-exempt order: the certificate has to be here before the tax comes off (worker/exempt.js).
   let exempt = null;
   if (body.exempt) {
@@ -353,7 +353,7 @@ async function checkout(request, env, url) {
     const made = await fetch(`${env.STRIPE_API || 'https://api.stripe.com'}/v1/coupons`, {
       method: 'POST',
       headers: { authorization: `Bearer ${stripeKey(env, url)}`, 'content-type': 'application/x-www-form-urlencoded' },
-      body: new URLSearchParams({ amount_off: String(Math.round(code.off * 100)), currency: SHOP.currency, duration: 'once', max_redemptions: '1', redeem_by: String(Math.floor(Date.now() / 1000) + 2 * 86400), name: `${Math.round(CODE.pct * 100)}% off your second order`, 'metadata[order_ref]': ref }).toString(),
+      body: new URLSearchParams({ amount_off: String(Math.round(code.off * 100)), currency: SHOP.currency, duration: 'once', max_redemptions: '1', redeem_by: String(Math.floor(Date.now() / 1000) + 2 * 86400), name: `${Math.round(CODE.pct * 100)}% off your ${code.sent ? '' : 'second '}order`, 'metadata[order_ref]': ref }).toString(),
     });
     const coupon = await made.json();
     if (!made.ok) { console.log('stripe coupon error', made.status, coupon && coupon.error && coupon.error.message); return json({ error: 'We couldn’t apply your code just now. Try again in a minute, or call 845-384-2994.' }, 400); }
@@ -438,10 +438,10 @@ async function webhook(request, env, url) {
   if (order.emailed) return json({ ok: true });
   if (order.exempt && s.customer_details && !s.customer_details.name) s.customer_details.name = order.exempt.name;   // Stripe may leave it out for a customer it already has
   const site = siteUrl(env, url);
-  // Past buyers are kept by a hash of their email, for the second-order code. discountFlag: the code was used twice, from two
+  // Past buyers are kept by a hash of their email, for the discount codes. discountFlag: the code was used twice, from two
   // payment pages open at once.
   const discount = (s.total_details && s.total_details.amount_discount) || 0;
-  const seenBefore = await countCustomer(env, s.customer_details && s.customer_details.email, ref, !!(order.code && discount > 0));
+  const seenBefore = await countCustomer(env, s.customer_details && s.customer_details.email, ref, order.code && discount > 0 ? order.code.name : '');
   order.repeatCustomer = seenBefore.repeat;
   order.discountFlag = seenBefore.again;
   order.discount = discount / 100;
@@ -533,7 +533,7 @@ async function orderEmail(order, s, env, site) {
     order.rush ? `Rush: ${money(order.rush.fee)}` : null,
     `Parts subtotal: ${money(order.subtotal)}`,
     order.discount ? `Discount code${order.code ? ` ${order.code.name}` : ''}: -${money(order.discount)}` : null,
-    order.discountFlag ? 'CHECK: this customer has now used the second-order code twice. You can ask them to pay the difference or let it go.' : null,
+    order.discountFlag ? `CHECK: this customer has now used ${order.code ? order.code.name : 'a discount code'} twice. You can ask them to pay the difference or let it go.` : null,
     order.repeatCustomer && !order.discountFlag ? 'Returning customer.' : null,
     s.total_details && s.total_details.amount_tax ? `Tax: ${money(s.total_details.amount_tax / 100)}` : null,
     `Paid: ${money(s.amount_total / 100)}`,

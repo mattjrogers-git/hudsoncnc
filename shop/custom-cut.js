@@ -51,7 +51,7 @@ try { rush = !!$('speed') && sessionStorage.getItem(RUSH_KEY) === '1'; } catch {
 const ZIP_KEY = 'hvcnc-zip';
 let zip = '';
 try { zip = (localStorage.getItem(ZIP_KEY) || '').replace(/\D/g, '').slice(0, 5); } catch {}
-// The second-order code (codes.js), once the server has said this email can use it: { code, email }, kept for this tab.
+// A discount code (worker/codes.js), once the server has said this email can use it: { code, email }, kept for this tab.
 const CODE_KEY = 'hvcnc-code';
 let deal = null;
 try { deal = $('code-form') && JSON.parse(sessionStorage.getItem(CODE_KEY) || 'null'); } catch {}
@@ -717,7 +717,7 @@ function renderCart() {
   $('s-tot-lab').textContent = ex.on ? (w.quoted ? 'Total before freight, tax exempt' : 'Total, tax exempt') : w.quoted ? 'Total before tax and freight' : 'Total before tax';
   $('s-way').textContent = w.quoted ? 'Priced later' : w.pending ? (zipOk ? '…' : 'Enter ZIP') : w.amount ? money(w.amount) : 'Free';
   const off = dealOff(c);
-  if ($('s-code-row')) { $('s-code-row').hidden = !off; $('s-code-lab').textContent = `${Math.round(CODE.pct * 100)}% off, ${CODE.name}`; $('s-code').textContent = `-${money(off)}`; }
+  if ($('s-code-row')) { $('s-code-row').hidden = !off; $('s-code-lab').textContent = `${Math.round(CODE.pct * 100)}% off, ${deal ? deal.code : ''}`; $('s-code').textContent = `-${money(off)}`; }
   $('s-tot').textContent = money(c.subtotal - off + (w.pending ? 0 : w.amount));
   $('lead-fine').textContent = c.lines.length ? `${c.rushFee ? '' : `${SHOP.batch} `}${w.quoted ? c.lead.text.replace(' Shipping adds 2–5 days.', '') : c.lead.text}` : SHOP.batch;
   $('checkout').disabled = !c.lines.length || c.belowMinimum || !!w.pending;
@@ -749,7 +749,7 @@ function orderText(c) {
   const files = c.lines.filter((l) => l.item.kind === 'file').map((l) => l.item.fileName);
   return ['Custom cut order from hudsoncnc.com', '',
     ...c.lines.map((l, i) => `${i + 1}. ${l.text}\n   Qty ${l.item.qty} × ${money(l.unit)} = ${money(l.total)}${l.item.kind === 'file' ? `\n   ${l.item.cutLength}″ of cutting, ${l.item.pierces} cut paths, units: ${l.item.units}${l.item.insideRadius != null ? `, tightest inside corner ${l.item.insideRadius}″` : ''}` : ''}${l.item.note ? `\n   Note: ${l.item.note}` : ''}`),
-    '', `Parts: ${money(c.partsTotal)}`, ...(c.drawingFee ? [`Drawing setup (${c.drawings}): ${money(c.drawingFee)}`] : []), ...(c.setupFee ? [`Setup (${setupWords(c)}): ${money(c.setupFee)}`] : []), ...(c.minimumCharge ? [`${c.minimumKind === 'sign' ? 'Sign order minimum' : 'Small-order minimum'}: ${money(c.minimumCharge)}`] : []), ...(c.rushFee ? [`Rush order, ready by ${rushDay(c.rush.by)}: ${money(c.rushFee)}`] : []), `${w.label}: ${w.pending || w.quoted ? 'please quote' : w.amount ? money(w.amount) : 'Free'}`, ...(dealOff(c) ? [`Code ${CODE.name}: -${money(dealOff(c))}`] : []), `Total before tax: ${money(c.subtotal - dealOff(c) + (w.pending ? 0 : w.amount))}`,
+    '', `Parts: ${money(c.partsTotal)}`, ...(c.drawingFee ? [`Drawing setup (${c.drawings}): ${money(c.drawingFee)}`] : []), ...(c.setupFee ? [`Setup (${setupWords(c)}): ${money(c.setupFee)}`] : []), ...(c.minimumCharge ? [`${c.minimumKind === 'sign' ? 'Sign order minimum' : 'Small-order minimum'}: ${money(c.minimumCharge)}`] : []), ...(c.rushFee ? [`Rush order, ready by ${rushDay(c.rush.by)}: ${money(c.rushFee)}`] : []), `${w.label}: ${w.pending || w.quoted ? 'please quote' : w.amount ? money(w.amount) : 'Free'}`, ...(dealOff(c) ? [`Code ${deal.code}: -${money(dealOff(c))}`] : []), `Total before tax: ${money(c.subtotal - dealOff(c) + (w.pending ? 0 : w.amount))}`,
     files.length ? `\nDrawings to attach: ${files.join(', ')}` : '', '',
     'Name:', 'Phone:', 'Shipping address (if shipping):'].join('\n');
 }
@@ -953,10 +953,13 @@ function showDeal() {
   $('code-ok').textContent = deal ? `${Math.round(CODE.pct * 100)}% off is applied. It doesn’t include rush, shipping, or tax.` : '';
 }
 if ($('code-form')) {
-  // The printed card's QR code opens this page with ?code=THANKS10.
+  // The printed card's QR code opens this page with ?code=THANKS10, and a link Matt sends can fill in a code the same way.
   const given = new URLSearchParams(location.search).get('code');
-  if (!deal && isCode(given)) { $('code').value = CODE.name; $('code-box').open = true; }
-  showDeal();
+  if (!deal && /^[a-z0-9]{4,20}$/i.test(given || '')) { $('code').value = given.toUpperCase(); $('code-box').open = true; }
+  // Only the second-order code needs the email they used before.
+  const askEmail = () => { if ($('code-email-lab')) $('code-email-lab').textContent = isCode($('code').value) ? 'Email from your first order' : 'Your email'; };
+  $('code').addEventListener('input', askEmail);
+  showDeal(); askEmail();
   $('code-form').addEventListener('submit', async (e) => {
     e.preventDefault();
     const err = $('code-err'), btn = $('code-go'), code = $('code').value.trim(), email = $('code-email').value.trim();
@@ -966,7 +969,7 @@ if ($('code-form')) {
     try {
       const res = await fetch('api/code', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code, email }) });
       const out = await res.json().catch(() => ({}));
-      if (res.ok && out.ok) { setDeal({ code: CODE.name, email }); showDeal(); renderCart(); }
+      if (res.ok && out.ok) { setDeal({ code: out.code || code.toUpperCase(), email }); showDeal(); renderCart(); }
       else err.textContent = out.error || 'We couldn’t check that code. Try again in a minute.';
     } catch { err.textContent = 'We couldn’t reach the server. Check your connection and try again.'; }
     btn.disabled = false;
