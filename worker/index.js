@@ -19,7 +19,7 @@
 //
 // Setup is in worker/README.md.
 import { EmailMessage } from 'cloudflare:email';
-import { SIGN, priceCart, withLiveRate, SHOP, MATERIALS, LEAD, RUSH, RUSH_PROMISE, rushDay, fmtBit, SHIPPING, setupWords } from '../shop/pricing.js';
+import { SIGN, priceCart, withLiveRate, SHOP, MATERIALS, LEAD, RUSH, RUSH_PROMISE, rushDay, fmtBit, SHIPPING, setupWords, profileName } from '../shop/pricing.js';
 import { parseDrawing, measure, measureItem, splitParts, piecesOf, withCarve, previewPath } from '../shop/drawing.js';
 import { admin, refreshStock } from './admin.js';
 import { usePricing, publicSettings } from './settings.js';
@@ -493,6 +493,7 @@ async function orderEmail(order, s, env, site) {
     lines.push(`   Qty ${it.qty} × ${money(l.unit)} = ${money(l.total)}${l.discount ? ` (${Math.round(l.discount * 100)}% break)` : ''}`);
     const th = mat.thicknesses[it.thickness];
     lines.push(`   Material: ${mat.name}, ${th.label}${it.color ? `, ${it.color}` : ''}; edges ${it.edge}`);
+    if (it.profile) lines.push(`   EDGE WORK: ${profileName(it.profile)}${it.profileIn ? ', cutouts too' : ', outside edge only'}`);
     const pl = l.plan;
     lines.push(it.process === 'laser' ? '   Cut on: LASER'
       : `   Cut on: ROUTER${it.material === 'pvc' ? ' (PVC: never on the laser)' : ''}${pl ? `, ${fmtBit(pl.bit)} bit × ${pl.passes} passes${pl.secondBit ? `, then ${fmtBit(pl.secondBit)} bit for tight corners` : ''}${pl.tabs ? ', tabs' : ''}` : ''}`);

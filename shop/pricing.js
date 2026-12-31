@@ -374,6 +374,38 @@ export const EDGES = {
   polished: { label: 'Polished', note: 'Flame-polished to a glass-clear edge', perIn: 0.08 },
   sanded:   { label: 'Sanded', note: 'Edges sanded smooth and eased', perIn: 0.05 },
 };
+// Roundovers and chamfers, a paid option on router parts (Matt, 2026-12-31). The bit's bearing rides on the part's edge, so enough of the
+// edge has to stay flat for it: the thickness minus the size, once for each side that's worked, must leave at least "flat". That gives
+// Matt's list: none on 3 mm; 1/8″ on one side of 6 mm; 1/8″ on both sides or 1/4″ on one side of 9 mm; 1/4″ on both sides, or 3/8″ or
+// 1/2″ on one side, of 18 mm. In an item: profile 'r0.25x1' (r roundover, c chamfer; size; sides), and profileIn when the cutouts get it too.
+// perIn: what the customer pays per inch of edge, per side, before quantity breaks. setup: per part, spread over the quantity.
+// bearing: a cutout has to be at least this plus twice the size across, or the bit doesn't fit in it.
+export const EDGEWORK = { perIn: { '0.125': 0.06, '0.25': 0.08, '0.375': 0.1, '0.5': 0.12 }, setup: 10, flat: 0.09, bearing: 0.5 };
+const PROFILE_KINDS = { r: 'roundover', c: 'chamfer' };
+export function profileOf(v) {
+  const m = /^([rc])(0\.\d+)x([12])$/.exec(String(v || ''));
+  return m && Object.hasOwn(EDGEWORK.perIn, m[2]) ? { kind: m[1], key: m[2], size: +m[2], sides: +m[3] } : null;
+}
+// "1/4″ roundover, both sides"
+export const profileName = (v) => { const p = profileOf(v); return p ? `${fmtFrac(p.size)} ${PROFILE_KINDS[p.kind]}, ${p.sides === 2 ? 'both sides' : 'one side'}` : ''; };
+// Every profile this sheet has the thickness for, by what it really measures.
+export function profilesFor(material, thickness) {
+  const mat = MATERIALS[material], th = mat && mat.thicknesses[thickness];
+  if (!th || mat.sign || mat.only || th.laserOnly) return [];
+  const t = actualThickness(material, thickness), sizes = Object.keys(EDGEWORK.perIn).sort((a, b) => a - b);
+  return ['r', 'c'].flatMap((k) => [1, 2].flatMap((n) => sizes.filter((s) => t - n * s >= EDGEWORK.flat - 1e-6).map((s) => `${k}${s}x${n}`)));
+}
+export const profileCutout = (v) => { const p = profileOf(v); return p ? EDGEWORK.bearing + 2 * p.size : Infinity; };   // the narrowest cutout the bit fits in
+// Inches of edge a profile runs along, on one side: around the outside, and around the cutouts that are cut through and wide enough.
+export function profileLength(it, cutouts = !!it.profileIn) {
+  const min = profileCutout(it.profile);
+  if (it.kind === 'file') {
+    const all = it.groups || [], out = Math.max(0, it.cutLength - all.reduce((t, g) => t + g.len * g.n, 0));
+    return out + (cutouts ? all.reduce((t, g, i) => t + (g.closed && ((it.ops || [])[i] || 't') === 't' && Math.min(g.w, g.h) >= min - 1e-6 ? g.len * g.n : 0), 0) : 0);
+  }
+  const n = HOLE_LAYOUTS[it.holes].count, d = parseFloat(it.holeSize);
+  return perimeter(it) + (cutouts && n && d >= min - 1e-6 ? n * Math.PI * d : 0);
+}
 // What a customer can do with each feature (hole, cutout, or loose line) in an uploaded drawing.
 // In an item, ops[i] goes with groups[i]: 't' cut through, 'e' engrave a line, 'v0.25' V-carve up to that deep (router), 'b15' bevel along that
 // line, 15 degrees off square (router), or a number: pocket that deep (inches).
@@ -625,6 +657,9 @@ export const SHIPPING = {
 const round2 = (n) => Math.round(n * 100) / 100;
 const num = (v) => (typeof v === 'number' ? v : parseFloat(v));
 
+// "Cutouts too" stays only on a part that has cutouts the bit fits in.
+const realCutouts = (it) => { if (it.profileIn && !(it.width > 0 && it.height > 0 && profileLength(it, true) > profileLength(it, false) + 1e-6)) delete it.profileIn; return it; };
+
 // Check one part and fill in defaults. Returns { ok, item, errors }.
 // opts.shop: a part the shop adds to the weekly batch itself (worker/jobs.js), so the rules that are only for selling online don't apply:
 // hidden materials and the paused laser are fine, a pocket can go all the way through (his way to clear a small cutout), and a file with
@@ -647,6 +682,12 @@ export function normalize(raw, opts) {
   const process = th.laserOnly || (r.process === 'laser' && th.laser) ? 'laser' : 'router';
   const tight = process === 'router' && (r.tight === true || r.tight === 'true');
   const base = { kind, material: r.material, thickness: r.thickness, process, color, edge, qty, note, ...(tight ? { tight } : {}) };
+  const profile = profileOf(r.profile);
+  if (profile) {
+    if (process === 'laser') errors.push('Roundovers and chamfers are for parts cut on the router. Pick the CNC router, or leave the edges square.');
+    else if (!profilesFor(r.material, r.thickness).includes(r.profile)) errors.push(`A ${profileName(r.profile)}, doesn’t leave enough flat edge on ${th.label.split(' ')[0]} ${mat.short}. Pick a smaller one, or one side.`);
+    else { base.profile = r.profile; if (r.profileIn === true || r.profileIn === 'true') base.profileIn = true; }
+  }
   if (mat.sign) {
     // A sign blank: the drawing (or shape) is the size the customer wants, and it has to fit inside the blank's border.
     const w0 = num(r.width), h0 = num(r.height);
@@ -730,7 +771,7 @@ export function normalize(raw, opts) {
     // A file priced as one layout: its separate parts, so they can be packed (the server measures them again from the file).
     const pieces = rev.rev && rev.part === undefined && Array.isArray(r.pieces) ? r.pieces.slice(0, 400).map((p) => ({ n: Math.max(1, Math.floor(num(p && p.n)) || 1), w: round2(num(p && p.w)), h: round2(num(p && p.h)) })).filter((p) => p.w > 0 && p.h > 0) : [];
     if (r.tooMany) errors.push('This drawing has too many different pocketed or engraved shapes to price online. Send it for a quote.');
-    return { ok: errors.length === 0, errors, item: { ...base, fileId, fileName, units, ...rev, width, height, cutLength, pierces, insideRadius, groups, ops, ...(pieces.length ? { pieces } : {}) } };
+    return { ok: errors.length === 0, errors, item: realCutouts({ ...base, fileId, fileName, units, ...rev, width, height, cutLength, pierces, insideRadius, groups, ops, ...(pieces.length ? { pieces } : {}) }) };
   }
 
   const shape = SHAPES[r.shape] ? r.shape : 'rect';
@@ -750,7 +791,7 @@ export function normalize(raw, opts) {
   const holeSize = String(Math.max(hs, HOLE_MIN));
   let holeInset = 0;
   if (INSET_SHAPES.includes(shape) && holes !== 'none' && holes !== 'center') { const v = num(r.holeInset); if (v > 0) holeInset = Math.round(v * 10000) / 10000; }
-  const item = { ...base, shape, width: w, height: shape === 'circle' ? w : h, radius, sides, holes, holeSize, holeInset };
+  const item = realCutouts({ ...base, shape, width: w, height: shape === 'circle' ? w : h, radius, sides, holes, holeSize, holeInset });
   if (holeInset && holeInset > Math.min(w, h) / 2 - hs / 2) errors.push(`Holes ${fmtFrac(holeInset)} from the edge would pass the middle of this part. Use a smaller distance.`);
   else if (holes !== 'none' && w > 0 && h > 0 && !holesFit(item)) errors.push(`${holes === 'center' ? 'That hole doesn’t' : 'Those holes don’t'} fit with at least ${fmtFrac(HOLE_EDGE)} of material around ${holes === 'center' ? 'it' : 'them'}. Try a smaller hole or a bigger part.`);
   return { ok: errors.length === 0, errors, item };
@@ -922,6 +963,9 @@ export function priceItem(it, floor = true) {
   const handling = SHOP.handling + partLb * SHOP.handlingPerLb + (sheetUse ? SHOP.fullSheetHandling : 0);
   const setup = (setupFee + (plan.secondBit || clearBit ? SHOP.secondTool : 0)) / it.qty;
   let base = Math.max(SHOP.minPiece, material + cutting + cleanup + edge + handling + setup) * (mat.priceFactor || 1) * (th.pf || 1);   // pf: per-thickness price adjustment (Matt 2026-12-06, after the competitor study)
+  // Roundovers and chamfers are priced as the customer pays them, so no material factor.
+  const pro = profileOf(it.profile), edgework = pro ? profileLength(it) * pro.sides * EDGEWORK.perIn[pro.key] + EDGEWORK.setup / it.qty : 0;
+  base += edgework;
   // A sale on this material and thickness (set on the admin page, e.g. to use up offcuts): a share off the whole part.
   const sale = activeSale(th);
   if (sale) base *= 1 - sale.off;
@@ -940,7 +984,7 @@ export function priceItem(it, floor = true) {
     unit, total: round2(unit * it.qty), discount, listUnit: round2(base), sale: sale ? { off: sale.off, until: sale.until } : null,
     weightLb: round2(partLb * it.qty), plan, sheetUse,
     minutes: { cut: round2(cutMin), features: round2(featureMin), pierces: round2(pierceMin), rapids: round2(rapidMin), total: round2(minutes) },
-    parts: { material: round2(material), cutting: round2(cutting), cleanup: round2(cleanup), edge: round2(edge), handling: round2(handling), setup: round2(setup) },
+    parts: { material: round2(material), cutting: round2(cutting), cleanup: round2(cleanup), edge: round2(edge), ...(edgework ? { edgework: round2(edgework) } : {}), handling: round2(handling), setup: round2(setup) },
   };
 }
 
@@ -999,6 +1043,7 @@ export function describe(it) {
   if (it.blank) { const [a, c] = blankUsable(it.blank); bits.push(`on a ${blankDims(it.blank).join('″ × ')}″ blank (up to ${fmtIn(a)} × ${fmtIn(c)} inside the border)`); }
   if (it.tight) bits.push('tighter inside corners');
   if (it.edge !== 'cut') bits.push(`${EDGES[it.edge].label.toLowerCase()} edges`);
+  if (it.profile) bits.push(`${profileName(it.profile)}${it.profileIn ? ', cutouts too' : ''}`);
   return bits.join(', ');
 }
 
@@ -1257,7 +1302,7 @@ export function minimumNote(c) {
 //
 // A setting is named by its path through these objects, joined with "/" (thickness keys like 0.118 have dots).
 // src: who the default came from: 'matt' (his number or rule) or 'claude' (an estimate still to check).
-const ROOTS = { SHOP, RUSH, SIGN, SHIPPING, MATERIALS, EDGES, ENGRAVE, VCARVE, BEVEL, POCKET, ROUTER_BITS };
+const ROOTS = { SHOP, RUSH, SIGN, SHIPPING, MATERIALS, EDGES, EDGEWORK, ENGRAVE, VCARVE, BEVEL, POCKET, ROUTER_BITS };
 const getPath = (path) => path.split('/').reduce((o, k) => (o == null ? undefined : o[k]), ROOTS);
 function setPath(path, v) {
   const ks = path.split('/'), last = ks.pop();
@@ -1337,6 +1382,8 @@ export function pricingFields() {
   ROUTER_BITS.forEach(([t], i) => add(g4, `ROUTER_BITS/${i}/1`, `Bit for stock ${i ? 'over ' + Math.round(lo[i] * 25.4) + ' mm' : ''} up to ${Math.round(t * 25.4)} mm`, 'mm', 'matt'));
   const g5 = 'Edges';
   for (const [k, e] of Object.entries(EDGES)) if (e.perIn) add(g5, `EDGES/${k}/perIn`, `${e.label} edges, per inch of edge (1/4″ stock)`, 'money', 'claude', 'Thicker stock costs more in proportion.');
+  for (const k of Object.keys(EDGEWORK.perIn).sort((a, b) => a - b)) add(g5, `EDGEWORK/perIn/${k}`, `${fmtFrac(+k)} roundover or chamfer, per inch of edge, each side`, 'money', 'claude', 'What the customer pays, before quantity breaks.');
+  add(g5, 'EDGEWORK/setup', 'Roundover or chamfer setup, per part', 'money', 'claude', 'Spread over the quantity.');
   const g6 = 'Shipping';
   add(g6, 'SHIPPING/ups/enabled', 'Offer shipping', 'bool', 'matt', 'Off = pickup only.');
   add(g6, 'SHIPPING/live/enabled', 'Live label prices from EasyPost', 'bool', 'matt', 'Cheaper of UPS Ground and USPS Ground Advantage to the customer’s ZIP, plus packing. Needs the EASYPOST_API_KEY secret. Off = the flat box prices below.');

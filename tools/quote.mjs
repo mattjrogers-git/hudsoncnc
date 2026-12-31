@@ -12,7 +12,7 @@
 //   node tools/quote.mjs --settings live.json --shape rect --width 18 --height 10.8 --material baltic-birch --thickness 0.709 --qty 2
 //   node tools/quote.mjs --settings live.json --parts parts.json        (array, or { parts: [...] }; same fields as the flags,
 //                                                                       with "file" a path relative to parts.json)
-// Options per part: --units auto|in|mm|cm|pt|px, --process router|laser, --edge cut|sanded|polished, --tight,
+// Options per part: --units auto|in|mm|cm|pt|px, --process router|laser, --edge cut|sanded|polished, --profile r0.25x1 (r roundover, c chamfer; size; sides), --profile-in (cutouts too), --tight,
 //   --ops t,t,0.25,e,v0.125 (one per feature group: t through, a number = pocket depth, e = engrave/score, vN = V-carve),
 //   --whole (price a file with several parts as one piece) or --split (always price its parts apart; without either, the cheaper way,
 //   as the page does), --color, --note. Global: --json (raw output), --show-hidden (price materials hidden on the quote page),
@@ -31,7 +31,7 @@ for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
   if (!a.startsWith('--')) continue;
   const k = a.slice(2), nxt = argv[i + 1];
-  if (['json', 'list', 'whole', 'split', 'tight', 'defaults', 'show-hidden'].includes(k)) opt[k] = true;
+  if (['json', 'list', 'whole', 'split', 'tight', 'profile-in', 'defaults', 'show-hidden'].includes(k)) opt[k] = true;
   else { opt[k] = nxt; i++; }
 }
 const die = (m) => { console.error(m); process.exit(1); };
@@ -73,7 +73,7 @@ if (opt.parts) {
   baseDir = dirname(resolve(opt.parts));
   const j = JSON.parse(readFileSync(opt.parts, 'utf8'));
   raw = Array.isArray(j) ? j : j.parts;
-} else raw = [{ file: opt.file, shape: opt.shape, width: opt.width, height: opt.height, radius: opt.radius, sides: opt.sides, holes: opt.holes, holeSize: opt.holeSize, holeInset: opt.holeInset, material: opt.material, thickness: opt.thickness, qty: opt.qty, units: opt.units, process: opt.process, edge: opt.edge, tight: opt.tight, whole: opt.whole, split: opt.split, ops: opt.ops, color: opt.color, note: opt.note }];
+} else raw = [{ file: opt.file, shape: opt.shape, width: opt.width, height: opt.height, radius: opt.radius, sides: opt.sides, holes: opt.holes, holeSize: opt.holeSize, holeInset: opt.holeInset, material: opt.material, thickness: opt.thickness, qty: opt.qty, units: opt.units, process: opt.process, edge: opt.edge, profile: opt.profile, profileIn: opt['profile-in'], tight: opt.tight, whole: opt.whole, split: opt.split, ops: opt.ops, color: opt.color, note: opt.note }];
 if (!Array.isArray(raw) || !raw.length) die('No parts given.');
 
 const checks = [];   // drawing problems, the same warnings the quote page shows

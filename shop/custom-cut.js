@@ -1,6 +1,6 @@
 // Custom Cut page: reads an uploaded drawing (or builds a simple shape), draws it to scale,
 // prices it live from pricing.js, and keeps the order in this browser until checkout.
-import { SHOP, RUSH, RUSH_PROMISE, rushDay, SHIPPING, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, LASER_BACK, laserPaused, startMachine, minCorner, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, actualThickness, vDepth, bevelOf, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, sizeText, setupWords, minimumNote, maxPocket, fetchSettings, needsDrawing, needsSetup, routerPlan, pocketBit, maxBreak, activeSale, SIGN, blankDims, blankUsable, blankSqFt, blankFor, shown as offered, shownThicknesses, stockState, wideInStock, thicknessOut, STOCK } from './pricing.js';
+import { SHOP, RUSH, RUSH_PROMISE, rushDay, SHIPPING, MATERIALS, EDGES, profilesFor, profileOf, profileName, profileCutout, profileLength, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, LASER_BACK, laserPaused, startMachine, minCorner, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, actualThickness, vDepth, bevelOf, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, sizeText, setupWords, minimumNote, maxPocket, fetchSettings, needsDrawing, needsSetup, routerPlan, pocketBit, maxBreak, activeSale, SIGN, blankDims, blankUsable, blankSqFt, blankFor, shown as offered, shownThicknesses, stockState, wideInStock, thicknessOut, STOCK } from './pricing.js';
 // Reads "3/16", "1 1/2", "2", or "0.25" as inches.
 function inches(v) {
   const t = String(v || '').trim().replace(/["″]|in(ch(es)?)?$/i, '').trim();
@@ -118,6 +118,25 @@ function renderThicknesses() {
     $('color').innerHTML = m.colors.map((c) => `<option${c === prev ? ' selected' : ''}>${c}</option>`).join('');
   }
 }
+// Roundovers and chamfers (EDGEWORK in pricing.js): only the ones this sheet is thick enough for, and only on router parts.
+function renderProfiles() {
+  const sel = $('profile');
+  if (!sel) return;   // a page saved from before this choice: carry on without it
+  const list = state.process === 'laser' ? [] : profilesFor(state.material, state.thickness), prev = list.includes(sel.value) ? sel.value : '';
+  const group = (k, n) => { const o = list.filter((v) => { const p = profileOf(v); return p.kind === k && p.sides === n; });
+    return o.length ? `<optgroup label="${k === 'r' ? 'Roundover' : 'Chamfer'}, ${n === 2 ? 'both sides' : 'one side'}">${o.map((v) => `<option value="${v}">${profileName(v)}</option>`).join('')}</optgroup>` : ''; };
+  sel.innerHTML = `<option value="">None, square edges</option>${group('r', 1)}${group('r', 2)}${group('c', 1)}${group('c', 2)}`;
+  sel.value = prev;
+  $('profile-fld').hidden = !list.length;
+}
+// The box for the cutouts shows when the part has some the bit fits in.
+function syncProfile(items) {
+  if (!$('profile')) return;
+  const v = $('profile').value, on = !!v && items.some((it) => it.width > 0 && it.profile && profileLength(it, true) > profileLength(it, false) + 1e-6);
+  $('profile-hint').hidden = !v;
+  $('profile-in-fld').hidden = !on;
+  if (on) $('profile-in-lab').textContent = `Do the cutouts too. The bit fits in cutouts at least ${fmtFrac(profileCutout(v))} across.`;
+}
 // Sign blanks (ColorCore, ColorBoard): the customer picks the blank; the smallest one their sign fits is marked.
 // blankAuto: the pick follows the sign's size until the customer chooses one themselves.
 let blankAuto = true;
@@ -134,6 +153,7 @@ function renderProcs() {
   if (th.laserOnly) state.process = 'laser';
   $('procs').innerHTML = [['laser', laserPaused() && th.laser ? `Laser · back ${LASER_BACK.day}` : 'Laser', th.laser && !laserPaused()], ['router', 'CNC router', !th.laserOnly]].map(([k, l, ok]) =>
     `<label${ok ? '' : ` title="${k === 'laser' ? (th.laser ? `Laser cutting is paused until ${LASER_BACK.day}` : 'The laser can’t cut this material or thickness') : 'This thickness is cut on the laser only'}"`}><input type="radio" name="proc" value="${k}"${k === state.process ? ' checked' : ''}${ok ? '' : ' disabled'}><span>${l}</span></label>`).join('');
+  renderProfiles();
 }
 // The laser note above the first step (custom-cut.html): gone once the laser is back.
 function renderLaserNote() {
@@ -161,7 +181,7 @@ function setMode(mode) {
 const realThickness = () => actualThickness(state.material, state.thickness);
 
 function readSpec() {
-  const common = { blank: MATERIALS[state.material].sign ? $('blank').value : undefined, material: state.material, thickness: state.thickness, process: state.process, edge: $('edge').value, color: $('color').value, qty: $('q').value, note: $('note').value.trim(), tight: $('tight').checked };
+  const common = { blank: MATERIALS[state.material].sign ? $('blank').value : undefined, material: state.material, thickness: state.thickness, process: state.process, edge: $('edge').value, color: $('color').value, qty: $('q').value, note: $('note').value.trim(), tight: $('tight').checked, ...($('profile') && $('profile').value ? { profile: $('profile').value, profileIn: $('profile-in').checked } : {}) };
   if (state.mode === 'file') {
     const f = state.file;
     if (!f) return null;
@@ -419,6 +439,7 @@ function update() {
     $('cc-scale').textContent = `1″ = ${s.toFixed(1)} px on screen`;
   } else emptyBoard('Enter a size');
   $('plan').textContent = it.width > 0 ? planText(it, sp ? sp.list[0].p.plan : p.plan) : '';
+  syncProfile(sp ? sp.list.map((x) => x.n.item) : [it]);
   $('tight-fld').style.display = m.sign ? 'none' : '';
   $('tight-r').textContent = fmtRadius(2 * minCorner(th));
   $('tight-fld').hidden = !(it.width > 0) || it.process === 'laser' || (it.kind !== 'file' && it.shape !== 'star');
@@ -482,6 +503,7 @@ function planText(it, plan) {
   if (plan.secondBit) bits.push(`then a ${fmtBit(plan.secondBit)} bit for ${it.tight ? 'the tighter corners and small holes' : 'the small holes'}`);
   let out = bits.join(', ') + '.';
   if (plan.tabs) out += ` Held with tabs (parts under ${SHOP.tabsUnder}″ × ${SHOP.tabsUnder}″), which we sand off.`;
+  if (it.profile) out += ` The ${profileOf(it.profile).kind === 'r' ? 'roundover' : 'chamfer'} is added after cutting, so the 3D view shows square edges.`;
   // Standard inside corners: the bit's radius, unless the customer asks for tighter ones.
   out += it.tight ? ` Inside corners: as tight as ${fmtRadius(2 * minCorner(m.thicknesses[it.thickness]))} radius.`
     : ` Inside corners come out rounded to about ${fmtRadius(plan.bit)} radius, the bit's own curve.${it.kind === 'file' && it.insideRadius != null && it.insideRadius < plan.bit / 2 - 1e-6 ? ' Your drawing has tighter ones: tick the box below if they matter.' : ''}${m.thicknesses[it.thickness].laser ? ' The laser cuts them nearly sharp.' : ''}`;
@@ -760,7 +782,7 @@ document.addEventListener('change', (e) => {
   if (t.name === 'mode') { setMode(t.value); renderFeatures(); }
   else if (t.name === 'mat') { picked = true; blankAuto = true; state.material = t.value; state.process = startMachine(MATERIALS[t.value]); renderThicknesses(); fixOps(); renderFeatures(); }
   else if (t.name === 'th') { picked = true; state.thickness = t.value; syncPicks(); renderProcs(); if (MATERIALS[state.material].sign) renderBlanks(); fixOps(); renderFeatures(); }
-  else if (t.name === 'proc') { state.process = t.value; fixOps(); renderFeatures(); }
+  else if (t.name === 'proc') { state.process = t.value; renderProfiles(); fixOps(); renderFeatures(); }
   else if (t.closest && t.closest('#feat-list')) {
     const li = t.closest('li'), g = +li.dataset.g, f = state.file;
     if (t.matches('[data-op]')) f.ops[g] = t.value === 'p' ? Math.min(0.125, maxPocket(realThickness())) : t.value === 'v' ? `v${Math.min(VCARVE.def, maxVcarve(realThickness()))}` : t.value;
@@ -786,7 +808,7 @@ $('zip').addEventListener('input', () => {
   renderCart();
 });
 $('zip').addEventListener('blur', () => { $('zip').value = zip; });
-['holes', 'edge', 'color', 'tight'].forEach((id) => $(id).addEventListener('change', update));
+['holes', 'edge', 'color', 'tight', 'profile', 'profile-in'].forEach((id) => $(id) && $(id).addEventListener('change', update));
 $('blank').addEventListener('change', () => { blankAuto = false; update(); });
 $('breaks').addEventListener('click', (e) => { const b = e.target.closest('[data-q]'); if (!b) return; $('q').value = b.dataset.q; touched = true; update(); const on = $('breaks').querySelector('.on'); if (on) on.focus({ preventScroll: true }); });
 $('q-dn').addEventListener('click', () => { $('q').value = Math.max(1, (parseInt($('q').value, 10) || 1) - 1); update(); });
@@ -901,6 +923,7 @@ $('cart-list').addEventListener('click', (e) => {
     renderMaterials(); renderThicknesses(); renderStatic();
     $('w').value = it.width; $('h').value = it.height; $('r').value = it.radius || 0.5; $('n').value = it.sides || 6;
     $('holes').value = it.holes; $('hs').value = fmtFrac(parseFloat(it.holeSize)).replace('″', ''); $('hi').value = it.holeInset ? fmtFrac(it.holeInset).replace('″', '') : ''; $('edge').value = it.edge; $('q').value = it.qty; $('note').value = it.note || ''; $('tight').checked = !!it.tight;
+    if ($('profile')) { $('profile').value = it.profile || ''; $('profile-in').checked = !!it.profileIn; }
     if (it.color) $('color').value = it.color;
     if (it.blank) { blankAuto = false; renderBlanks(); $('blank').value = it.blank; }
     cart.splice(+ed.dataset.edit, 1); save(); renderCart(); update();

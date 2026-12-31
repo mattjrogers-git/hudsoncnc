@@ -27,7 +27,7 @@
 //   /admin/file/<id>        an uploaded drawing, as the customer sent it
 //
 // Sign-in is one password (the ADMIN_PASSWORD secret), kept in a signed cookie for 30 days.
-import { actualThickness, minCorner, MATERIALS, SHOP, LASER, ROUTER_BITS, describe, fmtFrac, fmtBit, vDepth, bevelOf, bevelClear, shown, stockSize, SHIPPING, rushDay, shopToday } from '../shop/pricing.js';
+import { actualThickness, minCorner, MATERIALS, SHOP, LASER, ROUTER_BITS, describe, profileName, fmtFrac, fmtBit, vDepth, bevelOf, bevelClear, shown, stockSize, SHIPPING, rushDay, shopToday } from '../shop/pricing.js';
 import { pricesPage, savePrices, addPage, saveAdd, removePage, saveRemove, saveRestore, renamePage, saveRename } from './prices.js';
 import { lastCleanup } from './cleanup.js';
 import { loadStock, saveStock, quarter } from './stock.js';
@@ -240,7 +240,7 @@ async function orderPage(env, o, site, msg = '', labelHtml = '', mailHtml = '', 
       <dt>Machine</dt><dd>${it.process === 'laser' ? 'Laser' : `Router${pl ? `: ${fmtBit(pl.bit)} bit, ${pl.passes} passes${pl.secondBit ? `, then ${fmtBit(pl.secondBit)} for tight corners` : ''}${pl.tabs ? ', tabs' : ''}` : ''}`}</dd>
       <dt>Size</dt><dd class="mono">${esc(it.width)}″ × ${esc(it.height)}″${it.kind === 'file' ? ` · ${esc(it.cutLength)}″ of cutting · ${esc(it.pierces)} paths${it.insideRadius != null ? ` · tightest inside corner ${esc(it.insideRadius)}″` : ''}` : ''}</dd>
       ${eachOf(it) > 1 ? `<dt>Parts</dt><dd>${eachOf(it)} separate parts in the drawing × ${esc(it.qty)} = <b>${lineParts(l)}</b></dd>` : ''}
-      <dt>Edges</dt><dd>${esc(it.edge)}</dd>${job ? '' : `<dt>Price</dt><dd class="mono">${esc(it.qty)} × ${money(l.unit)} = ${money(l.total)}</dd>`}
+      <dt>Edges</dt><dd>${esc(it.edge)}${it.profile ? `<br><b>${esc(profileName(it.profile))}${it.profileIn ? ', cutouts too' : ', outside edge only'}</b>` : ''}</dd>${job ? '' : `<dt>Price</dt><dd class="mono">${esc(it.qty)} × ${money(l.unit)} = ${money(l.total)}</dd>`}
       ${it.note ? `<dt>${job ? 'Note' : 'Customer note'}</dt><dd><b>${esc(it.note)}</b></dd>` : ''}
       ${it.kind === 'file' && it.fileId ? `<dt>Drawing</dt><dd><a href="/admin/file/${esc(it.fileId)}">Download ${esc(it.fileName)}</a> (units: ${esc(it.units)})</dd>` : ''}</dl>
       ${opsSummary(it)}${job && !l.cut && ['new', 'hold'].includes(o.status) ? partForm(o, l, i, locked) : ''}</div></div>`;
@@ -432,7 +432,7 @@ async function groupLayout(env, g, inv, { quick = false } = {}) {
       // Small router parts are held with tabs. (The older layout also gave them SHOP.tabExtra of room; now every part is
       // one spacing apart, so tabs on neighbors line up across the gap.)
       const own = geo.own || geo, tabs = !sh.laser && Math.max(own.w, own.h) < SHOP.tabsUnder;
-      parts.push({ label, line: e.label, w: geo.w, h: geo.h, contours: geo.contours, qty, gap: tabs && older ? SHOP.tabExtra : 0, tabs, second, grain: older ? olderGrain(g.item.material, own) : needsGrain(g.item.material, own), tight: !!it.tight });
+      parts.push({ label, line: e.label, w: geo.w, h: geo.h, contours: geo.contours, qty, gap: tabs && older ? SHOP.tabExtra : 0, tabs, second, grain: older ? olderGrain(g.item.material, own) : needsGrain(g.item.material, own), tight: !!it.tight, work: it.profile ? `${profileName(it.profile).replace('″', '"')}${it.profileIn ? ', cutouts too' : ', outside edge only'}` : '' });
     };
     const apart = older ? null : await piecesIn2(env, it).catch(() => null);
     e.apart = apart && apart.map((p) => ({ letter: p.letter, n: e.pieces ? e.pieces[p.letter] || 0 : p.n * e.qty })).filter((p) => p.n);
@@ -617,6 +617,8 @@ function batchNotes(it, lay, sh, only = 0) {
   const second = [...new Set(sheets.flatMap((s) => s.placed.filter((c) => c.part.second).map((c) => `${c.part.label} (${fmtBit(c.part.second).replace('″', '"')}${c.part.tight ? ', customer asked for tight corners' : ''})`)))];
   if (!sh.laser) n.push(`Inside corners: the ${fmtBit(sh.plan.bit).replace('″', '"')} bit's own radius unless listed below.`);
   if (second.length) n.push(`Second, smaller bit for holes narrower than the main bit, or tight corners: ${second.join(', ')}. Tightest corner: ${sz(minCorner(th))} mm radius.`);
+  const work = [...new Set(sheets.flatMap((s) => s.placed.filter((c) => c.part.work).map((c) => `${c.part.label} (${c.part.work})`)))];
+  if (work.length) n.push(`EDGE WORK after cutting: ${work.join('; ')}.`);
   const grain = [...new Set(sheets.flatMap((s) => s.placed.filter((c) => c.part.grain).map((c) => c.part.label)))];
   const across = sheets.map((s, i) => (s.grainX ? (only || i + 1) : 0)).filter(Boolean);
   if (grain.length) n.push(`Grain runs along ${across.length === sheets.length ? 'X' : `Y${across.length ? ` (along X on sheet ${across.join(', ')})` : ''}`}. Kept lengthwise with the grain (${!lay.shapes || mat.grain ? 'over 2:1' : 'over 305 mm long and 2.5:1'}): ${grain.join(', ')}.`);

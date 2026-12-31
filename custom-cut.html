@@ -672,8 +672,11 @@
       <div class="dims">
         <label class="fld" id="color-fld" hidden style="grid-column: span 2"><span id="color-lab">Color</span><select id="color"></select></label>
         <label class="fld" id="edge-fld"><span>Edges</span><select id="edge"></select></label>
+        <label class="fld" id="profile-fld" hidden style="grid-column: span 2"><span>Roundover or chamfer</span><select id="profile"></select></label>
         <label class="fld" id="blank-fld" hidden style="grid-column: span 2"><span>Blank size</span><select id="blank"></select></label>
       </div>
+      <label class="tight" id="profile-in-fld" hidden><input type="checkbox" id="profile-in"><span id="profile-in-lab"></span></label>
+      <p class="hint" id="profile-hint" hidden>One side is the face shown in your drawing. Thin stock has fewer sizes, because the bit needs some flat edge to ride on.</p>
       <p class="hint" id="size-hint"></p>
       <p class="plan" id="plan"></p>
       <label class="tight" id="tight-fld" hidden><input type="checkbox" id="tight"><span>I need tighter inside corners than this. We finish them with a smaller bit, down to <span id="tight-r">1/16″</span> radius, which adds a bit change to the price.</span></label>

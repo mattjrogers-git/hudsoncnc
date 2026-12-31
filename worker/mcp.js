@@ -188,6 +188,8 @@ const TOOLS = [
       units: str('The drawing units. Default auto: what the file says.', { enum: ['auto', 'in', 'mm'] }),
       machine: str('Default: the laser for acrylic it can cut, else the router.', { enum: ['router', 'laser'] }),
       edge: str('An edge finish from list_materials. Default cut.'),
+      edge_profile: str('A roundover or chamfer, at extra cost: a key from edge_profiles in list_materials for this thickness, like r0.25x1 (1/4 inch roundover on one side) or c0.125x2 (1/8 inch chamfer on both sides). Default none. Router parts only.'),
+      profile_cutouts: { type: 'boolean', description: 'With edge_profile: do the cutouts too, not just the outside edge. Default false.' },
       color: str('A color from list_materials, where a material has them.'),
       layout: str('For a file with several parts: price them separately, or together as one layout. Default auto: whichever costs less.', { enum: ['auto', 'separate', 'together'] }),
       note: str('A note for the shop, up to 200 characters.'),
@@ -203,6 +205,8 @@ const TOOLS = [
       thickness: str('A thickness key from list_materials, or a label or nominal size such as "3/4" or "6 mm".'),
       color: str('A color from list_materials, where a material has them.'),
       edge: str('An edge finish from list_materials. Default cut.'),
+      edge_profile: str('A roundover or chamfer, at extra cost: a key from edge_profiles in list_materials for this thickness, like r0.25x1 (1/4 inch roundover on one side) or c0.125x2 (1/8 inch chamfer on both sides). Default none. Router parts only.'),
+      profile_cutouts: { type: 'boolean', description: 'With edge_profile: do the cutouts too, not just the outside edge. Default false.' },
       machine: str('Default: the laser for acrylic it can cut, else the router.', { enum: ['router', 'laser'] }),
       corner_radius: { type: 'number', description: 'Corner radius in inches, for the shape rounded.' },
       sides: { type: 'integer', description: 'Sides of a polygon (3 to 12) or points of a star (4 to 12).' },
@@ -230,7 +234,7 @@ function listMaterials() {
     thicknesses: P.shownThicknesses(m).map(([k, t]) => {
       const max = P.maxSize(m, t, t.laserOnly ? 'laser' : 'router'), laser = !!t.laser && !m.sign && !P.laserPaused();
       const bed = laser && !t.laserOnly ? P.maxSize(m, t, 'laser') : null;
-      return { key: k, label: t.label, in_stock: !P.thicknessOut(t), laser, router: !t.laserOnly, max_part_in: [max.w, max.l], ...(max.wide ? { max_square_part_in: [max.wide.w, max.wide.l] } : {}), ...(t.laserOnly && !laser ? { unavailable_until: P.LASER_BACK.day } : {}), ...(bed ? { max_laser_part_in: [bed.w, bed.l] } : {}), on_sale: !!P.activeSale(t) };
+      return { key: k, label: t.label, in_stock: !P.thicknessOut(t), laser, router: !t.laserOnly, max_part_in: [max.w, max.l], ...(max.wide ? { max_square_part_in: [max.wide.w, max.wide.l] } : {}), ...(t.laserOnly && !laser ? { unavailable_until: P.LASER_BACK.day } : {}), ...(bed ? { max_laser_part_in: [bed.w, bed.l] } : {}), on_sale: !!P.activeSale(t), edge_profiles: P.profilesFor(key, k) };
     }),
     edges: m.edges.slice(), colors: (m.colors || []).slice(),
     lead_time: (m.lead === 'order' ? P.LEAD.order : P.LEAD.stock).text,
@@ -239,7 +243,7 @@ function listMaterials() {
   }));
   const text = materials.map((m) => [
     `${m.key}: ${m.name}${m.ordered_on_site_only ? ' (signs: ordered on the site, not priced here)' : ''}`,
-    ...m.thicknesses.map((t) => `  ${t.key}: ${t.label}, ${[t.laser && 'laser', t.router && 'router'].filter(Boolean).join(' or ') || `laser only, not available until ${t.unavailable_until}`}, parts up to ${t.max_part_in.join(' x ')}${t.max_square_part_in ? ` or ${t.max_square_part_in.join(' x ')}` : ''} in${t.max_laser_part_in ? ` (laser ${t.max_laser_part_in.join(' x ')} in)` : ''}${t.in_stock ? '' : ', out of stock'}${t.on_sale ? ', on sale' : ''}`),
+    ...m.thicknesses.map((t) => `  ${t.key}: ${t.label}, ${[t.laser && 'laser', t.router && 'router'].filter(Boolean).join(' or ') || `laser only, not available until ${t.unavailable_until}`}, parts up to ${t.max_part_in.join(' x ')}${t.max_square_part_in ? ` or ${t.max_square_part_in.join(' x ')}` : ''} in${t.max_laser_part_in ? ` (laser ${t.max_laser_part_in.join(' x ')} in)` : ''}${t.in_stock ? '' : ', out of stock'}${t.on_sale ? ', on sale' : ''}${t.edge_profiles.length ? `; edge profiles ${t.edge_profiles.join(' ')}` : ''}`),
     `  Edges: ${m.edges.join(', ')}${m.colors.length ? `. Colors: ${m.colors.join(', ')}` : ''}`,
   ].join('\n')).join('\n');
   return { content: [{ type: 'text', text: `${P.laserPaused() ? `${laserNote()}\n` : ''}${text}\nIn stock: ${P.LEAD.stock.text} Out of stock or ordered in: ${P.LEAD.order.text}` }], structuredContent: { ...(P.laserPaused() ? { notice: laserNote() } : {}), materials } };
@@ -379,6 +383,17 @@ function depthNames(source, kind) {
   return false;
 }
 
+// edge_profile and profile_cutouts, as the item holds them.
+function profileArgs(args, mk, thickness, machine) {
+  const list = P.profilesFor(mk, thickness), v = text(args, 'edge_profile', 60).trim().toLowerCase(), cut = args.profile_cutouts;
+  if (cut !== undefined && cut !== null && typeof cut !== 'boolean') fail('profile_cutouts is true or false.');
+  if (!v || v === 'none') { if (cut) fail('profile_cutouts goes with an edge_profile.'); return {}; }
+  if (machine === 'laser') fail('Roundovers and chamfers are for parts cut on the router. Use the router.');
+  if (!list.length) fail('This thickness is too thin for a roundover or chamfer. Leave edge_profile out.');
+  if (!list.includes(v)) fail(`For edge_profile in this thickness, use ${list.join(' or ')}.`);
+  return { profile: v, ...(cut ? { profileIn: true } : {}) };
+}
+
 async function priceDrawing(args, env, site) {
   needFiles(env);
   if (typeof args.drawing !== 'string' || !args.drawing.trim()) fail('Send the drawing as the text of an SVG or DXF file.');
@@ -394,6 +409,7 @@ async function priceDrawing(args, env, site) {
   if (machine === 'laser' && !th.laser) fail(`The laser can't cut ${th.label} ${m.short}. Use the router.`);
   if (machine === 'router' && th.laserOnly) fail(`${th.label} ${m.short} is cut on the laser only.`);
   const edge = choice(args, 'edge', m.edges, m.edges[0]);
+  const profile = profileArgs(args, mk, thickness, machine);
   const color = choice(args, 'color', m.colors || [], m.colors ? m.colors[0] : '');
   const layout = choice(args, 'layout', ['auto', 'separate', 'together'], 'auto');
   const note = text(args, 'note', 200).trim();
@@ -416,7 +432,7 @@ async function priceDrawing(args, env, site) {
   if (!whole.contours.length) fail('We couldn’t find any cut lines in this file. Make sure the shapes are lines or paths, not text or an image.');
 
   // From here on: the same steps as readSpec, partSpecs, and splitPrice in shop/custom-cut.js.
-  const base = { kind: 'file', rev: 2, material: mk, thickness, process: machine, edge, color, qty, note, tight: false, fileName, units };
+  const base = { kind: 'file', rev: 2, material: mk, thickness, process: machine, edge, color, qty, note, tight: false, fileName, units, ...profile };
   const spec = (x, ops, more) => ({ ...base, tooMany: !!x.tooMany, width: x.width, height: x.height, cutLength: x.cutLength, pierces: x.pierces, insideRadius: x.insideRadius, groups: withCarve(x, ops), ops, ...more });
   const ops = whole.fileOps.slice();
   const split = splitParts(drawing, units, whole);
@@ -473,6 +489,7 @@ async function priceSimple(args, env, site) {
   if (machine === 'laser' && !th.laser) fail(`The laser can't cut ${th.label} ${m.short}. Use the router.`);
   if (machine === 'router' && th.laserOnly) fail(`${th.label} ${m.short} is cut on the laser only.`);
   const edge = choice(args, 'edge', m.edges, m.edges[0]);
+  const profile = profileArgs(args, mk, thickness, machine);
   const color = choice(args, 'color', m.colors || [], m.colors ? m.colors[0] : '');
   const radius = inches(args, 'corner_radius'), holeSize = inches(args, 'hole_size'), holeInset = inches(args, 'hole_inset');
   const holes = choice(args, 'holes', Object.keys(P.HOLE_LAYOUTS), 'none');
@@ -489,7 +506,7 @@ async function priceSimple(args, env, site) {
     if (!(Number.isInteger(sides) && sides >= a && sides <= b)) fail(`Give the number of ${shape === 'star' ? 'points' : 'sides'} as sides, ${a} to ${b}.`);
   } else if (args.sides) fail('sides is only for the shapes polygon and star.');
   const n = P.normalize({
-    kind: 'shape', material: mk, thickness, process: machine, edge, color, qty: quantityOf(args.quantity), note: text(args, 'note', 200).trim(), tight: false,
+    kind: 'shape', material: mk, thickness, process: machine, edge, color, qty: quantityOf(args.quantity), note: text(args, 'note', 200).trim(), tight: false, ...profile,
     shape, width, height, radius: radius || 0.5, sides: sides || 6, holes, holeSize: holeSize || 0.1875, holeInset,
   });
   if (!n.ok) fail(`${n.errors.join(' ')} Questions: ${CONTACT}`);
