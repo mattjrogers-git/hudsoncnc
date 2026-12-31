@@ -245,6 +245,19 @@ export const MATERIALS = {
       '0.484': { pf: 1.25, label: '12.3 mm (1/2″)', cost: 1.8, maxW: 59.5, maxL: 59.5, lbPerSqFt: 1.6, sheet: [60, 60] },
     },
   },
+  // Factory finished on both faces. LeNoble quote 324229 (Sasha, 2026-12-31, good to 2027-01-30), BB/BB, 1-10 sheet prices plus 15%,
+  // Matt's rule for the other birch: 3/4″ 4x8 $110.40 -> $126.96, 1/2″ 5x5 $69.75 -> $80.21. The two come in those sheet sizes only.
+  // lead: 'order' until sheets are kept in the shop; then make it 'stock' and count them on /admin/stock. Not measured yet.
+  'baltic-birch-prefinished': {
+    name: 'Prefinished Baltic birch plywood', short: 'Prefinished birch', group: 'Wood', lead: 'order',
+    router: { ipm: 400, passes: [[0.5, 2], [1, 3]] },
+    blurb: 'Baltic birch with a factory finish on both faces, for cabinets, drawers, and shelves. BB grade, so expect some patches on both faces. Cut edges are bare wood. Router-cut only.',
+    edges: ['cut', 'sanded'], tones: ['#e9cf9f', '#d0ab74'],
+    thicknesses: {
+      '0.472': { pf: 1.25, label: '12\u00a0mm (1/2″)', cost: 3.2085, maxW: 59.5, maxL: 59.5, lbPerSqFt: 1.6, sheet: [60, 60] },
+      '0.709': { pf: 1.25, label: '18\u00a0mm (3/4″)', cost: 3.9675, maxW: 47.5, maxL: 95.5, lbPerSqFt: 2.4 },
+    },
+  },
   'acx': {
     name: 'ACX plywood', short: 'ACX plywood', group: 'Wood', lead: 'stock',
     router: { ipm: 400, passes: [[0.5, 2], [1, 3]] },
