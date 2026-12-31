@@ -294,7 +294,7 @@ function thicknessOf(mk, m, v) {
     const n = mm ? +mm[1] : inchNumber(bare);
     if (!(n > 0)) none();
     if (mm || (n > 2 && !want.endsWith('"'))) {
-      hits = list.filter(([, t]) => [...plain(t.label).matchAll(/([\d.]+) ?mm/g)].some((x) => +x[1] === n));
+      hits = list.filter(([, t]) => [...plain(t.label).replace(/± ?[\d.]+ ?mm/, "").matchAll(/([\d.]+) ?mm/g)].some((x) => +x[1] === n));
       if (!hits.length) hits = list.filter(([k]) => Math.abs(P.actualThickness(mk, k) * 25.4 - n) <= 0.25);
     } else {
       // The nominal size in the label comes first ("3/4″ (18 mm, 0.709″)"), so it wins over an actual thickness.
