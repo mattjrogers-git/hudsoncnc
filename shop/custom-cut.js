@@ -1064,6 +1064,12 @@ document.querySelectorAll('[data-minimum]').forEach((el) => { el.textContent = `
 if (matchMedia('(pointer: coarse)').matches) $('drop-b').textContent = 'Tap to choose an SVG or DXF';
 renderMaterials(); renderThicknesses(); renderStatic(); setMode('file'); update(); renderCart();
 
+// Most people who come from a search ad want a size, not a file, so they start on "No drawing?". A search for DXF or SVG cutting starts on the upload.
+function fromAd() {
+  const q = new URLSearchParams(location.search);
+  return (q.get('utm_medium') === 'cpc' || ['gclid', 'gbraid', 'wbraid'].some((k) => q.get(k))) && !/dxf|svg/i.test(q.get('utm_term') || '');
+}
+
 // ---------- hand-off from the homepage's instant price tool ----------
 // A dropped drawing arrives once in sessionStorage; a typed request arrives as ?ask=.
 {
@@ -1086,7 +1092,7 @@ renderMaterials(); renderThicknesses(); renderStatic(); setMode('file'); update(
     setMode('shape'); touched = true;
     $('ask').value = ask;
     applyAsk();
-  }
+  } else if (fromAd()) { setMode('shape'); renderFeatures(); update(); }
   if ((h && h.kind === 'file') || ask) requestAnimationFrame(() => $('build').scrollIntoView({ block: 'start' }));
 }
 

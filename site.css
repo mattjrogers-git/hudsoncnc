@@ -437,6 +437,11 @@ section.sec { padding-block: clamp(72px, 10vw, 140px); }
 .crumbs i { font-style: normal; color: var(--rule-2); }
 .actions { display: flex; flex-wrap: wrap; gap: 12px; }
 @media (max-width: 900px) { .page-hero .wrap { grid-template-columns: minmax(0, 1fr); } }
+/* The Google rating under a page's headline: price tool, speaker cabinets, and spoilboards */
+.cc-stars { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; justify-self: start; min-height: 32px; color: var(--ink); text-decoration: none; font-size: 1rem; }
+.cc-stars i { font-style: normal; color: #b86e00; letter-spacing: .08em; font-size: 1.15rem; line-height: 1; }
+.cc-stars span { text-decoration: underline; text-underline-offset: 3px; text-decoration-color: var(--rule-2); }
+.cc-stars:hover span { text-decoration-color: currentColor; }
 
 /* drifting photo strip: moves sideways as the page scrolls */
 .strip { overflow: hidden; }

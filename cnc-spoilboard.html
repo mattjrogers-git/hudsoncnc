@@ -154,6 +154,9 @@
     <div class="copy">
       <nav class="crumbs" aria-label="Breadcrumb"><a href="./">Hudson Valley CNC</a><i>/</i><a href="cut-to-size">Cut to size</a><i>/</i><span>Spoilboards and work tops</span></nav>
       <h1>Spoilboards, cut for your machine.</h1>
+      <script>/* ?board=mft: someone who came for an MFT-style top reads about that first */
+      if (new URLSearchParams(location.search).get('board') === 'mft') document.querySelector('h1').textContent = 'MFT-style tops, cut to order.';</script>
+      <a class="cc-stars" href="https://g.page/r/CUB6UN1DRiqjEBM" target="_blank" rel="noopener"><i aria-hidden="true">★★★★★</i><span>5.0 on Google reviews</span></a>
     </div>
     <div class="side">
       <p class="lede">Pick your CNC machine or enter your own size. Add holes for inserts, T-track slots, dog holes, or vacuum grooves, see the price, and order. We cut it in MDF or Baltic birch.</p>
