@@ -20,6 +20,7 @@ export function lookOf(mat, { key = '', t = 0.25, color = '', laser = false } = 
   const look = { face: a, edge: b, kind: 'plain', rough: 0.75, clear: false, plies: 0, cap: 0, core: '', line: wood ? '#4a2c14' : '#5c6469' };
   if (/birch/.test(key)) Object.assign(look, { kind: 'ply', plies: Math.max(3, Math.round(mm / 1.4) | 1) });
   else if (/poplar|acx|ply/.test(key) && wood) Object.assign(look, { kind: 'ply', plies: /acx/.test(key) ? 7 : Math.max(3, Math.round(mm / 1.8) | 1) });
+  else if (/melamine/.test(key)) Object.assign(look, { edge: '#c2a27a', rough: 0.4 }); // white faces, raw core on the cut edge
   else if (wood && mat.grain) look.kind = 'solid';
   else if (key === 'acrylic-clear') Object.assign(look, { clear: true, rough: 0.06, line: '#ffffff' });
   else if (mat.group === 'Acrylic') Object.assign(look, { rough: 0.12, line: /black/.test(key) ? '#c9ced2' : '#7b848a' });

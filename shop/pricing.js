@@ -332,7 +332,7 @@ export const MATERIALS = {
     name: 'White melamine', short: 'White melamine', group: 'Wood', lead: 'stock',
     router: { ipm: 400, passes: [[0.5, 2], [1, 3]] },
     blurb: 'White melamine on both faces, for cabinet boxes, shelves, and closets. It wipes clean and needs no paint. Cut edges show the raw core, so plan on edge banding where they show. Indoor use. Router-cut only.',
-    edges: ['cut'], tones: ['#f7f7f4', '#c2a27a'],
+    edges: ['cut'], tones: ['#f7f7f4', '#e9e8e3'],
     thicknesses: {
       '0.75': { pf: 1.25, label: '3/4″', cost: 1.3524, maxW: 47.5, maxL: 95.5, lbPerSqFt: 3.0 },
     },
