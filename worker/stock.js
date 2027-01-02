@@ -16,17 +16,24 @@ const empty = () => ({ schema: SCHEMA, mode: 'order', counts: {}, avail: {}, log
 
 // 5' x 5' Baltic birch on hand when those counts started (Matt, 2026-12-26). Put in once; the Stock page keeps them from then on.
 const START = { tag: '5x5-2026-12-26', counts: { 'baltic-birch/0.709/5x5': 2, 'baltic-birch/0.945/5x5': 2 } };
-// A shelf count Matt gave in chat. Put in once, unless he has changed that count on the Stock page since; open orders still come out of it.
-const COUNTED = { tag: 'birch-3mm-2026-12-29', at: '2026-12-30T00:32:00.000Z', key: 'baltic-birch/0.118', n: 10 };
-export function addCounted(s) {
-  const { tag, at, key, n } = COUNTED;
+// Shelf counts Matt gave in chat. Each goes in once, unless he has changed that count on the Stock page since; open orders still come out of it.
+// A 0 is a sheet that's on order: the quote page shows 2–3 weeks until it's typed into Received.
+const COUNTED = [
+  { tag: 'birch-3mm-2026-12-29', at: '2026-12-30T00:32:00.000Z', counts: { 'baltic-birch/0.118': 10 } },
+  { tag: 'prefinished-2027-01-02', at: '2027-01-02T14:00:00.000Z', counts: { 'melamine-white/0.75': 6, 'baltic-birch-prefinished/0.472': 0, 'baltic-birch-prefinished/0.709': 0, 'maple-ply-prefinished/0.25': 0, 'maple-ply-prefinished/0.75': 0 } },
+];
+export const addCounted = (s) => COUNTED.reduce(addOne, s);
+function addOne(s, { tag, at, counts }) {
   if ((s.started || []).includes(tag)) return s;
-  const out = { ...s, started: [...(s.started || []), tag] }, from = key in s.counts ? s.counts[key] : null;
-  if (from === n || (s.log || []).some((l) => l.key === key && l.at > at)) return out;
-  const a = (s.avail || {})[key] || {}, reserved = a.reserved || 0;
-  out.counts = { ...s.counts, [key]: n };
-  out.avail = { ...s.avail, [key]: { ...a, free: quarter(n - reserved), reserved, offcuts: a.offcuts || [] } };
-  out.log = [{ at, key, from, to: n, why: 'counted by Matt' }, ...(s.log || [])];
+  const out = { ...s, started: [...(s.started || []), tag], counts: { ...s.counts }, avail: { ...s.avail }, log: [...(s.log || [])] };
+  for (const [key, n] of Object.entries(counts)) {
+    const from = key in s.counts ? s.counts[key] : null;
+    if (from === n || (s.log || []).some((l) => l.key === key && l.at > at)) continue;
+    const a = (s.avail || {})[key] || {}, reserved = a.reserved || 0;
+    out.counts[key] = n;
+    out.avail[key] = { ...a, free: quarter(n - reserved), reserved, offcuts: a.offcuts || [] };
+    out.log.unshift({ at, key, from, to: n, why: n ? 'counted by Matt' : 'on order, not here yet' });
+  }
   return out;
 }
 export function addStart(s) {

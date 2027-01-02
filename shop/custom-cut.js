@@ -1,6 +1,6 @@
 // Custom Cut page: reads an uploaded drawing (or builds a simple shape), draws it to scale,
 // prices it live from pricing.js, and keeps the order in this browser until checkout.
-import { SHOP, RUSH, RUSH_PROMISE, rushDay, SHIPPING, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, LASER_BACK, laserPaused, startMachine, minCorner, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, actualThickness, vDepth, bevelOf, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, sizeText, setupWords, minimumNote, maxPocket, fetchSettings, needsDrawing, needsSetup, routerPlan, pocketBit, maxBreak, activeSale, SIGN, blankDims, blankUsable, blankSqFt, blankFor, shown as offered, shownThicknesses, stockState, wideInStock, thicknessOut, STOCK } from './pricing.js';
+import { SHOP, RUSH, RUSH_PROMISE, rushDay, SHIPPING, MATERIALS, EDGES, SHAPES, HOLE_LAYOUTS, HOLE_SIZES, LASER, LASER_BACK, laserPaused, startMachine, minCorner, ROUTER, POCKET, SIDES, INSET_SHAPES, autoInset, VCARVE, maxVcarve, actualThickness, vDepth, bevelOf, holeSpots, shapePoints, normalize, priceItem, priceCart, perimeter, fmtIn, fmtFrac, fmtBit, fmtRadius, maxSize, sizeText, setupWords, minimumNote, maxPocket, fetchSettings, needsDrawing, needsSetup, routerPlan, pocketBit, maxBreak, activeSale, SIGN, blankDims, blankUsable, blankSqFt, blankFor, shown as offered, shownThicknesses, stockState, wideInStock, thicknessOut, orderedIn, STOCK } from './pricing.js';
 // Reads "3/16", "1 1/2", "2", or "0.25" as inches.
 function inches(v) {
   const t = String(v || '').trim().replace(/["″]|in(ch(es)?)?$/i, '').trim();
@@ -78,12 +78,12 @@ const board = () => (state.mode === 'file' ? state.file && (state.file.group ||=
 const radio = (name, value, checked, inner, cls = '') => `<label class="${cls}"><input type="radio" name="${name}" value="${value}"${checked ? ' checked' : ''}>${inner}</label>`;
 function renderMaterials() {
   $('mats').innerHTML = Object.entries(MATERIALS).filter(([, m]) => offered(m)).map(([k, m]) => radio('mat', k, k === state.material,
-    `<i class="sw" style="background:linear-gradient(135deg,${m.tones[0]},${m.tones[1]})"></i><small>${m.group}</small><b>${m.name}</b><span class="lead lead-${m.lead}">${m.lead === 'order' ? '2–3 weeks' : 'In stock'}</span>`, 'cc-mat')).join('');
+    `<i class="sw" style="background:linear-gradient(135deg,${m.tones[0]},${m.tones[1]})"></i><small>${m.group}</small><b>${m.name}</b><span class="lead lead-${orderedIn(m) ? 'order' : 'stock'}">${orderedIn(m) ? '2–3 weeks' : 'In stock'}</span>`, 'cc-mat')).join('');
   // The same list as a pull-down menu, which phones show instead of the cards.
   const sel = $('mat-sel');
   if (!sel) return;   // a page saved from before the menus: carry on without them
   const list = Object.entries(MATERIALS).filter(([, m]) => offered(m));
-  sel.innerHTML = [...new Set(list.map(([, m]) => m.group))].map((g) => `<optgroup label="${g}">${list.filter(([, m]) => m.group === g).map(([k, m]) => `<option value="${k}">${m.name}${m.lead === 'order' ? ' · 2–3 weeks' : ''}</option>`).join('')}</optgroup>`).join('');
+  sel.innerHTML = [...new Set(list.map(([, m]) => m.group))].map((g) => `<optgroup label="${g}">${list.filter(([, m]) => m.group === g).map(([k, m]) => `<option value="${k}">${m.name}${orderedIn(m) ? ' · 2–3 weeks' : ''}</option>`).join('')}</optgroup>`).join('');
   sel.value = state.material;
 }
 // Keeps the cards or buttons and the phone's pull-down menus on the same material and thickness.

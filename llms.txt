@@ -43,10 +43,13 @@ THICKNESS (nominal size, with the actual thickness in parentheses)
 - White acrylic: 1/8″ (3 mm, 0.118″)
 - Baltic birch plywood: 1/8″ (3 mm, 0.118″); 6 mm (0.236″); 1/4″ (6.35 mm, 0.25″); 3/8″ (9 mm, 0.354″); 1/2″ (12 mm, 0.472″); 3/4″ (18 mm, 0.709″); 1″ (24 mm, 0.945″)
 - Utility Baltic birch plywood: 1/2″ (12 mm ± 0.5 mm), unsanded, so check with us before sizing a joint
+- Prefinished Baltic birch plywood: 1/2″ (12 mm, 0.472″); 3/4″ (18 mm, 0.709″)
+- Prefinished maple plywood: 1/4″ finished one side: check with us before sizing a joint; 3/4″ finished both sides: check with us before sizing a joint
 - ACX plywood: 3/4″ (17.9 mm, 0.703″)
 - Italian poplar plywood: 1/2″ (12 mm, 0.472″)
 - Eastern white pine: 1/2″ (12.7 mm, 0.5″); 3/4″ (19 mm, 0.75″)
 - MDF: 1/4″ (about 6 mm) standard grade: check with us before sizing a joint; 1/2″ (12.7 mm, 0.5″) Ranger Board Premium, maker’s range 0.495″ to 0.505″; 3/4″ (19 mm, 0.75″) Ranger Board Premium, maker’s range 0.745″ to 0.755″
+- White melamine: 3/4″: check with us before sizing a joint
 - White PVC board: 1/4″ (about 6 mm) Sintra: check with us before sizing a joint; 1/2″ (12.7 mm, 0.5″) Sintra; 3/4″ (19 mm, 0.75″) Palight
 - PVC Reversible Building Panel: 1/4″ PVC panel: check with us before sizing a joint; 3/8″ (9.5 mm, 0.375″); 1/2″ Reversible PVC sheet: check with us before sizing a joint; 3/4″ (19 mm, 0.75″)
 
@@ -70,7 +73,7 @@ Write the request in this order: quantity, shape, width x height in inches, thic
 - 8 stars 6 inch in 1/2 poplar plywood
 
 Shapes: rectangle, rectangle with rounded corners, circle, oval, triangle, pentagon, hexagon, octagon, star, heart. Holes: 1 in the center, 1 or 2 at the top, or 4 in the corners.
-Materials: Baltic birch, utility birch plywood, poplar plywood, ACX plywood, pine, MDF, clear acrylic, white acrylic, black acrylic, white PVC. Use a thickness from the list above.
+Materials: Baltic birch, prefinished Baltic birch, utility birch plywood, prefinished maple plywood, poplar plywood, ACX plywood, pine, MDF, white melamine, clear acrylic, white acrylic, black acrylic, white PVC. Use a thickness from the list above.
 
 One link holds one part. Use digits, not words, for numbers. Ask the customer to check the size, quantity, and material on the page before ordering. The page shows the current price, so don't quote one from memory. For slots, pockets, engraving, or any other shape, make an SVG or DXF with the rules above and have the customer upload it at https://hudsoncnc.com/custom-cut. For materials not listed here, send them to https://hudsoncnc.com/contact.
 

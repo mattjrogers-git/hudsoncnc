@@ -247,6 +247,29 @@ export const MATERIALS = {
       '0.484': { pf: 1.25, label: '12\u00a0mm (1/2″)', spec: { mm: 12, tol: 0.5 }, cost: 1.8, maxW: 59.5, maxL: 59.5, lbPerSqFt: 1.6, sheet: [60, 60] },
     },
   },
+  // Prefinished birch and maple, and white melamine (Matt, 2027-01-02). Cost is a sheet's cost the way Matt set it that day, over 25 or
+  // 32 sq ft. The sheets aren't measured yet, so the sizes are nominal. byStock: these show as ordered in, 2–3
+  // weeks, until the Stock page says sheets are here, also when the counts can't be read.
+  'baltic-birch-prefinished': {
+    name: 'Prefinished Baltic birch plywood', short: 'Prefinished birch', group: 'Wood', lead: 'stock', byStock: true,
+    router: { ipm: 400, passes: [[0.5, 2], [1, 3]] },
+    blurb: 'Baltic birch with a factory finish on both faces, for cabinets, drawers, and shelves. BB grade, so expect some patches on both faces. Cut edges are bare wood. Router-cut only.',
+    edges: ['cut', 'sanded'], tones: ['#e9cf9f', '#d0ab74'],
+    thicknesses: {
+      '0.472': { pf: 1.25, label: '12\u00a0mm (1/2″)', cost: 3.3689, maxW: 59.5, maxL: 59.5, lbPerSqFt: 1.6, sheet: [60, 60] },
+      '0.709': { pf: 1.25, label: '18\u00a0mm (3/4″)', cost: 4.1659, maxW: 47.5, maxL: 95.5, lbPerSqFt: 2.4 },
+    },
+  },
+  'maple-ply-prefinished': {
+    name: 'Prefinished maple plywood', short: 'Prefinished maple', group: 'Wood', lead: 'stock', byStock: true,
+    router: { ipm: 400, passes: [[0.5, 2], [1, 3]] },
+    blurb: 'White maple plywood with a factory finish, for cabinets and built-ins. The 3/4″ is finished on both faces. The 1/4″ is finished on one face only, for cabinet backs and drawer bottoms. Cut edges are bare wood. Router-cut only.',
+    edges: ['cut', 'sanded'], tones: ['#f1dfc0', '#dcc194'],
+    thicknesses: {
+      '0.25': { pf: 1.25, label: '1/4″ finished one side', cost: 1.7267, maxW: 47.5, maxL: 95.5, lbPerSqFt: 0.8 },
+      '0.75': { pf: 1.25, label: '3/4″ finished both sides', cost: 4.1176, maxW: 47.5, maxL: 95.5, lbPerSqFt: 2.3 },
+    },
+  },
   'acx': {
     name: 'ACX plywood', short: 'ACX plywood', group: 'Wood', lead: 'stock',
     router: { ipm: 400, passes: [[0.5, 2], [1, 3]] },
@@ -303,6 +326,15 @@ export const MATERIALS = {
       '0.25': { pf: 1.3, label: '1/4″ (6 mm) standard grade', cost: 1.0, maxW: 47.5, maxL: 95.5, lbPerSqFt: 1.0, laser: true },
       '0.5':  { pf: 1.1, label: '1/2″ (12.7 mm) Ranger Board Premium', range: '0.495″ to 0.505″', cost: 1.4, maxW: 47.5, maxL: 95.5, lbPerSqFt: 2.0 },
       '0.75': { pf: 1.1, label: '3/4″ (19 mm) Ranger Board Premium', range: '0.745″ to 0.755″', cost: 1.75, maxW: 47.5, maxL: 95.5, lbPerSqFt: 3.0 },
+    },
+  },
+  'melamine-white': {
+    name: 'White melamine', short: 'White melamine', group: 'Wood', lead: 'stock',
+    router: { ipm: 400, passes: [[0.5, 2], [1, 3]] },
+    blurb: 'White melamine on both faces, for cabinet boxes, shelves, and closets. It wipes clean and needs no paint. Cut edges show the raw core, so plan on edge banding where they show. Indoor use. Router-cut only.',
+    edges: ['cut'], tones: ['#f7f7f4', '#c2a27a'],
+    thicknesses: {
+      '0.75': { pf: 1.25, label: '3/4″', cost: 1.3524, maxW: 47.5, maxL: 95.5, lbPerSqFt: 3.0 },
     },
   },
   'pvc': {
@@ -1535,7 +1567,7 @@ export const saleKey = (mk, tk) => `${mk}/${tk}`;
 // The server works out, for each tracked material and thickness, how many full sheets are free once open orders take
 // what they need (offcuts first, then full sheets, the way the weekly batch lays them out), and the pieces of the
 // offcuts no open order uses. stock: { mode: 'order' | 'block', avail: { 'material/thickness': { free, offcuts: [[w, h], ...] } } }.
-// A material and thickness with no entry isn't tracked and is always in stock.
+// A material and thickness with no entry isn't tracked and is always in stock, except a byStock material, which is then ordered in.
 // mode 'order': out of stock shows "Out of stock: 2–3 weeks" and orders take the ordered-in lead time; 'block': it can't be ordered.
 export const STOCK = { mode: 'order' };
 function applyStock(st) {
@@ -1544,6 +1576,7 @@ function applyStock(st) {
   for (const [mk, m] of Object.entries(MATERIALS)) for (const [tk, th] of Object.entries(m.thicknesses)) {
     const a = avail[`${mk}/${tk}`];
     if (a && isNum(+a.free)) th.stock = { free: +a.free, offcuts: Array.isArray(a.offcuts) ? a.offcuts.filter((r) => Array.isArray(r) && r.length === 2).slice(0, 200) : [] };
+    else if (m.byStock) th.stock = { free: 0, offcuts: [] };
     else delete th.stock;
     const w = th.wide && avail[`${mk}/${tk}/5x5`];
     if (w && isNum(+w.free)) th.wideFree = +w.free; else delete th.wideFree;
@@ -1565,6 +1598,8 @@ export function stockState(it) {
 export const wideInStock = (it, n = it.qty) => { const th = MATERIALS[it.material] && MATERIALS[it.material].thicknesses[it.thickness]; return !!th && (th.wideFree || 0) >= n; };
 // The whole thickness is out: no free sheet and no free offcut big enough to be worth offering (6" x 6").
 export const thicknessOut = (th) => !!(th && th.stock && th.stock.free <= 0.001 && !th.stock.offcuts.some(([w, h]) => Math.min(w, h) >= 6));
+// A material that has to be ordered in: always, or (byStock) while none of its thicknesses has a sheet free.
+export const orderedIn = (m) => m.lead === 'order' || (!!m.byStock && Object.values(m.thicknesses).filter((t) => !t.hidden && !t.deleted).every(thicknessOut));
 
 // Also: custom (materials and thicknesses added on the admin page), hidden (off the quote page), and stock (above).
 export function applySettings(s) {

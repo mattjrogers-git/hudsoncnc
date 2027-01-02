@@ -59,8 +59,13 @@ export function parseRequest(text, MATERIALS) {
     .flatMap(([k, m]) => [m.name, m.short].filter(Boolean).map((n) => [k, n.toLowerCase()])).sort((a, b) => b[1].length - a[1].length)
     .find(([, n]) => t.includes(' ' + n + ' ') || t.includes(' ' + n.replace(/s$/, '') + ' '));
   // Something we don't stock: say so, or it would be priced as the material already picked ("oak plywood" as birch).
-  const other = !own && t.match(OTHER);
+  // Prefinished birch and maple and white melamine are stocked; other maple, other prefinished woods, and other melamine colors aren't.
+  const pre = /\bpre-?\s?finished\b/.test(t) && (/\bmaple\b/.test(t) ? 'maple-ply-prefinished' : /baltic|birch|plywood|\bply\b/.test(t) && !OTHER.test(t) ? 'baltic-birch-prefinished' : null)
+    || (/\bmelamine\b/.test(t) && !/\b(?:black|gr[ae]y|almond|maple|oak|walnut|cherry|woodgrain|colou?red)\b/.test(t) ? 'melamine-white' : null);
+  const stocked = !own && pre && MATERIALS[pre] && !MATERIALS[pre].hidden ? pre : null;
+  const other = !own && !stocked && t.match(OTHER);
   if (own) mat = own[0];
+  else if (stocked) mat = stocked;
   else if (other) found.special = other[0].trim();
   else if (/acrylic|plexi|perspex|lucite/.test(t)) mat = /black/.test(t) ? 'acrylic-black' : /white/.test(t) ? 'acrylic-white' : 'acrylic-clear';
   else if (/\bacx\b|cabinet[- ]grade/.test(t)) mat = 'acx';
@@ -94,7 +99,7 @@ export function parseRequest(text, MATERIALS) {
   const figure = ['star', 'polygon', 'heart'].includes(found.shape);
 
   // Thickness: "1/4 thick", "1/4" birch", "6mm acrylic", "thickness 1/2"
-  const matWord = String.raw`(?:clear |black |white |cast |utility |clear face )?(?:acrylic|plexi\w*|baltic|birch|plywood|ply|mdf|acx|cabinet|poplar|pine|pvc|palight|sintra|colou?r ?core|hdpe|colou?r ?board${Object.values(MATERIALS).filter((m) => m.custom).flatMap((m) => [m.name, m.short]).filter(Boolean).map((n) => '|' + n.toLowerCase().split(' ')[0].replace(/[^a-z0-9]/g, '')).filter((x) => x.length > 2).join('')})`;
+  const matWord = String.raw`(?:clear |black |white |cast |utility |clear face |pre-?\s?finished )*(?:acrylic|plexi\w*|baltic|birch|plywood|ply|mdf|acx|cabinet|poplar|pine|pvc|palight|sintra|colou?r ?core|hdpe|colou?r ?board|melamine|pre-?\s?finished (?:\w+ )?maple${Object.values(MATERIALS).filter((m) => m.custom).flatMap((m) => [m.name, m.short]).filter(Boolean).map((n) => '|' + n.toLowerCase().split(' ')[0].replace(/[^a-z0-9]/g, '')).filter((x) => x.length > 2).join('')})`;
   let th = take(new RegExp(`(${NUM})(${UNIT})\\s*(?:-\\s*)?(?:thick(?:ness)?\\b)`, 'i'), thin)
     || take(new RegExp(`thick(?:ness)?(?: of| is|:)?\\s*(${NUM})(${UNIT})`, 'i'), thin)
     || take(new RegExp(`(${NUM})(${UNIT})\\s*(?:-\\s*)?(?=${matWord})`, 'i'), thin)

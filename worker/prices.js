@@ -2,7 +2,7 @@
 // put a material on sale for a while, change the order minimum, and save. Changes go live on the quote page and at
 // checkout within a few seconds (worker/settings.js); shop/pricing.js keeps the defaults.
 import { MATERIALS, pricingFields, defaultValue, currentValue, sheetSqFt, stockSize, maxSize, sizeText, saleKey, shopToday, activeSale, isBuiltIn, shown,
-  cleanMaterial, cleanThickness, materialKey, thicknessKey, MATERIAL_GROUPS, fmtFrac, EDGES, originalName } from '../shop/pricing.js';
+  cleanMaterial, cleanThickness, materialKey, thicknessKey, MATERIAL_GROUPS, fmtFrac, EDGES, originalName, orderedIn } from '../shop/pricing.js';
 import { loadInventory } from './offcuts.js';
 import { loadSettings, saveSettings, usePricing } from './settings.js';
 
@@ -173,7 +173,7 @@ export async function pricesPage(env, url, msg = '', posted = null, errors = [])
     const orig = originalName(mk);
     return `<section class="card mat${m.hidden ? ' off' : ''}" id="m-${esc(mk)}"><div class="row" style="justify-content:space-between"><h2 style="margin:0">${esc(m.name)}${isBuiltIn(mk) ? '' : ` <span class="pill s-ready">Added${m.added ? ` ${esc(day(m.added))}` : ''}</span>`}${orig && orig.name !== m.name ? ` <span class="muted" style="font-size:14px;font-weight:400">was ${esc(orig.name)}</span>` : ''}</h2>
       <div class="row">${showBox(mk, !m.hidden, posted, 'Offer this material')}<a class="btn light" href="/admin/prices/add?mat=${encodeURIComponent(mk)}">Add a thickness</a><a class="btn light" href="/admin/prices/rename?mat=${encodeURIComponent(mk)}">Rename</a><a class="muted" href="/admin/prices/remove?key=${encodeURIComponent(mk)}">Delete…</a></div></div>
-      <p class="muted" style="margin:6px 0 12px">${esc(m.group)} · ${m.lead === 'order' ? 'ordered in (2–3 weeks)' : 'in stock'} · edges: ${esc(m.edges.join(', '))}${!shown(m) ? ' · <b>not on the quote page</b>' : ''}</p>
+      <p class="muted" style="margin:6px 0 12px">${esc(m.group)} · ${orderedIn(m) ? 'ordered in (2–3 weeks)' : 'in stock'} · edges: ${esc(m.edges.join(', '))}${!shown(m) ? ' · <b>not on the quote page</b>' : ''}</p>
       <table class="top">${head}${top.map((f) => row(f, s, posted)).join('')}</table>
       <table class="ths">${m.sign ? '<tr><th>Thickness</th><th>Price per sq ft of blank</th><th>Our cost per sq ft</th><th>Lb / sq ft</th><th>Sale</th><th>12″ × 12″ blank<br>1 · 10 signs</th></tr>' : '<tr><th>Thickness</th><th>Sheet price</th><th>Price factor</th><th>Lb / sq ft</th><th>Sale</th><th>12″ × 12″ square<br>1 · 10 pieces</th></tr>'}${ths}</table></section>`;
   }).join('');

@@ -233,7 +233,7 @@ function listMaterials() {
       return { key: k, label: t.label, in_stock: !P.thicknessOut(t), laser, router: !t.laserOnly, max_part_in: [max.w, max.l], ...(max.wide ? { max_square_part_in: [max.wide.w, max.wide.l] } : {}), ...(t.laserOnly && !laser ? { unavailable_until: P.LASER_BACK.day } : {}), ...(bed ? { max_laser_part_in: [bed.w, bed.l] } : {}), on_sale: !!P.activeSale(t) };
     }),
     edges: m.edges.slice(), colors: (m.colors || []).slice(),
-    lead_time: (m.lead === 'order' ? P.LEAD.order : P.LEAD.stock).text,
+    lead_time: (P.orderedIn(m) ? P.LEAD.order : P.LEAD.stock).text,
     notes: m.sign ? `${m.blurb} Signs are ordered on the site, at https://hudsoncnc.com/custom-cut` : m.blurb,
     ordered_on_site_only: !!m.sign,
   }));
